@@ -1,0 +1,9 @@
+$kind: http-request
+name: getPosts
+method: GET
+url: 'https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts'
+queryParams:
+  - key: uris
+    value: 'at://did:plc:AAAA/app.bsky.feed.post/3kabc'
+  - key: uris
+    value: 'at://did:plc:CCCC/app.bsky.feed.post/3kdef'

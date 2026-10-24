@@ -1,0 +1,5 @@
+$kind: collection
+name: Jetstream
+variables:
+  - key: jetstream-host
+    value: jetstream2.us-east.bsky.network

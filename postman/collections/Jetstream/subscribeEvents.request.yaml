@@ -1,0 +1,22 @@
+$kind: websocket-request
+description: ""
+url: wss://jetstream.us-east.bsky.network/xrpc/network.bsky.jetstream.subscribeEvents?collections=app.bsky.feed.post&collections=app.bsky.feed.like&collections=app.bsky.feed.repost&kinds=commit
+queryParams:
+  - key: collections
+    value: app.bsky.feed.post
+    disabled: false
+    description: ""
+  - key: collections
+    value: app.bsky.feed.like
+    disabled: false
+    description: ""
+  - key: collections
+    value: app.bsky.feed.repost
+    disabled: false
+    description: ""
+  - key: kinds
+    value: commit
+    disabled: false
+    description: ""
+settings: {}
+order: 2000

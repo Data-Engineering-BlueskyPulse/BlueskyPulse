@@ -1,0 +1,9 @@
+$kind: http-request
+name: getProfiles
+method: GET
+url: 'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfiles'
+queryParams:
+  - key: actors
+    value: 'did:plc:AAAA'
+  - key: actors
+    value: 'did:plc:CCCC'
