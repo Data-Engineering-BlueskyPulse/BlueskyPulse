@@ -1,0 +1,2 @@
+-- Normalized source tables from docs/03_processing_vi.md.
+-- Rollups and materialized views belong in subsequent migrations.

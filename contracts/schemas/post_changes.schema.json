@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blueskypulse.local/contracts/post_changes.schema.json",
+  "title": "post_changes record",
+  "type": "object",
+  "required": ["record_uri", "operation", "author_did", "event_time", "hashtags", "topic_ids"],
+  "properties": {
+    "record_uri": {"type": "string"},
+    "operation": {"enum": ["create", "update", "delete"]},
+    "author_did": {"type": "string"},
+    "event_time": {"type": "string", "format": "date-time"},
+    "post_created_at": {"type": ["string", "null"], "format": "date-time"},
+    "text_raw": {"type": ["string", "null"]},
+    "text_match": {"type": ["string", "null"]},
+    "lang": {"type": ["string", "null"]},
+    "hashtags": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "topic_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+  },
+  "additionalProperties": false
+}
