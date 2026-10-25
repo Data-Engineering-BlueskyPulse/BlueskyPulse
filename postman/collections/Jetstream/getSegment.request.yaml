@@ -1,0 +1,13 @@
+$kind: http-request
+url: https://jetstream.us-west.bsky.network/xrpc/network.bsky.jetstream.getSegment?name=seg_0000000601.jss
+method: GET
+queryParams:
+  - key: name
+    value: seg_0000000601.jss
+    disabled: false
+    description: ""
+auth:
+  type: bearer
+  credentials:
+    token: gk_FhEP4mofWtngJJo6FePtr2VykE1jVCzMVaKZAfVp50g
+order: 6000

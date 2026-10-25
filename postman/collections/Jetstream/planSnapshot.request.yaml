@@ -1,0 +1,20 @@
+$kind: http-request
+url: https://jetstream.us-west.bsky.network/xrpc/network.bsky.jetstream.planSnapshot
+method: POST
+headers:
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "dids": [],
+      "collections": [],
+      "afterSeq": 26412690491,
+      "beforeSeq": 26412690496
+    }
+auth:
+  type: bearer
+  credentials:
+    token: gk_FhEP4mofWtngJJo6FePtr2VykE1jVCzMVaKZAfVp50g
+examples: .resources/planSnapshot.resources/examples
+order: 5000

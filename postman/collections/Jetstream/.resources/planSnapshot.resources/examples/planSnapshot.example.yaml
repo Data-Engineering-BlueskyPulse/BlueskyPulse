@@ -1,0 +1,60 @@
+$kind: http-example
+request:
+  url: https://jetstream.us-west.bsky.network/xrpc/network.bsky.jetstream.planSnapshot
+  method: POST
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "dids": [],
+        "collections": [],
+        "afterSeq": 26412690491,
+        "beforeSeq": 26412690496
+      }
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    :status: "200"
+    server: openresty
+    date: Sun, 25 Oct 2026 09:57:26 GMT
+    content-type: application/json
+    vary: Accept-Encoding
+    cache-control: private, no-cache
+    headwind-quota-burst-bytes: "1000000000"
+    headwind-quota-refill-bytes: "2000000"
+    headwind-quota-refill-period-seconds: "1"
+    strict-transport-security: max-age=63072000
+    content-encoding: br
+  body:
+    type: json
+    content: |-
+      {
+        "plannedThroughSeq": 26412690496,
+        "sealedTipSeq": 26412690496,
+        "segments": [
+          {
+            "blocks": [
+              {
+                "first": 583,
+                "last": 583
+              }
+            ],
+            "checksum": "0a522e319d705949",
+            "index": 7777,
+            "maxSeq": 26412769650,
+            "minSeq": 26410299763,
+            "mode": "blocks",
+            "name": "seg_0000000601.jss"
+          }
+        ],
+        "stats": {
+          "blocksMatched": 1,
+          "entries": 1,
+          "segmentsExamined": 8214,
+          "segmentsMatched": 1
+        }
+      }
+order: 1000

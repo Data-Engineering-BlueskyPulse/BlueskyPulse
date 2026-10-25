@@ -1,9 +1,12 @@
 $kind: http-request
-name: getPosts
 method: GET
-url: 'https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts'
+url: https://public.api.bsky.app/xrpc/app.bsky.feed.getPosts?uris=at://did:plc:d4d2aq6lbkpycadfxqywdzjx/app.bsky.feed.repost/3mym4m5kb3t24
 queryParams:
   - key: uris
-    value: 'at://did:plc:AAAA/app.bsky.feed.post/3kabc'
+    value: at://did:plc:d4d2aq6lbkpycadfxqywdzjx/app.bsky.feed.repost/3mym4m5kb3t24
+    disabled: false
+    description: ""
   - key: uris
-    value: 'at://did:plc:CCCC/app.bsky.feed.post/3kdef'
+    value: at://did:plc:3evoam5b6l573mx5nubxo66u/app.bsky.feed.repost/3mylcda7glt2j
+    disabled: true
+    description: ""

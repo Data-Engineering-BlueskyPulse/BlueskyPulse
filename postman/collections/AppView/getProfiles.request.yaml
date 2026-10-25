@@ -1,9 +1,12 @@
 $kind: http-request
-name: getProfiles
 method: GET
-url: 'https://public.api.bsky.app/xrpc/app.bsky.actor.getProfiles'
+url: https://public.api.bsky.app/xrpc/app.bsky.actor.getProfiles?actors=did:plc:ic5ubconh7wuwonsmfwgajxi&actors=did:plc:d4zpuy33xoebwank56ad7oy6
 queryParams:
   - key: actors
-    value: 'did:plc:AAAA'
+    value: did:plc:ic5ubconh7wuwonsmfwgajxi
+    disabled: false
+    description: ""
   - key: actors
-    value: 'did:plc:CCCC'
+    value: did:plc:d4zpuy33xoebwank56ad7oy6
+    disabled: false
+    description: ""

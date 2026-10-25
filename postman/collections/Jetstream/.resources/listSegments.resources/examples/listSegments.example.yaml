@@ -1,0 +1,1137 @@
+$kind: http-example
+request:
+  url: https://jetstream.us-west.bsky.network/xrpc/network.bsky.jetstream.listSegments?limit=100
+  method: GET
+  queryParams:
+    - key: limit
+      value: "100"
+      disabled: false
+      description: ""
+    - key: cursor
+      value: "2992653"
+      disabled: true
+      description: ""
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    :status: "200"
+    server: openresty
+    date: Sun, 25 Oct 2026 10:34:00 GMT
+    content-type: application/json
+    vary: Accept-Encoding
+    cache-control: private, no-cache
+    headwind-quota-burst-bytes: "1000000000"
+    headwind-quota-refill-bytes: "2000000"
+    headwind-quota-refill-period-seconds: "1"
+    strict-transport-security: max-age=63072000
+    content-encoding: br
+  body:
+    type: json
+    content: |-
+      {
+        "cursor": "100",
+        "segments": [
+          {
+            "checksum": "7c42101b128eb0ea",
+            "eventCount": 2647518,
+            "index": 0,
+            "maxSeq": 2992652,
+            "maxWitnessedAt": 1785849207688641,
+            "minSeq": 1,
+            "minWitnessedAt": 1785849188993651,
+            "name": "seg_0000000000.jss",
+            "sizeBytes": 245168986
+          },
+          {
+            "checksum": "ee758f61fa4fa4c5",
+            "eventCount": 2957578,
+            "index": 1,
+            "maxSeq": 6303935,
+            "maxWitnessedAt": 1785849222791897,
+            "minSeq": 2992653,
+            "minWitnessedAt": 1785849192847000,
+            "name": "seg_0000000001.jss",
+            "sizeBytes": 245848001
+          },
+          {
+            "checksum": "3cbc4094df913d6e",
+            "eventCount": 2845160,
+            "index": 2,
+            "maxSeq": 9375392,
+            "maxWitnessedAt": 1785849236296429,
+            "minSeq": 6303936,
+            "minWitnessedAt": 1785849194309920,
+            "name": "seg_0000000002.jss",
+            "sizeBytes": 257238683
+          },
+          {
+            "checksum": "10e30af04c667ce2",
+            "eventCount": 2766105,
+            "index": 3,
+            "maxSeq": 12362523,
+            "maxWitnessedAt": 1785849249176928,
+            "minSeq": 9375393,
+            "minWitnessedAt": 1785849194309920,
+            "name": "seg_0000000003.jss",
+            "sizeBytes": 259301056
+          },
+          {
+            "checksum": "4bb00b6ee94b0d13",
+            "eventCount": 2811917,
+            "index": 4,
+            "maxSeq": 15358684,
+            "maxWitnessedAt": 1785849262001828,
+            "minSeq": 12362524,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_0000000004.jss",
+            "sizeBytes": 247745056
+          },
+          {
+            "checksum": "a0776a2b57afc360",
+            "eventCount": 2954966,
+            "index": 5,
+            "maxSeq": 18546502,
+            "maxWitnessedAt": 1785849275159142,
+            "minSeq": 15358685,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_0000000005.jss",
+            "sizeBytes": 249460244
+          },
+          {
+            "checksum": "61471d5148c17e20",
+            "eventCount": 3424010,
+            "index": 6,
+            "maxSeq": 22119757,
+            "maxWitnessedAt": 1785849283005622,
+            "minSeq": 18546503,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_0000000006.jss",
+            "sizeBytes": 260499990
+          },
+          {
+            "checksum": "c70aabaf3d2eb3a3",
+            "eventCount": 3590811,
+            "index": 7,
+            "maxSeq": 25812078,
+            "maxWitnessedAt": 1785849289076637,
+            "minSeq": 22119758,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_0000000007.jss",
+            "sizeBytes": 262560271
+          },
+          {
+            "checksum": "5590d06230ecbd24",
+            "eventCount": 3487866,
+            "index": 8,
+            "maxSeq": 29399185,
+            "maxWitnessedAt": 1785849294850816,
+            "minSeq": 25812079,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_0000000008.jss",
+            "sizeBytes": 261860147
+          },
+          {
+            "checksum": "edc95104944103e7",
+            "eventCount": 3580058,
+            "index": 9,
+            "maxSeq": 33090431,
+            "maxWitnessedAt": 1785849300050500,
+            "minSeq": 29399186,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_0000000009.jss",
+            "sizeBytes": 261011999
+          },
+          {
+            "checksum": "ff197fca0da29745",
+            "eventCount": 3540515,
+            "index": 10,
+            "maxSeq": 36724654,
+            "maxWitnessedAt": 1785849306021672,
+            "minSeq": 33090432,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000a.jss",
+            "sizeBytes": 263364943
+          },
+          {
+            "checksum": "eaef57b1e9efc99f",
+            "eventCount": 3457428,
+            "index": 11,
+            "maxSeq": 40269352,
+            "maxWitnessedAt": 1785849310852218,
+            "minSeq": 36724655,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000b.jss",
+            "sizeBytes": 264321941
+          },
+          {
+            "checksum": "fe038a933302f74a",
+            "eventCount": 3471235,
+            "index": 12,
+            "maxSeq": 43833650,
+            "maxWitnessedAt": 1785849316676749,
+            "minSeq": 40269353,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000c.jss",
+            "sizeBytes": 263260629
+          },
+          {
+            "checksum": "b234f73bd2fe4996",
+            "eventCount": 3528903,
+            "index": 13,
+            "maxSeq": 47451058,
+            "maxWitnessedAt": 1785849322405268,
+            "minSeq": 43833651,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000d.jss",
+            "sizeBytes": 262218509
+          },
+          {
+            "checksum": "013693779fc89b2f",
+            "eventCount": 3567344,
+            "index": 14,
+            "maxSeq": 51103017,
+            "maxWitnessedAt": 1785849328094969,
+            "minSeq": 47451059,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000e.jss",
+            "sizeBytes": 263330832
+          },
+          {
+            "checksum": "482ae27f6b847263",
+            "eventCount": 3567537,
+            "index": 15,
+            "maxSeq": 54772246,
+            "maxWitnessedAt": 1785849333921509,
+            "minSeq": 51103018,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000f.jss",
+            "sizeBytes": 263129551
+          },
+          {
+            "checksum": "a8c0e54f0a4bc1cc",
+            "eventCount": 3489843,
+            "index": 16,
+            "maxSeq": 58363519,
+            "maxWitnessedAt": 1785849338861972,
+            "minSeq": 54772247,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000g.jss",
+            "sizeBytes": 262337166
+          },
+          {
+            "checksum": "b39153ef5925411c",
+            "eventCount": 3447918,
+            "index": 17,
+            "maxSeq": 61878613,
+            "maxWitnessedAt": 1785849344422746,
+            "minSeq": 58363520,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000h.jss",
+            "sizeBytes": 263883030
+          },
+          {
+            "checksum": "f75b69341d7b5716",
+            "eventCount": 3426677,
+            "index": 18,
+            "maxSeq": 65377912,
+            "maxWitnessedAt": 1785849349633154,
+            "minSeq": 61878614,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000i.jss",
+            "sizeBytes": 260419767
+          },
+          {
+            "checksum": "84683d3987f2bb75",
+            "eventCount": 3420382,
+            "index": 19,
+            "maxSeq": 68867603,
+            "maxWitnessedAt": 1785849355765452,
+            "minSeq": 65377913,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000j.jss",
+            "sizeBytes": 263250302
+          },
+          {
+            "checksum": "c7f5f5d6edf58e9a",
+            "eventCount": 3436573,
+            "index": 20,
+            "maxSeq": 72373647,
+            "maxWitnessedAt": 1785849361127225,
+            "minSeq": 68867604,
+            "minWitnessedAt": 1785849198651583,
+            "name": "seg_000000000k.jss",
+            "sizeBytes": 263180552
+          },
+          {
+            "checksum": "dced768e56603270",
+            "eventCount": 3449746,
+            "index": 21,
+            "maxSeq": 75895883,
+            "maxWitnessedAt": 1785849365958515,
+            "minSeq": 72373648,
+            "minWitnessedAt": 1785849216341727,
+            "name": "seg_000000000l.jss",
+            "sizeBytes": 262619426
+          },
+          {
+            "checksum": "91fc2a7fe4012567",
+            "eventCount": 3509186,
+            "index": 22,
+            "maxSeq": 79482053,
+            "maxWitnessedAt": 1785849371412713,
+            "minSeq": 75895884,
+            "minWitnessedAt": 1785849216341727,
+            "name": "seg_000000000m.jss",
+            "sizeBytes": 262305012
+          },
+          {
+            "checksum": "f5e54e232fbbc6b3",
+            "eventCount": 3484655,
+            "index": 23,
+            "maxSeq": 83056303,
+            "maxWitnessedAt": 1785849377311305,
+            "minSeq": 79482054,
+            "minWitnessedAt": 1785849216341727,
+            "name": "seg_000000000n.jss",
+            "sizeBytes": 261638847
+          },
+          {
+            "checksum": "9d63b7c3cf7394d0",
+            "eventCount": 3492544,
+            "index": 24,
+            "maxSeq": 86640179,
+            "maxWitnessedAt": 1785849382483432,
+            "minSeq": 83056304,
+            "minWitnessedAt": 1785849216341727,
+            "name": "seg_000000000o.jss",
+            "sizeBytes": 260280084
+          },
+          {
+            "checksum": "1e23b6a52f1c9adb",
+            "eventCount": 3531608,
+            "index": 25,
+            "maxSeq": 90252526,
+            "maxWitnessedAt": 1785849388061057,
+            "minSeq": 86640180,
+            "minWitnessedAt": 1785849216341727,
+            "name": "seg_000000000p.jss",
+            "sizeBytes": 267375083
+          },
+          {
+            "checksum": "aa565e4361668a20",
+            "eventCount": 3395844,
+            "index": 26,
+            "maxSeq": 93721188,
+            "maxWitnessedAt": 1785849393306087,
+            "minSeq": 90252527,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000q.jss",
+            "sizeBytes": 262061284
+          },
+          {
+            "checksum": "4d2cc7bf93f8b756",
+            "eventCount": 3411139,
+            "index": 27,
+            "maxSeq": 97200832,
+            "maxWitnessedAt": 1785849398556146,
+            "minSeq": 93721189,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000r.jss",
+            "sizeBytes": 264311189
+          },
+          {
+            "checksum": "cbe34ea6e4765f95",
+            "eventCount": 3523543,
+            "index": 28,
+            "maxSeq": 100794547,
+            "maxWitnessedAt": 1785849403874268,
+            "minSeq": 97200833,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000s.jss",
+            "sizeBytes": 265252020
+          },
+          {
+            "checksum": "eeff6d2aa029a3b3",
+            "eventCount": 3531123,
+            "index": 29,
+            "maxSeq": 104397308,
+            "maxWitnessedAt": 1785849409414928,
+            "minSeq": 100794548,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000t.jss",
+            "sizeBytes": 263451633
+          },
+          {
+            "checksum": "f04c233c7d7e9404",
+            "eventCount": 3599560,
+            "index": 30,
+            "maxSeq": 108076384,
+            "maxWitnessedAt": 1785849415197424,
+            "minSeq": 104397309,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000u.jss",
+            "sizeBytes": 262019745
+          },
+          {
+            "checksum": "058d2ff4b2fa9c48",
+            "eventCount": 3518265,
+            "index": 31,
+            "maxSeq": 111672076,
+            "maxWitnessedAt": 1785849420657653,
+            "minSeq": 108076385,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000v.jss",
+            "sizeBytes": 261789744
+          },
+          {
+            "checksum": "b62586dbd2c07dc5",
+            "eventCount": 3409638,
+            "index": 32,
+            "maxSeq": 115178603,
+            "maxWitnessedAt": 1785849425801131,
+            "minSeq": 111672077,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000w.jss",
+            "sizeBytes": 258427376
+          },
+          {
+            "checksum": "2529d8f373d8a27a",
+            "eventCount": 3389239,
+            "index": 33,
+            "maxSeq": 118662098,
+            "maxWitnessedAt": 1785849430562756,
+            "minSeq": 115178604,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000x.jss",
+            "sizeBytes": 264629318
+          },
+          {
+            "checksum": "ab35d2a9c61bf022",
+            "eventCount": 3376508,
+            "index": 34,
+            "maxSeq": 122129092,
+            "maxWitnessedAt": 1785849436670033,
+            "minSeq": 118662099,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000y.jss",
+            "sizeBytes": 263778122
+          },
+          {
+            "checksum": "2adf3f40a9ecc9c8",
+            "eventCount": 3369612,
+            "index": 35,
+            "maxSeq": 125595371,
+            "maxWitnessedAt": 1785849441536902,
+            "minSeq": 122129093,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_000000000z.jss",
+            "sizeBytes": 263858868
+          },
+          {
+            "checksum": "79b9eeae282fbf9b",
+            "eventCount": 3338338,
+            "index": 36,
+            "maxSeq": 129017808,
+            "maxWitnessedAt": 1785849446975497,
+            "minSeq": 125595372,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000010.jss",
+            "sizeBytes": 264545239
+          },
+          {
+            "checksum": "51919379ec62773e",
+            "eventCount": 3453336,
+            "index": 37,
+            "maxSeq": 132546816,
+            "maxWitnessedAt": 1785849452489770,
+            "minSeq": 129017809,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000011.jss",
+            "sizeBytes": 264266120
+          },
+          {
+            "checksum": "b75e096ec890c5dd",
+            "eventCount": 3432932,
+            "index": 38,
+            "maxSeq": 136050250,
+            "maxWitnessedAt": 1785849457816125,
+            "minSeq": 132546817,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000012.jss",
+            "sizeBytes": 267180234
+          },
+          {
+            "checksum": "a02d36492369ff72",
+            "eventCount": 3385634,
+            "index": 39,
+            "maxSeq": 139500510,
+            "maxWitnessedAt": 1785849462329220,
+            "minSeq": 136050251,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000013.jss",
+            "sizeBytes": 267787926
+          },
+          {
+            "checksum": "8b68a81ebc4a51b4",
+            "eventCount": 3413334,
+            "index": 40,
+            "maxSeq": 142993955,
+            "maxWitnessedAt": 1785849467992233,
+            "minSeq": 139500511,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000014.jss",
+            "sizeBytes": 265411489
+          },
+          {
+            "checksum": "b4f9bb5823e30489",
+            "eventCount": 3452091,
+            "index": 41,
+            "maxSeq": 146520324,
+            "maxWitnessedAt": 1785849473138675,
+            "minSeq": 142993956,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000015.jss",
+            "sizeBytes": 263344207
+          },
+          {
+            "checksum": "cf82ef9e4801f9ff",
+            "eventCount": 3458584,
+            "index": 42,
+            "maxSeq": 150053296,
+            "maxWitnessedAt": 1785849478842902,
+            "minSeq": 146520325,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000016.jss",
+            "sizeBytes": 263748414
+          },
+          {
+            "checksum": "d3dba88b08177e5a",
+            "eventCount": 3485433,
+            "index": 43,
+            "maxSeq": 153609152,
+            "maxWitnessedAt": 1785849484439917,
+            "minSeq": 150053297,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000017.jss",
+            "sizeBytes": 263954494
+          },
+          {
+            "checksum": "939325c48c737529",
+            "eventCount": 3467707,
+            "index": 44,
+            "maxSeq": 157141653,
+            "maxWitnessedAt": 1785849489697746,
+            "minSeq": 153609153,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000018.jss",
+            "sizeBytes": 264514115
+          },
+          {
+            "checksum": "657eb69a10a4b62d",
+            "eventCount": 3566799,
+            "index": 45,
+            "maxSeq": 160759734,
+            "maxWitnessedAt": 1785849495033015,
+            "minSeq": 157141654,
+            "minWitnessedAt": 1785849230342343,
+            "name": "seg_0000000019.jss",
+            "sizeBytes": 265900387
+          },
+          {
+            "checksum": "cd5fc66cc1bb5a8c",
+            "eventCount": 3522940,
+            "index": 46,
+            "maxSeq": 164328798,
+            "maxWitnessedAt": 1785849500396080,
+            "minSeq": 160759735,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001a.jss",
+            "sizeBytes": 265829481
+          },
+          {
+            "checksum": "54e8713bcacf85d6",
+            "eventCount": 3541631,
+            "index": 47,
+            "maxSeq": 167910239,
+            "maxWitnessedAt": 1785849506059810,
+            "minSeq": 164328799,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001b.jss",
+            "sizeBytes": 268727688
+          },
+          {
+            "checksum": "ac7f8d52b2e89c8e",
+            "eventCount": 3496174,
+            "index": 48,
+            "maxSeq": 171462161,
+            "maxWitnessedAt": 1785849511517267,
+            "minSeq": 167910240,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001c.jss",
+            "sizeBytes": 266505921
+          },
+          {
+            "checksum": "a69437539a2aab2c",
+            "eventCount": 3416594,
+            "index": 49,
+            "maxSeq": 174929173,
+            "maxWitnessedAt": 1785849516746184,
+            "minSeq": 171462162,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001d.jss",
+            "sizeBytes": 266636165
+          },
+          {
+            "checksum": "da0b7ccecac033e5",
+            "eventCount": 3492489,
+            "index": 50,
+            "maxSeq": 178467238,
+            "maxWitnessedAt": 1785849522563184,
+            "minSeq": 174929174,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001e.jss",
+            "sizeBytes": 268032940
+          },
+          {
+            "checksum": "8909d5bab8d9e0b5",
+            "eventCount": 3475855,
+            "index": 51,
+            "maxSeq": 182001860,
+            "maxWitnessedAt": 1785849527357653,
+            "minSeq": 178467239,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001f.jss",
+            "sizeBytes": 264220615
+          },
+          {
+            "checksum": "a38829372ed1e332",
+            "eventCount": 3484281,
+            "index": 52,
+            "maxSeq": 185539111,
+            "maxWitnessedAt": 1785849532882278,
+            "minSeq": 182001861,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001g.jss",
+            "sizeBytes": 266369673
+          },
+          {
+            "checksum": "b647de73be435ce7",
+            "eventCount": 3379785,
+            "index": 53,
+            "maxSeq": 188988695,
+            "maxWitnessedAt": 1785849537773897,
+            "minSeq": 185539112,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001h.jss",
+            "sizeBytes": 264279709
+          },
+          {
+            "checksum": "4737bc08799207e1",
+            "eventCount": 3463652,
+            "index": 54,
+            "maxSeq": 192523014,
+            "maxWitnessedAt": 1785849543414872,
+            "minSeq": 188988696,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001i.jss",
+            "sizeBytes": 263626853
+          },
+          {
+            "checksum": "ae9ea90e7886a857",
+            "eventCount": 3455898,
+            "index": 55,
+            "maxSeq": 196072982,
+            "maxWitnessedAt": 1785849548549990,
+            "minSeq": 192523015,
+            "minWitnessedAt": 1785849245100270,
+            "name": "seg_000000001j.jss",
+            "sizeBytes": 261108468
+          },
+          {
+            "checksum": "55304c9cdfb27c8e",
+            "eventCount": 3471596,
+            "index": 56,
+            "maxSeq": 199625957,
+            "maxWitnessedAt": 1785849553880423,
+            "minSeq": 196072983,
+            "minWitnessedAt": 1785849276025473,
+            "name": "seg_000000001k.jss",
+            "sizeBytes": 263027410
+          },
+          {
+            "checksum": "2eaf988753c27d4b",
+            "eventCount": 3405020,
+            "index": 57,
+            "maxSeq": 203108868,
+            "maxWitnessedAt": 1785849559648455,
+            "minSeq": 199625958,
+            "minWitnessedAt": 1785849276025473,
+            "name": "seg_000000001l.jss",
+            "sizeBytes": 262198873
+          },
+          {
+            "checksum": "8ab06868952ab2bf",
+            "eventCount": 3402064,
+            "index": 58,
+            "maxSeq": 206584149,
+            "maxWitnessedAt": 1785849564639271,
+            "minSeq": 203108869,
+            "minWitnessedAt": 1785849276025473,
+            "name": "seg_000000001m.jss",
+            "sizeBytes": 265237184
+          },
+          {
+            "checksum": "e06683da6faaee82",
+            "eventCount": 3513874,
+            "index": 59,
+            "maxSeq": 210170294,
+            "maxWitnessedAt": 1785849569644296,
+            "minSeq": 206584150,
+            "minWitnessedAt": 1785849276025473,
+            "name": "seg_000000001n.jss",
+            "sizeBytes": 264924352
+          },
+          {
+            "checksum": "26f76eed9edd1b9a",
+            "eventCount": 3459468,
+            "index": 60,
+            "maxSeq": 213689710,
+            "maxWitnessedAt": 1785849574639528,
+            "minSeq": 210170295,
+            "minWitnessedAt": 1785849276025473,
+            "name": "seg_000000001o.jss",
+            "sizeBytes": 264271635
+          },
+          {
+            "checksum": "d44031edfaa30c2e",
+            "eventCount": 3458615,
+            "index": 61,
+            "maxSeq": 217201716,
+            "maxWitnessedAt": 1785849580055884,
+            "minSeq": 213689711,
+            "minWitnessedAt": 1785849276025473,
+            "name": "seg_000000001p.jss",
+            "sizeBytes": 264554597
+          },
+          {
+            "checksum": "4427f0dfd9edaca6",
+            "eventCount": 3575684,
+            "index": 62,
+            "maxSeq": 220821331,
+            "maxWitnessedAt": 1785849585472336,
+            "minSeq": 217201717,
+            "minWitnessedAt": 1785849276025473,
+            "name": "seg_000000001q.jss",
+            "sizeBytes": 265917367
+          },
+          {
+            "checksum": "788a568a86007185",
+            "eventCount": 3585609,
+            "index": 63,
+            "maxSeq": 224457345,
+            "maxWitnessedAt": 1785849590421446,
+            "minSeq": 220821332,
+            "minWitnessedAt": 1785849276025473,
+            "name": "seg_000000001r.jss",
+            "sizeBytes": 266064467
+          },
+          {
+            "checksum": "f85b689a594087b9",
+            "eventCount": 3480116,
+            "index": 64,
+            "maxSeq": 227996631,
+            "maxWitnessedAt": 1785849595347644,
+            "minSeq": 224457346,
+            "minWitnessedAt": 1785849329746920,
+            "name": "seg_000000001s.jss",
+            "sizeBytes": 262629019
+          },
+          {
+            "checksum": "18ae8be5b69bd446",
+            "eventCount": 3584789,
+            "index": 65,
+            "maxSeq": 231646688,
+            "maxWitnessedAt": 1785849600646215,
+            "minSeq": 227996632,
+            "minWitnessedAt": 1785849329746920,
+            "name": "seg_000000001t.jss",
+            "sizeBytes": 267266944
+          },
+          {
+            "checksum": "4fc9e6aa6d468a27",
+            "eventCount": 3496600,
+            "index": 66,
+            "maxSeq": 235204690,
+            "maxWitnessedAt": 1785849606189928,
+            "minSeq": 231646689,
+            "minWitnessedAt": 1785849329746920,
+            "name": "seg_000000001u.jss",
+            "sizeBytes": 264580150
+          },
+          {
+            "checksum": "6a9aec6a5feacd03",
+            "eventCount": 3503444,
+            "index": 67,
+            "maxSeq": 238764251,
+            "maxWitnessedAt": 1785849611148578,
+            "minSeq": 235204691,
+            "minWitnessedAt": 1785849329746920,
+            "name": "seg_000000001v.jss",
+            "sizeBytes": 265045683
+          },
+          {
+            "checksum": "8922946a1378a9c1",
+            "eventCount": 3421074,
+            "index": 68,
+            "maxSeq": 242243612,
+            "maxWitnessedAt": 1785849616312037,
+            "minSeq": 238764252,
+            "minWitnessedAt": 1785849390231173,
+            "name": "seg_000000001w.jss",
+            "sizeBytes": 263994267
+          },
+          {
+            "checksum": "b868b9e25cb8275f",
+            "eventCount": 3465256,
+            "index": 69,
+            "maxSeq": 245755519,
+            "maxWitnessedAt": 1785849622161813,
+            "minSeq": 242243613,
+            "minWitnessedAt": 1785849390231173,
+            "name": "seg_000000001x.jss",
+            "sizeBytes": 266929725
+          },
+          {
+            "checksum": "95867ef4ffec61d3",
+            "eventCount": 3498098,
+            "index": 70,
+            "maxSeq": 249296813,
+            "maxWitnessedAt": 1785849627258150,
+            "minSeq": 245755520,
+            "minWitnessedAt": 1785849390231173,
+            "name": "seg_000000001y.jss",
+            "sizeBytes": 266692347
+          },
+          {
+            "checksum": "62995a42a4a6dfce",
+            "eventCount": 3466490,
+            "index": 71,
+            "maxSeq": 252804151,
+            "maxWitnessedAt": 1785849632816077,
+            "minSeq": 249296814,
+            "minWitnessedAt": 1785849390231173,
+            "name": "seg_000000001z.jss",
+            "sizeBytes": 266906593
+          },
+          {
+            "checksum": "896a0075160811d4",
+            "eventCount": 3475316,
+            "index": 72,
+            "maxSeq": 256312835,
+            "maxWitnessedAt": 1785849638150548,
+            "minSeq": 252804152,
+            "minWitnessedAt": 1785849390231173,
+            "name": "seg_0000000020.jss",
+            "sizeBytes": 267318206
+          },
+          {
+            "checksum": "bda025559ea03bba",
+            "eventCount": 3438226,
+            "index": 73,
+            "maxSeq": 259809237,
+            "maxWitnessedAt": 1785849643141955,
+            "minSeq": 256312836,
+            "minWitnessedAt": 1785849390231173,
+            "name": "seg_0000000021.jss",
+            "sizeBytes": 265329742
+          },
+          {
+            "checksum": "eee52f0955cbe994",
+            "eventCount": 3502219,
+            "index": 74,
+            "maxSeq": 263368587,
+            "maxWitnessedAt": 1785849648573128,
+            "minSeq": 259809238,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_0000000022.jss",
+            "sizeBytes": 269206395
+          },
+          {
+            "checksum": "3b14b57ae9ef27a6",
+            "eventCount": 3411561,
+            "index": 75,
+            "maxSeq": 266840994,
+            "maxWitnessedAt": 1785849654164302,
+            "minSeq": 263368588,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_0000000023.jss",
+            "sizeBytes": 267784960
+          },
+          {
+            "checksum": "4184689ff7dcf26f",
+            "eventCount": 3439603,
+            "index": 76,
+            "maxSeq": 270360023,
+            "maxWitnessedAt": 1785849659395854,
+            "minSeq": 266840995,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_0000000024.jss",
+            "sizeBytes": 264423138
+          },
+          {
+            "checksum": "b51dc7138d5a156c",
+            "eventCount": 3419979,
+            "index": 77,
+            "maxSeq": 273852506,
+            "maxWitnessedAt": 1785849665065543,
+            "minSeq": 270360024,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_0000000025.jss",
+            "sizeBytes": 263790087
+          },
+          {
+            "checksum": "5a544085dadc3e24",
+            "eventCount": 3442243,
+            "index": 78,
+            "maxSeq": 277362316,
+            "maxWitnessedAt": 1785849670000745,
+            "minSeq": 273852507,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_0000000026.jss",
+            "sizeBytes": 265039844
+          },
+          {
+            "checksum": "e6427f6992cae3d5",
+            "eventCount": 3381440,
+            "index": 79,
+            "maxSeq": 280823359,
+            "maxWitnessedAt": 1785849675468476,
+            "minSeq": 277362317,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_0000000027.jss",
+            "sizeBytes": 264021653
+          },
+          {
+            "checksum": "c7ba50c2e5263e20",
+            "eventCount": 3394387,
+            "index": 80,
+            "maxSeq": 284280217,
+            "maxWitnessedAt": 1785849680859404,
+            "minSeq": 280823360,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_0000000028.jss",
+            "sizeBytes": 265632341
+          },
+          {
+            "checksum": "235df73b7001994c",
+            "eventCount": 3383446,
+            "index": 81,
+            "maxSeq": 287721372,
+            "maxWitnessedAt": 1785849686484865,
+            "minSeq": 284280218,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_0000000029.jss",
+            "sizeBytes": 264611653
+          },
+          {
+            "checksum": "01f88582146cf8b3",
+            "eventCount": 3397569,
+            "index": 82,
+            "maxSeq": 291164456,
+            "maxWitnessedAt": 1785849691212078,
+            "minSeq": 287721373,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002a.jss",
+            "sizeBytes": 265399939
+          },
+          {
+            "checksum": "386acfdc521505e6",
+            "eventCount": 3400449,
+            "index": 83,
+            "maxSeq": 294627787,
+            "maxWitnessedAt": 1785849696132103,
+            "minSeq": 291164457,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002b.jss",
+            "sizeBytes": 264226895
+          },
+          {
+            "checksum": "df4fd64b970f5a86",
+            "eventCount": 3472370,
+            "index": 84,
+            "maxSeq": 298161978,
+            "maxWitnessedAt": 1785849701741880,
+            "minSeq": 294627788,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002c.jss",
+            "sizeBytes": 263808339
+          },
+          {
+            "checksum": "12f1186dd8e90dc2",
+            "eventCount": 3448124,
+            "index": 85,
+            "maxSeq": 301663134,
+            "maxWitnessedAt": 1785849706947781,
+            "minSeq": 298161979,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002d.jss",
+            "sizeBytes": 269366982
+          },
+          {
+            "checksum": "1b3c69f1ddbcd397",
+            "eventCount": 3390328,
+            "index": 86,
+            "maxSeq": 305144274,
+            "maxWitnessedAt": 1785849712838358,
+            "minSeq": 301663135,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002e.jss",
+            "sizeBytes": 262066603
+          },
+          {
+            "checksum": "816c4ef5bb533114",
+            "eventCount": 3405149,
+            "index": 87,
+            "maxSeq": 308628119,
+            "maxWitnessedAt": 1785849717768190,
+            "minSeq": 305144275,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002f.jss",
+            "sizeBytes": 264691205
+          },
+          {
+            "checksum": "13830d9f44aa634b",
+            "eventCount": 3454203,
+            "index": 88,
+            "maxSeq": 312163135,
+            "maxWitnessedAt": 1785849723002710,
+            "minSeq": 308628120,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002g.jss",
+            "sizeBytes": 264748221
+          },
+          {
+            "checksum": "c418c04932b8a5d0",
+            "eventCount": 3443739,
+            "index": 89,
+            "maxSeq": 315688769,
+            "maxWitnessedAt": 1785849728091356,
+            "minSeq": 312163136,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002h.jss",
+            "sizeBytes": 263443228
+          },
+          {
+            "checksum": "3bdfaaeb5e011b2b",
+            "eventCount": 3504679,
+            "index": 90,
+            "maxSeq": 319256366,
+            "maxWitnessedAt": 1785849733368440,
+            "minSeq": 315688770,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002i.jss",
+            "sizeBytes": 265270151
+          },
+          {
+            "checksum": "01d69f97cd5f44ba",
+            "eventCount": 3434223,
+            "index": 91,
+            "maxSeq": 322739672,
+            "maxWitnessedAt": 1785849738821427,
+            "minSeq": 319256367,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002j.jss",
+            "sizeBytes": 264485091
+          },
+          {
+            "checksum": "b1f2b25b4c07564c",
+            "eventCount": 3406107,
+            "index": 92,
+            "maxSeq": 326189787,
+            "maxWitnessedAt": 1785849743910822,
+            "minSeq": 322739673,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002k.jss",
+            "sizeBytes": 266029110
+          },
+          {
+            "checksum": "ab02b54da49868db",
+            "eventCount": 3353510,
+            "index": 93,
+            "maxSeq": 329591508,
+            "maxWitnessedAt": 1785849748855226,
+            "minSeq": 326189788,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002l.jss",
+            "sizeBytes": 264682499
+          },
+          {
+            "checksum": "ca0492fe3b0f0e21",
+            "eventCount": 3387459,
+            "index": 94,
+            "maxSeq": 333037697,
+            "maxWitnessedAt": 1785849754281445,
+            "minSeq": 329591509,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002m.jss",
+            "sizeBytes": 263543207
+          },
+          {
+            "checksum": "9bb1b91d8aa0b72b",
+            "eventCount": 3468568,
+            "index": 95,
+            "maxSeq": 336561799,
+            "maxWitnessedAt": 1785849759115854,
+            "minSeq": 333037698,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002n.jss",
+            "sizeBytes": 267486405
+          },
+          {
+            "checksum": "6e521357330b6af2",
+            "eventCount": 3485180,
+            "index": 96,
+            "maxSeq": 340104060,
+            "maxWitnessedAt": 1785849764747755,
+            "minSeq": 336561800,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002o.jss",
+            "sizeBytes": 265215201
+          },
+          {
+            "checksum": "4071d5aed95b39b3",
+            "eventCount": 3478020,
+            "index": 97,
+            "maxSeq": 343640335,
+            "maxWitnessedAt": 1785849769949038,
+            "minSeq": 340104061,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002p.jss",
+            "sizeBytes": 264143785
+          },
+          {
+            "checksum": "c0846ef4312d2c33",
+            "eventCount": 3467751,
+            "index": 98,
+            "maxSeq": 347163012,
+            "maxWitnessedAt": 1785849775272486,
+            "minSeq": 343640336,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002q.jss",
+            "sizeBytes": 265795448
+          },
+          {
+            "checksum": "72b9eab42f855865",
+            "eventCount": 3462511,
+            "index": 99,
+            "maxSeq": 350680744,
+            "maxWitnessedAt": 1785849780440310,
+            "minSeq": 347163013,
+            "minWitnessedAt": 1785849392740754,
+            "name": "seg_000000002r.jss",
+            "sizeBytes": 265645978
+          }
+        ]
+      }
+order: 1000

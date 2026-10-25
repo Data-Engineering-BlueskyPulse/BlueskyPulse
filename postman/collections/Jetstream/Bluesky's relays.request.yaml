@@ -1,0 +1,5 @@
+$kind: websocket-request
+description: ""
+url: wss://relay1.us-east.bsky.network/xrpc/com.atproto.sync.subscribeRepos
+settings: {}
+order: 3000

@@ -1,0 +1,18 @@
+$kind: http-request
+url: https://jetstream.us-west.bsky.network/xrpc/network.bsky.jetstream.listSegments?limit=1000&cursor=5000
+method: GET
+queryParams:
+  - key: limit
+    value: "1000"
+    disabled: false
+    description: ""
+  - key: cursor
+    value: "5000"
+    disabled: false
+    description: ""
+auth:
+  type: bearer
+  credentials:
+    token: gk_FhEP4mofWtngJJo6FePtr2VykE1jVCzMVaKZAfVp50g
+examples: .resources/listSegments.resources/examples
+order: 4000

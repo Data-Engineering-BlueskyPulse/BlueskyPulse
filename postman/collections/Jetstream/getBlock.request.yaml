@@ -1,0 +1,17 @@
+$kind: http-request
+url: https://jetstream.us-west.bsky.network/xrpc/network.bsky.jetstream.getBlock?segment=seg_0000000000.jss&blockIndex=730
+method: GET
+queryParams:
+  - key: segment
+    value: seg_0000000000.jss
+    disabled: false
+    description: ""
+  - key: blockIndex
+    value: "730"
+    disabled: false
+    description: ""
+auth:
+  type: bearer
+  credentials:
+    token: gk_FhEP4mofWtngJJo6FePtr2VykE1jVCzMVaKZAfVp50g
+order: 7000
