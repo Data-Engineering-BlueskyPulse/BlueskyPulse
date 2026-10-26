@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "raw_jetstream_event",
+  "title": "Raw Jetstream Event",
+  "description": "Kafka message published to bsky.raw.jetstream.live and bsky.raw.jetstream.backfill. Both topics share this schema. Processing must order by payload.seq, not Kafka offset.",
+  "type": "object",
+  "required": ["schema_version", "ingest", "message"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "ingest": {
+      "type": "object",
+      "required": ["source", "mode", "interface", "host", "ingest_time"],
+      "properties": {
+        "source": { "type": "string", "const": "jetstream" },
+        "mode": {
+          "type": "string",
+          "enum": ["realtime", "backfill"]
+        },
+        "interface": {
+          "type": "string",
+          "description": "XRPC method used: network.bsky.jetstream.subscribeEvents | getSegment | getBlock"
+        },
+        "host": { "type": "string" },
+        "ingest_time": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Wall-clock time the collector received/published this event (RFC 3339 with microseconds)."
+        },
+        "job_id": { "type": ["integer", "null"] },
+        "task_id": { "type": ["integer", "null"] },
+        "segment": { "type": ["string", "null"] },
+        "segment_checksum": { "type": ["string", "null"] },
+        "block_index": { "type": ["integer", "null"] }
+      },
+      "additionalProperties": false
+    },
+    "message": {
+      "type": "object",
+      "required": ["$type", "payload"],
+      "properties": {
+        "$type": { "type": "string", "const": "message" },
+        "payload": {
+          "type": "object",
+          "required": ["$type", "seq", "did", "time"],
+          "properties": {
+            "$type": {
+              "type": "string",
+              "description": "network.bsky.jetstream.subscribeEvents#commit | #identity | #account | #sync"
+            },
+            "seq": { "type": "integer" },
+            "did": { "type": "string" },
+            "time": { "type": "string", "format": "date-time" },
+            "witnessedAt": { "type": "string", "format": "date-time" },
+            "operation": {
+              "type": "string",
+              "enum": ["create", "update", "delete"]
+            },
+            "collection": { "type": "string" },
+            "rkey": { "type": "string" },
+            "rev": { "type": "string" },
+            "cid": { "type": "string" },
+            "record": { "type": ["object", "null"] },
+            "identity": { "type": ["object", "null"] },
+            "account": { "type": ["object", "null"] },
+            "sync": { "type": ["object", "null"] }
+          }
+        }
+      }
+    }
+  }
+}

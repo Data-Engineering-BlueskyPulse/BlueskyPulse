@@ -9,5 +9,5 @@ queryParams:
 auth:
   type: bearer
   credentials:
-    token: gk_FhEP4mofWtngJJo6FePtr2VykE1jVCzMVaKZAfVp50g
+    token: "{{jetstream-api-key}}"
 order: 6000

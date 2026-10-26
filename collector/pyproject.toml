@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bluesky-collector"
+version = "0.1.0"
+description = "Jetstream → Kafka raw ingestion for BlueskyPulse"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx>=0.27",
+    "websockets>=13",
+    "confluent-kafka>=2.5",
+    "psycopg[binary,pool]>=3.2",
+    "pydantic-settings>=2.4",
+    "typer>=0.12",
+    "zstandard>=0.23",
+    "structlog>=24",
+    "cbor2>=5.6",          # fallback CBOR decoder; pure-Python decoder is primary
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "pytest-httpx>=0.32",
+    "respx>=0.21",
+    "coverage[toml]>=7",
+]
+
+[project.scripts]
+bluesky-collector = "bluesky_collector.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bluesky_collector"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.coverage.run]
+source = ["src/bluesky_collector"]
