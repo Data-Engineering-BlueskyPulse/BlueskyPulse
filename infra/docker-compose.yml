@@ -1,22 +1,5 @@
 version: "3.9"
 
-# ─── shared defaults ─────────────────────────────────────────────────────────
-x-collector: &collector-base
-  image: bluesky-collector:local
-  build:
-    context: ../collector
-    dockerfile: Dockerfile
-  restart: unless-stopped
-  depends_on:
-    kafka-init:
-      condition: service_completed_successfully
-    postgres:
-      condition: service_healthy
-  env_file:
-    - ../.env
-  volumes:
-    - collector-staging:/app/data/staging
-
 services:
   # ─── PostgreSQL 16 ──────────────────────────────────────────────────────────
   postgres:
@@ -117,21 +100,6 @@ services:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
 
-  # ─── Collector — realtime worker ────────────────────────────────────────────
-  collector-realtime:
-    <<: *collector-base
-    command: ["worker", "run", "--types", "realtime", "--concurrency", "2"]
-    environment:
-      WORKER_TYPES: realtime
-
-  # ─── Collector — backfill worker ────────────────────────────────────────────
-  collector-backfill:
-    <<: *collector-base
-    command: ["worker", "run", "--types", "backfill", "--concurrency", "4"]
-    environment:
-      WORKER_TYPES: backfill
-
 volumes:
   postgres-data:
   kafka-data:
-  collector-staging:

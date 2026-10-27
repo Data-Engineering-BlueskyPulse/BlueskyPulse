@@ -32,7 +32,7 @@ Start the containers from `infra/`:
 docker compose up -d postgres kafka kafka-init kafka-ui
 ```
 
-The worker is started by hand from `collector/`. It is not one of those containers.
+Docker Compose runs **infrastructure only** (Postgres, Kafka, Kafka UI). There are no collector worker containers: run the CLI and `bluesky-collector worker run` on your **host**, using `localhost:9094` and `@localhost:5432` in `.env`.
 
 ### Troubleshooting Jetstream backfill DNS
 

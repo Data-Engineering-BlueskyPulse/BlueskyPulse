@@ -7,9 +7,10 @@ async callers never block the event loop on I/O.
 Guarantees
 ----------
 • acks=all + idempotent=true.
-• publish_and_flush() resolves only after the broker has acknowledged.
-• Messages that cannot be serialised (too large, encoding error) are routed
-  to the DLQ instead of raising into the caller.
+• publish_and_flush() / flush() raise KafkaDeliveryError if the broker NACKs
+  or messages remain queued after the flush timeout.
+• Messages that cannot be serialised or enqueued (too large, produce error)
+  are routed to the DLQ instead of failing the job.
 """
 from __future__ import annotations
 
@@ -17,8 +18,6 @@ import asyncio
 import json
 import structlog
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
-from typing import Callable
 
 from confluent_kafka import Producer, KafkaException
 
@@ -28,6 +27,10 @@ log = structlog.get_logger(__name__)
 
 # Maximum message size before routing to DLQ (keep in sync with Kafka broker config).
 MAX_MESSAGE_BYTES = 8 * 1024 * 1024  # 8 MB
+
+
+class KafkaDeliveryError(Exception):
+    """Broker rejected a message or flush could not drain the producer queue."""
 
 
 class KafkaPublisher:
@@ -57,6 +60,7 @@ class KafkaPublisher:
             "max.in.flight.requests.per.connection": 5,
             "linger.ms": 5,
             "batch.size": 524288,  # 512 KB
+            "message.max.bytes": MAX_MESSAGE_BYTES,
         }
         if extra_config:
             config.update(extra_config)
@@ -66,6 +70,7 @@ class KafkaPublisher:
         self._dlq_topic = dlq_topic
         self._loop = asyncio.get_event_loop()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kafka-producer")
+        self._delivery_errors: list[str] = []
 
     async def publish(self, envelope: dict, topic: str | None = None) -> None:
         """
@@ -89,23 +94,30 @@ class KafkaPublisher:
             await self._send_to_dlq(envelope, error=f"too_large:{len(value)}")
             return
 
-        await self._loop.run_in_executor(
-            self._executor,
-            lambda: self._producer.produce(
-                dest,
-                key=key,
-                value=value,
-                headers=headers,
-                on_delivery=self._delivery_callback,
-            ),
-        )
+        try:
+            await self._loop.run_in_executor(
+                self._executor,
+                lambda: self._produce_main(dest, key, value, headers),
+            )
+        except KafkaException as exc:
+            log.warning("kafka_produce_error", error=str(exc), topic=dest)
+            await self._send_to_dlq(envelope, error=f"produce: {exc}")
 
     async def flush(self, timeout: float = 30.0) -> None:
-        """Block until all queued messages are delivered."""
-        await self._loop.run_in_executor(
+        """Block until all queued messages are delivered or raise KafkaDeliveryError."""
+        remaining = await self._loop.run_in_executor(
             self._executor,
-            lambda: self._producer.flush(timeout),
+            lambda: self._flush_sync(timeout),
         )
+        if remaining > 0:
+            raise KafkaDeliveryError(
+                f"flush timeout: {remaining} message(s) still queued"
+            )
+        if self._delivery_errors:
+            detail = "; ".join(self._delivery_errors[:5])
+            if len(self._delivery_errors) > 5:
+                detail += f" (+{len(self._delivery_errors) - 5} more)"
+            raise KafkaDeliveryError(detail)
 
     async def publish_and_flush(
         self, envelope: dict, topic: str | None = None
@@ -131,21 +143,45 @@ class KafkaPublisher:
 
     # ── internal ──────────────────────────────────────────────────────────────
 
+    def _produce_main(
+        self,
+        dest: str,
+        key: bytes | None,
+        value: bytes,
+        headers: list[tuple[str, bytes]] | None,
+    ) -> None:
+        self._producer.produce(
+            dest,
+            key=key,
+            value=value,
+            headers=headers,
+            on_delivery=self._on_delivery,
+        )
+
+    def _flush_sync(self, timeout: float) -> int:
+        self._delivery_errors.clear()
+        return self._producer.flush(timeout)
+
     async def _send_to_dlq(self, envelope: dict, error: str) -> None:
+        dlq_payload = json.dumps(
+            {"error": error, "original": envelope}, ensure_ascii=False
+        ).encode("utf-8")
         try:
-            dlq_payload = json.dumps(
-                {"error": error, "original": envelope}, ensure_ascii=False
-            ).encode("utf-8")
             await self._loop.run_in_executor(
                 self._executor,
-                lambda: self._producer.produce(self._dlq_topic, value=dlq_payload),
+                lambda: self._producer.produce(
+                    self._dlq_topic,
+                    value=dlq_payload,
+                    on_delivery=self._on_delivery,
+                ),
             )
-        except Exception as exc:
+        except KafkaException as exc:
             log.error("dlq_publish_error", exc=str(exc))
+            raise
 
-    @staticmethod
-    def _delivery_callback(err, msg) -> None:
+    def _on_delivery(self, err, msg) -> None:
         if err:
+            self._delivery_errors.append(str(err))
             log.error(
                 "kafka_delivery_error",
                 error=str(err),
