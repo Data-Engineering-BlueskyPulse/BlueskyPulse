@@ -4,9 +4,9 @@ Python service that collects Bluesky events from Jetstream v2 and publishes them
 
 A **job** is one collection request stored in PostgreSQL. A **worker** process polls that database, claims a job, and runs it. Creating a job does not start collection. The worker does.
 
-| Mode | How data is read | Kafka topic |
-|---|---|---|
-| **Realtime** | WebSocket `subscribeEvents` | `bsky.raw.jetstream.live` |
+| Mode         | How data is read                                     | Kafka topic                   |
+| ------------ | ---------------------------------------------------- | ----------------------------- |
+| **Realtime** | WebSocket `subscribeEvents`                          | `bsky.raw.jetstream.live`     |
 | **Backfill** | HTTP `planSnapshot`, then `getSegment` or `getBlock` | `bsky.raw.jetstream.backfill` |
 
 Both topics use the same envelope:
@@ -18,13 +18,13 @@ Messages that cannot be published (too large, or not serialisable) go to `bsky.r
 
 ## What you need running
 
-| Piece | Where | Used for |
-|---|---|---|
-| PostgreSQL `bluesky` | `localhost:5432` | Jobs, tasks, cursors, rate-limit state |
-| Kafka | host `localhost:9094`, Docker network `kafka:9092` | Raw topics |
-| Kafka UI | http://localhost:8080 | Browse topics (cluster name `local`) |
-| Jetstream v2 | `jetstream.us-west.bsky.network` | Source of events |
-| Worker process | your machine, `bluesky-collector worker run` | Does the collection |
+| Piece                | Where                                              | Used for                               |
+| -------------------- | -------------------------------------------------- | -------------------------------------- |
+| PostgreSQL `bluesky` | `localhost:5432`                                   | Jobs, tasks, cursors, rate-limit state |
+| Kafka                | host `localhost:9094`, Docker network `kafka:9092` | Raw topics                             |
+| Kafka UI             | http://localhost:8080                              | Browse topics (cluster name `local`)   |
+| Jetstream v2         | `jetstream.us-west.bsky.network`                   | Source of events                       |
+| Worker process       | your machine, `bluesky-collector worker run`       | Does the collection                    |
 
 Start the containers from `infra/`:
 
@@ -33,6 +33,42 @@ docker compose up -d postgres kafka kafka-init kafka-ui
 ```
 
 The worker is started by hand from `collector/`. It is not one of those containers.
+
+### Troubleshooting Jetstream backfill DNS
+
+Backfill planning may succeed, while the first `getBlock` request fails after a
+`307 Temporary Redirect` with an error such as:
+
+```text
+[Errno 8] nodename nor servname provided, or not known
+```
+
+Jetstream serves block data from a CDN host such as
+`headwind-pop1.b-cdn.net`. Some local or router-provided DNS resolvers return
+`NXDOMAIN` for this host even though public DNS resolves it. Check the CDN
+hostname directly:
+
+```bash
+nslookup headwind-pop1.b-cdn.net
+```
+
+On macOS, configure public DNS servers for Wi-Fi and flush the DNS cache:
+
+```bash
+sudo networksetup -setdnsservers Wi-Fi 1.1.1.1 8.8.8.8
+sudo dscacheutil -flushcache
+sudo killall -HUP mDNSResponder
+```
+
+Run `nslookup` again and restart the backfill worker after the hostname resolves.
+To restore router-provided DNS later:
+
+```bash
+sudo networksetup -setdnsservers Wi-Fi Empty
+```
+
+The Kafka message `Coordinator load in progress` during broker startup is
+transient and is unrelated to this CDN DNS failure.
 
 ---
 
@@ -44,19 +80,19 @@ The CLI reads the repo-root file `../.env` even when you run commands from `coll
 cp ../.env.example ../.env
 ```
 
-| Variable | Required | Meaning |
-|---|---|---|
-| `JETSTREAM_API_KEY` | Backfill only | Bearer token for `planSnapshot`, `listSegments`, `getSegment`, `getBlock`. Create one at https://bsky.network. The live WebSocket does not use it. |
-| `JETSTREAM_HOST` | Yes | Jetstream v2 host, no scheme. Default `jetstream.us-west.bsky.network`. Replay exists only on v2 (`jetstream.us-west` / `jetstream.us-east`). `jetstream1` / `jetstream2` are v1 and cannot backfill. |
-| `KAFKA_BOOTSTRAP` | Yes | `localhost:9094` when the worker runs on the host. Kafka also listens on `kafka:9092` for containers (Kafka UI). Using `localhost:9092` fails: that port advertises the Docker hostname `kafka`, which the host cannot resolve. |
-| `KAFKA_TOPIC_LIVE` | Yes | Realtime output. Default `bsky.raw.jetstream.live`. |
-| `KAFKA_TOPIC_BACKFILL` | Yes | Backfill output. Default `bsky.raw.jetstream.backfill`. |
-| `KAFKA_TOPIC_DLQ` | Yes | Dead-letter topic. Default `bsky.raw.jetstream.dlq`. |
-| `POSTGRES_DSN` | Yes | `postgresql://bluesky:bluesky@localhost:5432/bluesky`. Tables live in the database named `bluesky`. |
-| `WORKER_TYPES` | Yes | Comma-separated types this process will claim: `backfill`, `realtime`, or both. A realtime-only worker ignores backfill jobs. |
-| `WORKER_CONCURRENCY` | Yes | How many jobs this process runs at once. |
-| `WORKER_LEASE_SECONDS` | Yes | How long a claimed job stays owned by this worker. After a crash, another worker can take it once the lease expires. Default 60. |
-| `LOG_LEVEL` | No | `DEBUG`, `INFO`, `WARNING`, or `ERROR`. |
+| Variable               | Required      | Meaning                                                                                                                                                                                                                         |
+| ---------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JETSTREAM_API_KEY`    | Backfill only | Bearer token for `planSnapshot`, `listSegments`, `getSegment`, `getBlock`. Create one at https://bsky.network. The live WebSocket does not use it.                                                                              |
+| `JETSTREAM_HOST`       | Yes           | Jetstream v2 host, no scheme. Default `jetstream.us-west.bsky.network`. Replay exists only on v2 (`jetstream.us-west` / `jetstream.us-east`). `jetstream1` / `jetstream2` are v1 and cannot backfill.                           |
+| `KAFKA_BOOTSTRAP`      | Yes           | `localhost:9094` when the worker runs on the host. Kafka also listens on `kafka:9092` for containers (Kafka UI). Using `localhost:9092` fails: that port advertises the Docker hostname `kafka`, which the host cannot resolve. |
+| `KAFKA_TOPIC_LIVE`     | Yes           | Realtime output. Default `bsky.raw.jetstream.live`.                                                                                                                                                                             |
+| `KAFKA_TOPIC_BACKFILL` | Yes           | Backfill output. Default `bsky.raw.jetstream.backfill`.                                                                                                                                                                         |
+| `KAFKA_TOPIC_DLQ`      | Yes           | Dead-letter topic. Default `bsky.raw.jetstream.dlq`.                                                                                                                                                                            |
+| `POSTGRES_DSN`         | Yes           | `postgresql://bluesky:bluesky@localhost:5432/bluesky`. Tables live in the database named `bluesky`.                                                                                                                             |
+| `WORKER_TYPES`         | Yes           | Comma-separated types this process will claim: `backfill`, `realtime`, or both. A realtime-only worker ignores backfill jobs.                                                                                                   |
+| `WORKER_CONCURRENCY`   | Yes           | How many jobs this process runs at once.                                                                                                                                                                                        |
+| `WORKER_LEASE_SECONDS` | Yes           | How long a claimed job stays owned by this worker. After a crash, another worker can take it once the lease expires. Default 60.                                                                                                |
+| `LOG_LEVEL`            | No            | `DEBUG`, `INFO`, `WARNING`, or `ERROR`.                                                                                                                                                                                         |
 
 Job-specific filters (`collections`, `dids`, `kinds`, `operations`, seq bounds, cursor) are stored on the job row. They are not env vars. Pass them to `job create-backfill` or `job create-realtime`.
 
@@ -83,14 +119,14 @@ Do not drop `delete` on the main pipeline job. Processing (docs 02/03) needs del
 
 PostgreSQL is the queue. The future UI will insert and update these same tables. There is no HTTP API in the collector.
 
-| Table | What it stores |
-|---|---|
-| `job` | One collection request: type, filters (`params`), `status`, `desired_state`, progress. |
-| `task` | One backfill work unit: a whole segment, or a block range inside a segment. Realtime jobs have no tasks. |
-| `job_log` | Errors, 429s, and state changes. |
-| `rate_limit` | Shared "do not call this host until …" timestamp after a 429. |
-| `worker` | Heartbeat of each `worker run` process. |
-| `_migration` | Which SQL files have been applied. |
+| Table        | What it stores                                                                                           |
+| ------------ | -------------------------------------------------------------------------------------------------------- |
+| `job`        | One collection request: type, filters (`params`), `status`, `desired_state`, progress.                   |
+| `task`       | One backfill work unit: a whole segment, or a block range inside a segment. Realtime jobs have no tasks. |
+| `job_log`    | Errors, 429s, and state changes.                                                                         |
+| `rate_limit` | Shared "do not call this host until …" timestamp after a 429.                                            |
+| `worker`     | Heartbeat of each `worker run` process.                                                                  |
+| `_migration` | Which SQL files have been applied.                                                                       |
 
 `status` is what the worker last did. `desired_state` is what you asked for (`running`, `paused`, `cancelled`). Pause and cancel write `desired_state`. The worker notices on its next check and stops.
 
@@ -151,11 +187,11 @@ The socket cursor is inclusive and delivery is at-least-once, so a reconnect can
 
 Reconnect uses backoff from 250 ms up to 30 s. Progress resets the backoff.
 
-| Server signal | What the worker does |
-|---|---|
-| `ConsumerTooSlow` | Reconnect with the last saved seq. |
-| `CursorTooOld` | The cursor is outside the ~36 h live lookback. The worker inserts a new **backfill** job from that seq, then continues live from the tip. A backfill worker must be running to fill the gap. |
-| Disconnect | Reconnect with `cursor=<last seq>`. |
+| Server signal     | What the worker does                                                                                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ConsumerTooSlow` | Reconnect with the last saved seq.                                                                                                                                                           |
+| `CursorTooOld`    | The cursor is outside the ~36 h live lookback. The worker inserts a new **backfill** job from that seq, then continues live from the tip. A backfill worker must be running to fill the gap. |
+| Disconnect        | Reconnect with `cursor=<last seq>`.                                                                                                                                                          |
 
 `job pause` or `job cancel` is checked about every 30 seconds. The current batch is flushed, `cursor_seq` is saved, and the socket closes.
 
@@ -257,15 +293,15 @@ Value:
 
 Jetstream meters **downloaded bytes**, not request count. A typical quota is a 1 GB burst refilling at about 2 MB/s (`headwind-quota-*` response headers).
 
-| Condition | Behaviour |
-|---|---|
-| Before a download | A local byte bucket slows the client so it does not immediately hit 429. |
-| HTTP 429 `byte limit exceeded` | Sleep `Retry-After`. Write `rate_limit.blocked_until` so every worker on this database pauses. This does not consume a retry attempt. |
-| Download cut off | Keep the `.part` file and resume with `Range`. |
-| HTTP 5xx, timeout, connection reset | Exponential backoff with jitter, 1 s base, 5 min cap, up to 8 attempts, then the task is `failed`. |
-| HTTP 401 | Job `failed` with `auth_error`. Retrying will not help until `JETSTREAM_API_KEY` is valid. |
-| HTTP 404 or checksum changed | The segment was compacted and replaced. The task fails; create a new job for that seq range. |
-| Kafka produce error / message over 8 MB | Payload goes to the DLQ. The task continues. |
+| Condition                               | Behaviour                                                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Before a download                       | A local byte bucket slows the client so it does not immediately hit 429.                                                              |
+| HTTP 429 `byte limit exceeded`          | Sleep `Retry-After`. Write `rate_limit.blocked_until` so every worker on this database pauses. This does not consume a retry attempt. |
+| Download cut off                        | Keep the `.part` file and resume with `Range`.                                                                                        |
+| HTTP 5xx, timeout, connection reset     | Exponential backoff with jitter, 1 s base, 5 min cap, up to 8 attempts, then the task is `failed`.                                    |
+| HTTP 401                                | Job `failed` with `auth_error`. Retrying will not help until `JETSTREAM_API_KEY` is valid.                                            |
+| HTTP 404 or checksum changed            | The segment was compacted and replaced. The task fails; create a new job for that seq range.                                          |
+| Kafka produce error / message over 8 MB | Payload goes to the DLQ. The task continues.                                                                                          |
 
 `job retry <id>` sets failed tasks back to `pending` and the job back to `running`.
 
