@@ -36,6 +36,18 @@ app.add_typer(job_app, name="job")
 app.add_typer(worker_app, name="worker")
 
 
+def _split_csv(value: str) -> list[str]:
+    return [v.strip() for v in value.split(",") if v.strip()]
+
+
+def _validate_or_exit(params: dict) -> None:
+    from bluesky_collector.jobs.params import validate_params
+    try:
+        validate_params(params)
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+
+
 # ── db ────────────────────────────────────────────────────────────────────────
 
 @db_app.command("migrate")
@@ -65,6 +77,8 @@ def job_create_backfill(
         help="Comma-separated DID filter")] = None,
     kinds: Annotated[str, typer.Option(
         help="Comma-separated event kinds")] = "commit,sync",
+    operations: Annotated[Optional[str], typer.Option(
+        help="Comma-separated commit operations: create,update,delete (omit = all)")] = None,
     segments: Annotated[Optional[str], typer.Option(
         help="Comma-separated explicit segment names to skip planSnapshot")] = None,
     host: Annotated[str, typer.Option(envvar="JETSTREAM_HOST")] = settings.jetstream_host,
@@ -88,6 +102,9 @@ def job_create_backfill(
         params["dids"] = [d.strip() for d in dids.split(",") if d.strip()]
     if segments:
         params["segments"] = [s.strip() for s in segments.split(",") if s.strip()]
+    if operations:
+        params["operations"] = _split_csv(operations)
+    _validate_or_exit(params)
 
     from bluesky_collector.jobs.repository import JobRepository
     async def _run():
@@ -109,6 +126,8 @@ def job_create_realtime(
         help="Comma-separated DID filter")] = None,
     kinds: Annotated[str, typer.Option(
         help="Comma-separated event kinds")] = "commit,sync",
+    operations: Annotated[Optional[str], typer.Option(
+        help="Comma-separated commit operations: create,update,delete (omit = all)")] = None,
     zstd: Annotated[bool, typer.Option(help="Enable zstd dict compression")] = False,
     host: Annotated[str, typer.Option(envvar="JETSTREAM_HOST")] = settings.jetstream_host,
     topic: Annotated[str, typer.Option(envvar="KAFKA_TOPIC_LIVE")] = settings.kafka_topic_live,
@@ -128,6 +147,9 @@ def job_create_realtime(
         params["collections"] = [c.strip() for c in collections.split(",") if c.strip()]
     if dids:
         params["dids"] = [d.strip() for d in dids.split(",") if d.strip()]
+    if operations:
+        params["operations"] = _split_csv(operations)
+    _validate_or_exit(params)
 
     from bluesky_collector.jobs.repository import JobRepository
     async def _run():

@@ -7,13 +7,15 @@ so the client MUST apply exact filters to each decoded row.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Iterable
+from typing import Collection, Iterable
 
 from bluesky_collector.jetstream.jss import (
     KIND_ACCOUNT,
     KIND_IDENTITY,
     KIND_SYNC,
 )
+
+VALID_OPERATIONS = frozenset({"create", "update", "delete"})
 
 
 @dataclass
@@ -26,6 +28,9 @@ class EventFilter:
                   identity/account/sync events pass regardless (unless kinds excludes them).
     dids        : exact DID strings; empty = all.
     kinds       : "commit", "identity", "account", "sync"; empty = all.
+    operations  : "create", "update", "delete"; empty = all. Like collections,
+                  this constrains ONLY commit events. Jetstream has no
+                  server-side operation filter, so this is client-side only.
     after_seq   : exclusive lower bound (row with seq == after_seq is skipped).
     before_seq  : inclusive upper bound (row with seq > before_seq is skipped).
                   0 or None = no upper bound.
@@ -34,6 +39,7 @@ class EventFilter:
     collections: list[str] = field(default_factory=list)
     dids: list[str] = field(default_factory=list)
     kinds: list[str] = field(default_factory=list)
+    operations: list[str] = field(default_factory=list)
     after_seq: int = 0
     before_seq: int = 0  # 0 = no upper bound
 
@@ -41,6 +47,7 @@ class EventFilter:
     _coll_set: frozenset[str] = field(init=False, repr=False, compare=False)
     _did_set: frozenset[str] = field(init=False, repr=False, compare=False)
     _kind_set: frozenset[str] = field(init=False, repr=False, compare=False)
+    _op_set: frozenset[str] = field(init=False, repr=False, compare=False)
     _coll_wildcards: list[str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -55,6 +62,7 @@ class EventFilter:
         object.__setattr__(self, "_coll_wildcards", wildcards)
         object.__setattr__(self, "_did_set", frozenset(self.dids))
         object.__setattr__(self, "_kind_set", frozenset(self.kinds))
+        object.__setattr__(self, "_op_set", frozenset(self.operations))
 
     # ── public API ────────────────────────────────────────────────────────────
 
@@ -73,7 +81,6 @@ class EventFilter:
             return False
 
         kind_int: int = row["kind_int"]
-        kind_name = row["kind"]
 
         # Kinds filter
         if self._kind_set:
@@ -86,6 +93,12 @@ class EventFilter:
         if self.collections and _is_commit_kind(kind_int):
             coll = row.get("collection", "")
             if not self._collection_matches(coll):
+                return False
+
+        # Operation filter — only applies to commit events. Create-resync rows
+        # already carry kind "create", matching how the wire renders them.
+        if self._op_set and _is_commit_kind(kind_int):
+            if row["kind"] not in self._op_set:
                 return False
 
         return True
@@ -121,12 +134,28 @@ def _kind_int_to_wire(kind_int: int) -> str:
     return "unknown"
 
 
+def message_matches_operations(message: dict, operations: Collection[str]) -> bool:
+    """
+    Apply the operation filter to a live v2 message (subscribeEvents frame).
+
+    Non-commit events (identity/account/sync) always pass, consistent with
+    EventFilter.matches. An empty `operations` means all operations pass.
+    """
+    if not operations:
+        return True
+    payload = message.get("payload") or {}
+    if not str(payload.get("$type", "")).endswith("#commit"):
+        return True
+    return payload.get("operation") in operations
+
+
 def filter_from_params(params: dict) -> EventFilter:
     """Build an EventFilter from a job params dict."""
     return EventFilter(
         collections=params.get("collections") or [],
         dids=params.get("dids") or [],
         kinds=params.get("kinds") or [],
+        operations=params.get("operations") or [],
         after_seq=params.get("after_seq") or 0,
         before_seq=params.get("before_seq") or 0,
     )

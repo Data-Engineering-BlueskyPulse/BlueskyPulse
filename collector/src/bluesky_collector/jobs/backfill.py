@@ -11,7 +11,7 @@ Flow
    a. Claim task.
    b. Download segment or block with Range-resume, checking for 429 / compaction.
    c. Decode all block frames in the downloaded bytes.
-   d. Apply exact filter (collections, dids, kinds, seq window).
+   d. Apply exact filter (collections, dids, kinds, operations, seq window).
    e. Convert each matching row to v2 wire message + backfill envelope.
    f. Publish batch to Kafka and flush.
    g. Complete task; update last_published_seq.

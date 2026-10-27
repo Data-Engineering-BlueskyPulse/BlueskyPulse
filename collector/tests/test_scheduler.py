@@ -138,3 +138,72 @@ async def test_desired_state_pause_stops_runner():
     # update_job_status called with paused
     calls = [str(c) for c in repo.update_job_status.call_args_list]
     assert any("paused" in c for c in calls)
+
+
+@pytest.mark.asyncio
+async def test_realtime_operations_filter_skips_but_advances_cursor():
+    """Skipped commits are not published, but the saved cursor still moves past them."""
+    from bluesky_collector.jobs.realtime import RealtimeRunner
+
+    job = {
+        "id": 7,
+        "job_type": "realtime",
+        "params": {
+            "host": "wss://jetstream.test",
+            "topic": "test-topic",
+            "operations": ["delete"],
+        },
+        "cursor_seq": None,
+        "max_attempts": 8,
+        "status": "running",
+    }
+    cfg = _make_cfg()
+    repo = AsyncMock()
+    repo.get_desired_state.return_value = "running"
+
+    published: list[dict] = []
+    producer = AsyncMock()
+
+    async def capture(batch, topic=None):
+        published.extend(batch)
+
+    producer.publish_batch_and_flush.side_effect = capture
+
+    def commit(seq: int, op: str) -> dict:
+        return {
+            "$type": "message",
+            "payload": {
+                "$type": "network.bsky.jetstream.subscribeEvents#commit",
+                "seq": seq,
+                "did": "did:plc:test",
+                "time": "2026-01-01T00:00:00Z",
+                "operation": op,
+                "collection": "app.bsky.feed.like",
+                "rkey": f"k{seq}",
+            },
+        }
+
+    events = [commit(1, "create"), commit(2, "delete"), commit(3, "create")]
+
+    async def fake_iter():
+        for evt in events:
+            yield evt
+
+    runner = RealtimeRunner(
+        job=job, repo=repo, producer=producer, cfg=cfg, worker_id="test-worker"
+    )
+
+    with patch(
+        "bluesky_collector.jobs.realtime.JetstreamWsClient.__aiter__",
+        return_value=fake_iter().__aiter__(),
+    ):
+        await asyncio.wait_for(runner.run(), timeout=2.0)
+
+    published_seqs = [e["message"]["payload"]["seq"] for e in published]
+    assert published_seqs == [2]
+
+    saved_cursors = [
+        c.kwargs.get("cursor_seq") for c in repo.update_job_status.call_args_list
+    ]
+    # Last seen seq (3) is saved even though event 3 was skipped.
+    assert saved_cursors[-1] == 3

@@ -25,7 +25,11 @@ from bluesky_collector.jetstream.jss import (
     _decode_block_body,
 )
 from bluesky_collector.jetstream.convert import row_to_v2_message
-from bluesky_collector.jetstream.filters import EventFilter, filter_from_params
+from bluesky_collector.jetstream.filters import (
+    EventFilter,
+    filter_from_params,
+    message_matches_operations,
+)
 
 
 # ── CBOR ─────────────────────────────────────────────────────────────────────
@@ -301,10 +305,93 @@ def test_filter_from_params():
         "collections": ["app.bsky.feed.post"],
         "dids": [],
         "kinds": ["commit", "sync"],
+        "operations": ["delete"],
         "after_seq": 1000,
         "before_seq": 2000,
     }
     f = filter_from_params(params)
     assert f.collections == ["app.bsky.feed.post"]
+    assert f.operations == ["delete"]
     assert f.after_seq == 1000
     assert f.before_seq == 2000
+
+
+# ── Operation filter ──────────────────────────────────────────────────────────
+
+def _rows_with_update_and_identity() -> list[dict]:
+    events = list(_SAMPLE_EVENTS) + [
+        {
+            "seq": 1004,
+            "witnessed_at_us": 1_700_000_003_000_000,
+            "indexed_at_us": 0,
+            "kind_int": KIND_UPDATE,
+            "collection": "app.bsky.feed.post",
+            "did": "did:plc:abc",
+            "rkey": "3abc",
+            "rev": "rev3",
+            "payload_raw": b"\xa0",
+        },
+        {
+            "seq": 1005,
+            "witnessed_at_us": 1_700_000_004_000_000,
+            "indexed_at_us": 0,
+            "kind_int": KIND_IDENTITY,
+            "collection": "",
+            "did": "did:plc:iden",
+            "rkey": "",
+            "rev": "",
+            "payload_raw": b"",
+        },
+    ]
+    return decode_block_frame(_make_frame(events))
+
+
+def test_filter_operation_delete_only():
+    f = EventFilter(operations=["delete"])
+    result = list(f.filter(_rows_with_update_and_identity()))
+    # delete commit (1002) plus the identity event, which operations never filters
+    assert [r["seq"] for r in result] == [1002, 1005]
+
+
+def test_filter_operation_create_includes_resync():
+    f = EventFilter(operations=["create"], kinds=["commit"])
+    result = list(f.filter(_rows_with_update_and_identity()))
+    # 1001 create, 1003 create-resync
+    assert [r["seq"] for r in result] == [1001, 1003]
+
+
+def test_filter_operation_multiple():
+    f = EventFilter(operations=["update", "delete"], kinds=["commit"])
+    result = list(f.filter(_rows_with_update_and_identity()))
+    assert [r["seq"] for r in result] == [1002, 1004]
+
+
+def test_filter_operation_empty_means_all():
+    rows = _rows_with_update_and_identity()
+    assert list(EventFilter(operations=[]).filter(rows)) == rows
+
+
+def _live_message(type_suffix: str, operation: str | None = None) -> dict:
+    payload = {
+        "$type": f"network.bsky.jetstream.subscribeEvents#{type_suffix}",
+        "seq": 1,
+        "did": "did:plc:abc",
+        "time": "2026-01-01T00:00:00Z",
+    }
+    if operation:
+        payload["operation"] = operation
+    return {"$type": "message", "payload": payload}
+
+
+def test_message_matches_operations_commit():
+    assert message_matches_operations(_live_message("commit", "delete"), {"delete"})
+    assert not message_matches_operations(_live_message("commit", "create"), {"delete"})
+
+
+def test_message_matches_operations_non_commit_passes():
+    assert message_matches_operations(_live_message("sync"), {"delete"})
+    assert message_matches_operations(_live_message("identity"), {"create"})
+
+
+def test_message_matches_operations_empty_passes_all():
+    assert message_matches_operations(_live_message("commit", "update"), set())

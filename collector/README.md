@@ -58,13 +58,24 @@ cp ../.env.example ../.env
 | `WORKER_LEASE_SECONDS` | Yes | How long a claimed job stays owned by this worker. After a crash, another worker can take it once the lease expires. Default 60. |
 | `LOG_LEVEL` | No | `DEBUG`, `INFO`, `WARNING`, or `ERROR`. |
 
-Job-specific filters (`collections`, `dids`, `kinds`, seq bounds, cursor) are stored on the job row. They are not env vars. Pass them to `job create-backfill` or `job create-realtime`.
+Job-specific filters (`collections`, `dids`, `kinds`, `operations`, seq bounds, cursor) are stored on the job row. They are not env vars. Pass them to `job create-backfill` or `job create-realtime`.
 
 Limits enforced by Jetstream:
 
 - At most 100 collections and 10,000 DIDs.
 - `collections` filters commit events only. `identity`, `account`, and `sync` still arrive unless `kinds` excludes them.
 - Default kinds for a new job are `commit,sync`, which matches the ingestion design (posts, likes, reposts, plus sync markers).
+
+### Operation filter
+
+`--operations create,update,delete` keeps only commits with those operations. Omit it to keep all three.
+
+- Like `collections`, it applies to commit events only. `identity`, `account`, and `sync` events still pass.
+- `create` also matches archive "create resync" rows, which are published as `operation: "create"`.
+- `kinds` must include `commit` (or be left empty), otherwise the job is rejected at create time.
+- Jetstream has no server-side operation filter. The collector downloads and decodes everything matching the other filters, then drops the rest. Bandwidth and the backfill byte quota are unchanged.
+
+Do not drop `delete` on the main pipeline job. Processing (docs 02/03) needs deletes to undo posts, likes, and reposts; without them counts only go up. Use the operation filter for separate analysis or experiment jobs.
 
 ---
 
@@ -116,14 +127,19 @@ WebSocket  wss://<host>/xrpc/network.bsky.jetstream.subscribeEvents
 each frame is already JSON
         │
         ▼
+drop commits whose operation is not in params.operations
+        │
+        ▼
 wrap it (ingest metadata + original message)
         │
         ▼
 Kafka  bsky.raw.jetstream.live
         │  key = payload.did
         ▼
-every 100 published events, save job.cursor_seq
+every 100 seen events (published or dropped), flush and save job.cursor_seq
 ```
+
+The cursor saves the last **seen** seq, not the last published one, so a job that drops most events still resumes from the right place after a restart.
 
 Cursor choice when the worker starts:
 
@@ -170,7 +186,7 @@ for each task:
 decode .jss / block frame in Python
         │
         ▼
-exact filter: collections, dids, kinds, after_seq, before_seq
+exact filter: collections, dids, kinds, operations, after_seq, before_seq
         │
         ▼
 convert each row to the same v2 JSON shape as the live socket
@@ -325,12 +341,14 @@ bluesky-collector job create-backfill \
     --name NAME \
     [--after-seq N] [--before-seq N] \
     [--collections a,b] [--dids did:plc:…] [--kinds commit,sync] \
+    [--operations create,update,delete] \
     [--segments seg_0000000601.jss,…] \
     [--host HOST] [--topic TOPIC]
 bluesky-collector job create-realtime \
     --name NAME \
     [--cursor N] [--collections a,b] [--dids did:plc:…] \
-    [--kinds commit,sync] [--zstd | --no-zstd] \
+    [--kinds commit,sync] [--operations create,update,delete] \
+    [--zstd | --no-zstd] \
     [--host HOST] [--topic TOPIC]
 bluesky-collector job list|show|pause|resume|cancel|retry
 bluesky-collector worker run [--types backfill,realtime] [--concurrency N]
