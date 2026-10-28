@@ -13,6 +13,6 @@ queryParams:
 auth:
   type: bearer
   credentials:
-    token: gk_FhEP4mofWtngJJo6FePtr2VykE1jVCzMVaKZAfVp50g
+    token: "{{jetstream-api-key}}"
 examples: .resources/listSegments.resources/examples
 order: 4000

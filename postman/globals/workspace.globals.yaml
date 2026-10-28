@@ -1,2 +1,6 @@
 name: Globals
-values: []
+values:
+  - key: jetstream-api-key
+    value: ""
+    description: "Jetstream API key for replay/snapshot HTTP endpoints. Create at https://bsky.network — keep this out of source control."
+    enabled: true
