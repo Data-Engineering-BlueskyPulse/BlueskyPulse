@@ -5,7 +5,7 @@ BlueskyPulse is a data engineering project for collecting Bluesky events, normal
 ## Repository layout
 
 - `docs/` - design documents for the data plane and business requirements.
-- `infra/` - local infrastructure for Kafka, ClickHouse, PostgreSQL, and Spark.
+- `infra/` - local infrastructure for Kafka, ClickHouse, PostgreSQL, and Spark, plus the raw topic backup to MinIO (see [infra/README.md](infra/README.md)).
 - `collector/` - Python Jetstream and AppView ingestion.
 - `processing/` - PySpark normalization and loading to Parquet and ClickHouse.
 - `clickhouse/` - numbered DDL migrations and BR1-BR6 materialized views.

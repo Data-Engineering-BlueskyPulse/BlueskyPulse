@@ -41,7 +41,8 @@ services:
       # Allow large messages up to 8 MB for Bluesky record payloads.
       KAFKA_MESSAGE_MAX_BYTES: 8388608
       KAFKA_REPLICA_FETCH_MAX_BYTES: 8388608
-      KAFKA_LOG_RETENTION_HOURS: 168
+      # 1 day; older raw data is served from the MinIO backup.
+      KAFKA_LOG_RETENTION_HOURS: 24
       KAFKA_LOG_DIRS: /var/lib/kafka/data
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qg"
     ports:
@@ -82,7 +83,7 @@ services:
             --topic $$TOPIC \
             --partitions 6 \
             --replication-factor 1 \
-            --config retention.ms=604800000 \
+            --config retention.ms=86400000 \
             --config max.message.bytes=8388608
         done
         echo "All topics ready."
@@ -99,7 +100,109 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_NAME: raw-backup
+      KAFKA_CLUSTERS_0_KAFKACONNECT_0_ADDRESS: http://kafka-connect:8083
+
+  # ─── MinIO (S3-compatible storage for the raw backup) ───────────────────────
+  # minio/minio is no longer pullable from Docker Hub; pgsty/minio is the
+  # community-maintained fork with the same CLI and API.
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-bluesky}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-bluesky-secret}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─── MinIO bucket initialiser ────────────────────────────────────────────────
+  minio-init:
+    image: pgsty/mc:RELEASE.2026-10-26T00-00-00Z
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-bluesky}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-bluesky-secret}
+      # Must match s3.bucket.name in connect/raw-backup-s3.json.
+      RAW_BACKUP_BUCKET: ${RAW_BACKUP_BUCKET:-bluesky-raw}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing "local/$$RAW_BACKUP_BUCKET"
+        echo "Bucket ready: $$RAW_BACKUP_BUCKET"
+
+  # ─── Kafka Connect (S3 sink: raw topics → MinIO) ────────────────────────────
+  kafka-connect:
+    build: ./connect
+    image: bluesky-pulse/kafka-connect-s3:7.7.1-10.5.17
+    restart: unless-stopped
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+      minio-init:
+        condition: service_completed_successfully
+    ports:
+      - "8083:8083"
+    environment:
+      CONNECT_BOOTSTRAP_SERVERS: kafka:9092
+      CONNECT_REST_ADVERTISED_HOST_NAME: kafka-connect
+      CONNECT_REST_PORT: 8083
+      CONNECT_GROUP_ID: bluesky-connect
+      CONNECT_CONFIG_STORAGE_TOPIC: _connect-configs
+      CONNECT_OFFSET_STORAGE_TOPIC: _connect-offsets
+      CONNECT_STATUS_STORAGE_TOPIC: _connect-status
+      CONNECT_CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_STATUS_STORAGE_REPLICATION_FACTOR: 1
+      CONNECT_KEY_CONVERTER: org.apache.kafka.connect.converters.ByteArrayConverter
+      CONNECT_VALUE_CONVERTER: org.apache.kafka.connect.converters.ByteArrayConverter
+      CONNECT_PLUGIN_PATH: /usr/share/java,/usr/share/confluent-hub-components
+      CONNECT_LOG4J_LOGGERS: org.reflections=ERROR
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx2g
+      # The S3 sink reads credentials through the AWS default provider chain.
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-bluesky}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-bluesky-secret}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8083/connectors > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # ─── Connector registration ──────────────────────────────────────────────────
+  connect-init:
+    image: curlimages/curl:8.23.0
+    depends_on:
+      kafka-connect:
+        condition: service_healthy
+    restart: "no"
+    volumes:
+      - ./connect/raw-backup-s3.json:/config/raw-backup-s3.json:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        # PUT creates the connector or updates its config, so re-running is safe.
+        curl -sS --fail-with-body -X PUT -H "Content-Type: application/json" \
+          --data @/config/raw-backup-s3.json \
+          http://kafka-connect:8083/connectors/raw-backup-s3/config
+        echo
+        echo "Connector raw-backup-s3 registered."
 
 volumes:
   postgres-data:
   kafka-data:
+  minio-data:

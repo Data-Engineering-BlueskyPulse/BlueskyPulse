@@ -34,6 +34,8 @@ docker compose up -d postgres kafka kafka-init kafka-ui
 
 Docker Compose runs **infrastructure only** (Postgres, Kafka, Kafka UI). There are no collector worker containers: run the CLI and `bluesky-collector worker run` on your **host**, using `localhost:9094` and `@localhost:5432` in `.env`.
 
+To also back up the raw topics to MinIO, start the whole stack with `docker compose --env-file ../.env up -d`. See [infra/README.md](../infra/README.md).
+
 ### Troubleshooting Jetstream backfill DNS
 
 Backfill planning may succeed, while the first `getBlock` request fails after a
