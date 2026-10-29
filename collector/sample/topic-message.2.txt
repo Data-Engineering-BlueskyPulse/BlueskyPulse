@@ -1,0 +1,12 @@
+{
+	"Value": "{\"schema_version\": 1, \"ingest\": {\"source\": \"jetstream\", \"mode\": \"realtime\", \"interface\": \"network.bsky.jetstream.subscribeEvents\", \"host\": \"jetstream.us-west.bsky.network\", \"ingest_time\": \"2026-10-27T08:45:43.785803Z\", \"job_id\": 9, \"task_id\": null, \"segment\": null, \"segment_checksum\": null, \"block_index\": null}, \"message\": {\"$type\": \"message\", \"payload\": {\"$type\": \"network.bsky.jetstream.subscribeEvents#commit\", \"cid\": \"bafyreia2uadyuhy4u2qmwz2nlqi4twhhnbeinkhbslofjbdvov2lfukiyy\", \"collection\": \"app.bsky.feed.repost\", \"did\": \"did:plc:knwnzugpuwtu6zqt7sksse57\", \"operation\": \"create\", \"record\": {\"$type\": \"app.bsky.feed.repost\", \"createdAt\": \"2026-10-27T08:45:42.624Z\", \"subject\": {\"cid\": \"bafyreiewzcpdysvp4uqizjoxtvx5hqahnwfs43i5xq3gqoqdxsamofq5ge\", \"uri\": \"at://did:plc:6gr4w6czuzae4grt7eouynth/app.bsky.feed.post/3myjshyhhns24\"}, \"via\": {\"cid\": \"bafyreihe2b7w2cuihh4t4xdkimebkzvr6fejn34yqgbluhpoyz3oiqxj4a\", \"uri\": \"at://did:plc:udcx3wq52wbwfibycirmso3t/app.bsky.feed.repost/3mytopdufcq2o\"}}, \"rev\": \"3myttwgdf3e27\", \"rkey\": \"3myttwgda7427\", \"seq\": 27436314110, \"time\": \"2026-10-27T08:45:42.871300Z\", \"witnessedAt\": \"2026-10-27T08:45:42.871300Z\"}}}",
+	"Offset": 6727,
+	"Key": "did:plc:knwnzugpuwtu6zqt7sksse57",
+	"Partition": 0,
+	"Headers": {
+		"mode": "realtime",
+		"kind": "commit",
+		"collection": "app.bsky.feed.repost"
+	},
+	"Timestamp": "2026-10-27T08:45:45.18Z"
+}
