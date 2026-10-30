@@ -77,3 +77,24 @@ def test_invalid_spark_archive_cannot_generate_a_passing_audit(tmp_path):
     )
     assert result.returncode == 1
     assert json.loads(output.read_text(encoding="utf-8"))["status"] == "error"
+
+
+def test_stream_requires_prepared_connector_before_starting_jvm(tmp_path):
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("PROCESSING_")}
+    environment["PROCESSING_CACHE_DIR"] = str(tmp_path / "unprepared")
+    result = subprocess.run(
+        [sys.executable, "-m", "bluesky_processing", "stream-bronze"],
+        cwd=tmp_path, env=environment, capture_output=True, text=True,
+    )
+    assert result.returncode == 2
+    assert "prepare-kafka first" in result.stderr
+    assert not (tmp_path / "unprepared").exists()
+
+
+def test_available_now_cannot_be_used_with_other_commands(tmp_path):
+    result = subprocess.run(
+        [sys.executable, "-m", "bluesky_processing", "config", "--available-now"],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert result.returncode == 2
+    assert "only supported with stream-bronze" in result.stderr

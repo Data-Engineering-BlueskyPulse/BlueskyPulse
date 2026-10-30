@@ -123,6 +123,38 @@ services:
       retries: 20
       start_period: 30s
 
+  # Optional Linux runtime avoids native Hadoop requirements on Windows.
+  processing:
+    profiles: ["processing"]
+    image: blueskypulse-processing:local
+    build:
+      context: ../processing
+      dockerfile: Dockerfile
+      target: runtime
+    init: true
+    restart: "no"
+    stop_grace_period: 45s
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      PROCESSING_KAFKA_BOOTSTRAP: kafka:9092
+      PROCESSING_KAFKA_TOPIC: ${PROCESSING_KAFKA_TOPIC:-bsky.raw.jetstream.live}
+      PROCESSING_KAFKA_STARTING_OFFSETS: ${PROCESSING_KAFKA_STARTING_OFFSETS:-latest}
+      PROCESSING_KAFKA_MAX_OFFSETS_PER_TRIGGER: ${PROCESSING_KAFKA_MAX_OFFSETS_PER_TRIGGER:-10000}
+      PROCESSING_BRONZE_TRIGGER_SECONDS: ${PROCESSING_BRONZE_TRIGGER_SECONDS:-10}
+      PROCESSING_DATA_DIR: data
+      PROCESSING_CHECKPOINT_DIR: data/checkpoints
+      PROCESSING_CACHE_DIR: .cache/container
+      PROCESSING_SPARK_MASTER: local[2]
+      PROCESSING_CLICKHOUSE_URL: http://clickhouse:8123
+      PROCESSING_CLICKHOUSE_DATABASE: ${CLICKHOUSE_DB:-bluesky}
+      PROCESSING_CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
+      PROCESSING_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
+    volumes:
+      - ../processing/data:/app/processing/data
+      - ../processing/.cache:/app/processing/.cache
+
 volumes:
   postgres-data:
   kafka-data:

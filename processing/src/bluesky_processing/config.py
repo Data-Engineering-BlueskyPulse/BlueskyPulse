@@ -23,6 +23,8 @@ class Settings(BaseSettings):
         default="bsky.raw.jetstream.live", pattern=r"^[A-Za-z0-9._-]+$"
     )
     kafka_starting_offsets: Literal["latest", "earliest"] = "latest"
+    kafka_max_offsets_per_trigger: int = Field(default=10000, gt=0)
+    bronze_trigger_seconds: int = Field(default=10, gt=0)
 
     data_dir: Path = Path("data")
     checkpoint_dir: Path = Path("data/checkpoints")
@@ -47,6 +49,10 @@ class Settings(BaseSettings):
     def validate_locations(self) -> "Settings":
         if self.data_dir == self.checkpoint_dir or self.checkpoint_dir in self.data_dir.parents:
             raise ValueError("data_dir must not be inside checkpoint_dir")
+        output = self.bronze_raw_dir
+        checkpoint = self.bronze_checkpoint_dir
+        if output == checkpoint or output in checkpoint.parents or checkpoint in output.parents:
+            raise ValueError("Bronze output and checkpoint paths must not overlap")
         if self.clickhouse_url.username or self.clickhouse_url.password:
             raise ValueError("Use separate ClickHouse credentials, not URL credentials")
         return self
@@ -59,10 +65,20 @@ class Settings(BaseSettings):
     def silver_dir(self) -> Path:
         return self.data_dir / "silver"
 
+    @property
+    def bronze_raw_dir(self) -> Path:
+        return self.bronze_dir / "jetstream"
+
+    @property
+    def bronze_checkpoint_dir(self) -> Path:
+        return self.checkpoint_dir / "bronze-jetstream"
+
     def kafka_options(self) -> dict[str, str]:
         return {
             "kafka.bootstrap.servers": self.kafka_bootstrap,
             "subscribe": self.kafka_topic,
             "startingOffsets": self.kafka_starting_offsets,
             "failOnDataLoss": "true",
+            "includeHeaders": "true",
+            "maxOffsetsPerTrigger": str(self.kafka_max_offsets_per_trigger),
         }

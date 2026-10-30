@@ -1,0 +1,20 @@
+# Reuse the existing infra project's Kafka service and volumes.
+name: infra
+
+services:
+  processing:
+    # Make the development service discoverable without enabling a profile.
+    profiles: !reset []
+    build:
+      target: development
+    image: blueskypulse-processing:dev
+    entrypoint: ["sleep", "infinity"]
+    command: []
+    working_dir: /workspaces/BlueskyPulse
+    environment:
+      # Keep the same paths as the standalone job for checkpoint compatibility.
+      PROCESSING_DATA_DIR: /app/processing/data
+      PROCESSING_CHECKPOINT_DIR: /app/processing/data/checkpoints
+      PROCESSING_CACHE_DIR: /app/processing/.cache/container
+    volumes:
+      - ..:/workspaces/BlueskyPulse

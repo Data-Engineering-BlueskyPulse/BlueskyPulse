@@ -1,0 +1,26 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Processing (Dev Container): tests",
+      "type": "process",
+      "command": "/app/processing/.venv/bin/python",
+      "args": ["-m", "pytest", "tests", "-q", "-p", "no:cacheprovider"],
+      "options": {"cwd": "${workspaceFolder}/processing"},
+      "group": {"kind": "test", "isDefault": true},
+      "problemMatcher": []
+    },
+    {
+      "label": "Processing (Dev Container): tests with Spark",
+      "type": "process",
+      "command": "/app/processing/.venv/bin/python",
+      "args": ["-m", "pytest", "tests", "-q", "-p", "no:cacheprovider"],
+      "options": {
+        "cwd": "${workspaceFolder}/processing",
+        "env": {"PROCESSING_SPARK_TESTS": "1"}
+      },
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

@@ -1,6 +1,7 @@
-"""Construct a local Spark session without starting a Kafka consumer."""
+"""Construct Spark sessions with an optional verified local Kafka classpath."""
 
 import importlib.util
+import importlib.metadata
 import os
 import sys
 from typing import TYPE_CHECKING
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
 
-def create_session(settings: Settings) -> "SparkSession":
+def create_session(settings: Settings, *, with_kafka: bool = False) -> "SparkSession":
     if importlib.util.find_spec("pyspark") is None:
         raise RuntimeError(
             "PySpark is not installed. Install the locked processing dependencies "
@@ -24,6 +25,11 @@ def create_session(settings: Settings) -> "SparkSession":
 
     from pyspark.sql import SparkSession
 
+    kafka_jars = []
+    if with_kafka:
+        from bluesky_processing.kafka_dependencies import verified_kafka_jars
+
+        kafka_jars = verified_kafka_jars(settings)
     settings.cache_dir.mkdir(parents=True, exist_ok=True)
     builder = (
         SparkSession.builder.master(settings.spark_master)
@@ -41,4 +47,13 @@ def create_session(settings: Settings) -> "SparkSession":
         builder = builder.config("spark.driver.bindAddress", "127.0.0.1").config(
             "spark.driver.host", "127.0.0.1"
         )
-    return builder.getOrCreate()
+    if kafka_jars:
+        classpath = os.pathsep.join(str(path) for path in kafka_jars)
+        builder = builder.config("spark.driver.extraClassPath", classpath).config(
+            "spark.executor.extraClassPath", classpath
+        )
+    session = builder.getOrCreate()
+    if with_kafka and session.version != importlib.metadata.version("pyspark"):
+        session.stop()
+        raise RuntimeError("Running Spark does not match the locked PySpark/Kafka connector version")
+    return session
