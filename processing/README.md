@@ -1,12 +1,12 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Ghi chú triển khai Processing
 
-**Phiên bản:** 1.1.0
+**Phiên bản:** 1.3.0
 
-**Ngày cập nhật:** 2026-10-29
+**Ngày cập nhật:** 2026-10-30
 
 **Tác giả:** Nhóm BlueskyPulse
 
-**Trạng thái:** Checklist và hợp đồng input/output để triển khai; chưa có job PySpark chạy được trong module này.
+**Trạng thái:** Đã cài PySpark 4.2.1 trong môi trường Python local và kiểm chứng Spark session. Ô checklist 1 hoàn thành trong phạm vi demo local đã thống nhất. Chưa có consumer Kafka; Compose đã được chuẩn bị, người dùng tự chạy các service.
 
 Processing được viết bằng **Python với PySpark** (API Python của Apache Spark), dùng **Spark Structured Streaming** để đọc dữ liệu realtime từ collector qua Kafka, lưu raw vào Bronze Parquet, chuẩn hóa thành Silver Parquet và nạp ba bảng ClickHouse: `post_changes`, `interaction_changes`, `post_watchlist_checks`. Python là ngôn ngữ triển khai; Spark là engine thực thi pipeline.
 
@@ -35,6 +35,11 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
   - [D.1. Các nhóm output](#d1-các-nhóm-output)
   - [D.2. Ví dụ record chuẩn hóa](#d2-ví-dụ-record-chuẩn-hóa)
   - [D.3. Điều kiện hoàn thành mốc đầu tiên](#d3-điều-kiện-hoàn-thành-mốc-đầu-tiên)
+- [E. Môi trường local và kết quả khởi tạo](#e-môi-trường-local-và-kết-quả-khởi-tạo)
+  - [E.1. Cấu trúc và cấu hình](#e1-cấu-trúc-và-cấu-hình)
+  - [E.2. Cài đặt và kiểm tra](#e2-cài-đặt-và-kiểm-tra)
+  - [E.3. Kết quả kiểm tra bảo mật](#e3-kết-quả-kiểm-tra-bảo-mật)
+  - [E.4. Hạ tầng Docker cho demo local](#e4-hạ-tầng-docker-cho-demo-local)
 
 ## Lịch sử thay đổi
 
@@ -42,12 +47,16 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
 |---|---|---|---|
 | 1.0.0 | 2026-10-29 | Nhóm BlueskyPulse | Bổ sung checklist, cách chạy collector realtime, input và output theo phạm vi create-only; giữ sync để quan sát vận hành. |
 | 1.1.0 | 2026-10-29 | Nhóm BlueskyPulse | Chỉ nhận commit-create, bỏ nhánh sync khỏi phạm vi processing; làm rõ triển khai bằng Python với PySpark và Spark Structured Streaming. |
+| 1.2.0 | 2026-10-30 | Nhóm BlueskyPulse | Khởi tạo môi trường local, cấu hình, lockfile có hash và kiểm thử; lưu báo cáo audit Python/JAR. Chưa cài PySpark 4.2.1 vì JAR có advisory, giữ ô 1 chưa hoàn thành. |
+| 1.3.0 | 2026-10-30 | Nhóm BlueskyPulse | Cài PySpark 4.2.1 theo quyết định dùng demo local, giữ nguyên cảnh báo JAR; bổ sung ClickHouse và bind localhost trong Compose. Người dùng tự chạy hạ tầng; hoàn thành ô 1. |
 
 ## A. Checklist sẽ làm
 
 Thực hiện từ trên xuống; mốc đầu tiên là hoàn thành nhánh post và rollup hashtag của BR1.
 
-- [ ] Khởi tạo module PySpark và cấu hình Kafka, nơi lưu Parquet, checkpoint và kết nối ClickHouse.
+Ô 1 đã hoàn thành và được kiểm chứng ở E trong phạm vi demo local. Các ô còn lại chưa triển khai.
+
+- [x] Khởi tạo module PySpark và cấu hình Kafka, nơi lưu Parquet, checkpoint và kết nối ClickHouse.
 - [ ] Đọc topic `bsky.raw.jetstream.live`, lưu raw cùng Kafka topic/partition/offset/timestamp và metadata tiếp nhận vào Bronze Parquet; có checkpoint để tiếp tục sau restart.
 - [ ] Parse envelope `schema_version=1`; chỉ cho commit-create thuộc ba collection ở B đi vào chuẩn hóa nghiệp vụ.
 - [ ] Tách dữ liệu lỗi parse/thiếu field bắt buộc để kiểm tra; giữ tham chiếu về raw.
@@ -74,7 +83,7 @@ Chỉ dùng cấu hình dưới đây cho luồng chính, không cần chạy ba
 Khởi động hạ tầng hiện có:
 
 ```powershell
-docker compose -f infra/docker-compose.yml up -d postgres kafka kafka-init kafka-ui
+docker compose -f infra/docker-compose.yml up -d postgres kafka kafka-init kafka-ui clickhouse
 ```
 
 Tạo `.env` nếu chưa có; nếu đã có thì cập nhật các giá trị cần thiết trong file hiện tại:
@@ -302,3 +311,114 @@ P là post thường nên bản thân việc tạo P không sinh `interaction_ch
 - Có checkpoint và thông tin lỗi/tiến độ để xác định đã đọc và ghi tới đâu; tương tác chưa đủ metadata được phân biệt với dữ liệu đã phục vụ.
 
 Mốc này kiểm chứng nhánh hashtag của BR1. Nhánh topic/watchlist và luồng enrichment tương tác được hoàn thiện tiếp theo checklist A; tên lệnh chạy processing sẽ được bổ sung sau khi có implementation.
+
+## E. Môi trường local và kết quả khởi tạo
+
+### E.1. Cấu trúc và cấu hình
+
+| Thành phần | Trách nhiệm |
+|---|---|
+| [pyproject.toml](pyproject.toml) | Khai báo module `bluesky-processing`, PySpark 4.2.1, dependency cấu hình và công cụ dev/build/audit. |
+| [requirements-build.lock](requirements-build.lock) | Bootstrap setuptools/wheel/packaging trước khi build PySpark từ source archive chính thức; cùng phiên bản và hash với lockfile dev. |
+| [requirements.lock](requirements.lock) | Khóa dependency runtime và SHA-256. Chỉ PySpark được dùng source distribution, các package khác dùng wheel. |
+| [requirements-dev.lock](requirements-dev.lock) | Bao gồm dependency cấu hình, build, test, audit và công cụ tạo lock; giữ cùng phiên bản runtime với `requirements.lock`. |
+| `processing/.venv/` | Python environment riêng trong project; package ở `Lib/site-packages` trên Windows. Không dùng global site-packages và không commit `.venv`. |
+| [.env.example](.env.example), [config.py](src/bluesky_processing/config.py) | Cấu hình có prefix `PROCESSING_`; đọc `processing/.env`, tách khỏi `.env` của collector. Không tạo kết nối hoặc thư mục dữ liệu khi chỉ đọc cấu hình. |
+| [spark.py](src/bluesky_processing/spark.py) | Tạo Spark session với UTC, cache/Ivy trong project và Python của `.venv`; local driver bind localhost, Spark UI tắt. |
+| [audit_spark_archive.py](scripts/audit_spark_archive.py) | Đọc archive PySpark, kiểm tra SHA-256 qua PyPI và tra Maven metadata với OSV; không cài/chạy code bên trong archive. |
+
+Các lockfile được tạo và kiểm tra trên Windows với Python 3.15.0 và Java 25.0.4.1; chưa kiểm chứng cài đặt trên phiên bản Python hoặc hệ điều hành khác. Spark 4.2.1 đã chạy thành công phép đếm `spark.range(1).count()`. Mọi package cài hiện tại thuộc `processing/.venv`, cache tải package và wheel build từ PySpark source thuộc `processing/.cache`.
+
+| Cấu hình | Mặc định |
+|---|---|
+| Kafka bootstrap / topic | `localhost:9094` / `bsky.raw.jetstream.live`. |
+| Kafka starting offsets | `latest`, cho lần khởi động stream mới; checkpoint sẽ quyết định vị trí resume khi có consumer. |
+| Bronze / Silver | `processing/data/bronze`, `processing/data/silver`. |
+| Checkpoint | `processing/data/checkpoints`; dữ liệu output không được nằm bên trong checkpoint. |
+| Cache Spark/Ivy | `processing/.cache`; chưa tải Kafka connector JAR. |
+| Spark master / timezone | `local[2]` / `UTC`; driver host và bind address là `127.0.0.1`, UI tắt. |
+| ClickHouse | `http://localhost:8123`, database/user `bluesky`; mật khẩu demo ở `processing/.env.example`, khớp mặc định Compose. Hạ tầng chưa được chạy trong lượt triển khai này. |
+
+Đường dẫn tương đối luôn tính từ `processing/`, không từ thư mục đang chạy lệnh. Mật khẩu ClickHouse có field riêng kiểu `SecretStr`, không gắn vào URL và không được in bởi lệnh `config`.
+
+### E.2. Cài đặt và kiểm tra
+
+Từ thư mục gốc repository, dùng Python 3.15 và chạy bằng PowerShell:
+
+```powershell
+python -m venv processing/.venv
+./processing/.venv/Scripts/python.exe -m pip install --require-hashes --index-url https://pypi.org/simple --cache-dir processing/.cache/pip -r processing/requirements-build.lock
+./processing/.venv/Scripts/python.exe -m pip install --require-hashes --no-build-isolation --index-url https://pypi.org/simple --cache-dir processing/.cache/pip -r processing/requirements-dev.lock
+./processing/.venv/Scripts/python.exe -m pip install --no-index --no-deps --no-build-isolation -e ./processing
+./processing/.venv/Scripts/python.exe -m pip check
+./processing/.venv/Scripts/python.exe -m bluesky_processing config
+./processing/.venv/Scripts/python.exe -m pytest processing/tests -q
+./processing/.venv/Scripts/python.exe -m bluesky_processing check-spark
+```
+
+Các lệnh trên dùng trực tiếp Python trong `.venv` nên không phụ thuộc việc đã activate environment hay chưa. `.gitignore` loại `.venv`, `.cache`, dữ liệu, checkpoint và cache pytest khỏi Git. Nếu tạo `processing/.env`, sao chép các giá trị từ `.env.example` mà không ghi đè file cấu hình đang có.
+
+`requirements-build.lock` là bước bootstrap cần thiết khi tạo `.venv` mới: PySpark 4.2.1 trên PyPI chỉ phát hành source archive và cần setuptools/wheel để build. Build dùng các phiên bản đã khóa, không tự tạo environment build với dependency chưa khóa.
+
+`config` chỉ hiển thị cấu hình đã resolve. `check-spark` tạo session local, đếm một dòng rồi dừng; không mở kết nối Kafka/ClickHouse và không chạy container. Chưa có lệnh chạy pipeline streaming.
+
+Kết quả kiểm chứng: 14 test pass, `pip check` không có dependency hỏng; smoke test trả Spark `4.2.1`, `rows=1`, timezone `UTC`, driver host/bind address `127.0.0.1`, UI `false`.
+
+Windows có thể báo thiếu `winutils.exe`/native Hadoop và dùng Java fallback; phép đếm đã thành công, nhưng bước này chưa kiểm chứng ghi Parquet. Không tải thêm binary winutils từ nguồn không được xác minh để chỉ làm mất cảnh báo.
+
+### E.3. Kết quả kiểm tra bảo mật
+
+Snapshot kiểm tra ngày **2026-10-30**:
+
+| Phạm vi | Kết quả | Bằng chứng |
+|---|---|---|
+| Lockfile Python, gồm dependency trực tiếp/gián tiếp và công cụ dev | 52 package, 0 lỗ hổng đã biết trong cả hai lần quét pip-audit với PyPI và OSV; 0 package bị bỏ qua. Không miễn trừ advisory. | [PyPI report](security/python-audit-pypi.json), [OSV report](security/python-audit-osv.json). |
+| JAR trong `pyspark==4.2.1` | Báo cáo sàng lọc gốc vẫn không đạt chính sách zero-advisory: 323 JAR, 352 cặp Maven artifact/version nhận diện được, 32 cặp có advisory; 85 JAR chưa nhận diện metadata. Không đổi kết quả thành sạch sau khi cài. | [Spark report](security/spark-audit.json). |
+| Quyết định dùng Spark | Người dùng đã cho phép cài PySpark cho demo local, sau khi đánh giá ví dụ Commons Lang 2.6. Các finding khác chưa được xác minh thủ công từng cái; không phải kết luận toàn bộ JAR an toàn cho production. | [Quyết định demo local](security/local-demo-acceptance.json). |
+
+Ví dụ đã đối chiếu chi tiết: `commons-lang:commons-lang:2.6` có trong `commons-lang-2.6.jar`, liên quan [CVE-2025-48924 / GHSA-j288-q9x7-2f5v](https://osv.dev/vulnerability/GHSA-j288-q9x7-2f5v). Theo thiết kế, nội dung bài là dữ liệu text/JSON, không dùng để quyết định class/plugin được nạp. Đây là đánh giá chấp nhận tạm cho demo local; chưa kiểm chứng toàn bộ đường gọi gián tiếp. Bản thân metadata PyPI của `pyspark` không báo advisory không có nghĩa các JAR đi kèm đã an toàn.
+
+Quét lại lockfile Python bằng environment local:
+
+```powershell
+./processing/.venv/Scripts/python.exe -m pip_audit -r processing/requirements-dev.lock --disable-pip --require-hashes --vulnerability-service pypi --cache-dir processing/.cache/audit-pypi --format json --output processing/security/python-audit-pypi.json --progress-spinner off
+./processing/.venv/Scripts/python.exe -m pip_audit -r processing/requirements-dev.lock --disable-pip --require-hashes --vulnerability-service osv --cache-dir processing/.cache/audit-osv --format json --output processing/security/python-audit-osv.json --progress-spinner off
+```
+
+Hash của artifact được pip kiểm tra lúc cài với `--require-hashes`. OSV kiểm tra advisory theo phiên bản; không thay thế kiểm tra hash của pip. Từ `unsafe` trong phần cuối lockfile dev là phân loại mặc định của pip-tools cho công cụ quản lý package như pip/setuptools, không phải một kết quả CVE; các phiên bản đó vẫn được khóa hash và nằm trong audit.
+
+Để kiểm tra lại candidate Spark, tải archive chính thức từ [release PyPI](https://pypi.org/project/pyspark/4.2.1/#files) vào `processing/.cache/`, rồi chạy:
+
+```powershell
+./processing/.venv/Scripts/python.exe processing/scripts/audit_spark_archive.py processing/.cache/pyspark-4.2.1.tar.gz --output processing/security/spark-audit.json
+```
+
+Script trả exit code 1 khi có advisory, JAR chưa nhận diện hoặc lỗi tra cứu; không chuyển lỗi mạng thành kết quả sạch. Các công cụ này phát hiện lỗ hổng đã biết, không chứng minh không có mã độc hay lỗ hổng chưa công bố. Cần kiểm tra lại khi cập nhật dependency hoặc nguồn advisory thay đổi.
+
+Ô 1 hoàn thành theo phạm vi demo local: PySpark đã khóa phiên bản/hash và cài trong `.venv`, Spark smoke test đã pass, cấu hình lưu trữ/checkpoint/Kafka/ClickHouse đã có. Chưa triển khai Kafka connector hoặc consumer, chưa kiểm chứng luồng Kafka → Parquet → ClickHouse.
+
+### E.4. Hạ tầng Docker cho demo local
+
+[infra/docker-compose.yml](../infra/docker-compose.yml) phục vụ hạ tầng ngay từ giai đoạn setup, không để tới cuối dự án. **Người dùng tự chạy các service**; thay đổi này chỉ chuẩn bị Compose và kiểm tra cú pháp, không khởi tạo container.
+
+| Service | Vai trò | Địa chỉ trên host |
+|---|---|---|
+| `postgres` | Job/cursor collector; cấu hình nghiệp vụ sẽ được bổ sung sau. | `127.0.0.1:5432`. |
+| `kafka` | Raw events từ collector. | `127.0.0.1:9094`; container khác dùng `kafka:9092`. |
+| `kafka-init` | Tạo các raw topic nếu chưa tồn tại; chạy xong sẽ exit. | Không mở cổng. |
+| `kafka-ui` | Xem topic/message. | <http://127.0.0.1:8080>. |
+| `clickhouse` | Kho dữ liệu chuẩn hóa và rollup. | HTTP `127.0.0.1:8123`, native `127.0.0.1:9000`. |
+
+ClickHouse dùng image chính thức `26.8.36.3`, ghim thêm manifest digest; có healthcheck và volume dữ liệu riêng. Database/user/password mặc định `bluesky` chỉ dùng demo local, có thể đổi bằng `CLICKHOUSE_*` trong `.env` gốc; giữ cùng giá trị với `PROCESSING_CLICKHOUSE_*` trong `processing/.env`. Không mount migration hiện chỉ có comment vào bước init như thể đã tạo bảng.
+
+Tất cả host port được bind `127.0.0.1`. Spark chạy local qua Python `.venv` với `local[2]`, chưa cần Spark master/worker container. Chưa có code backend/dashboard để chạy thành container trong bước này.
+
+Các lệnh dưới đây dành cho người dùng chạy từ thư mục gốc repository:
+
+```powershell
+docker compose -f infra/docker-compose.yml config --quiet
+docker compose -f infra/docker-compose.yml up -d
+docker compose -f infra/docker-compose.yml ps
+```
+
+Compose đã được kiểm tra cấu hình; chưa kiểm chứng healthcheck hoặc kết nối tới service đang chạy. Chỉ Spark session và các test Python được chạy trong lượt triển khai này.

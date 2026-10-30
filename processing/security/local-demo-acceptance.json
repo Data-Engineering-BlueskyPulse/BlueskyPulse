@@ -1,0 +1,22 @@
+{
+  "decision_date": "2026-10-30",
+  "package": "pyspark==4.2.1",
+  "decision": "accepted-for-local-demo",
+  "authorization": "The user authorized PySpark installation for a local demo without public internet exposure.",
+  "scan_report": "spark-audit.json",
+  "scan_findings_resolved": false,
+  "scope": [
+    "Single-machine local Spark execution",
+    "Local Spark driver binds to 127.0.0.1",
+    "Spark UI disabled",
+    "Infrastructure host ports bind to 127.0.0.1",
+    "Application data is not used to choose classes or plugins to load"
+  ],
+  "reviewed_example": {
+    "dependency": "commons-lang:commons-lang:2.6",
+    "cve": "CVE-2025-48924",
+    "assessment": "Accepted temporarily for the local demo. The planned pipeline treats post content as data, not class names. Full transitive call-path analysis has not been performed."
+  },
+  "other_findings": "Retained in the scan report; not individually cleared or suppressed.",
+  "production_use": "Not assessed by this local-demo decision."
+}

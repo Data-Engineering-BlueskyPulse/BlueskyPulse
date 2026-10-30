@@ -1,0 +1,79 @@
+"""Verify setup commands handle missing dependencies and protect credentials."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+from bluesky_processing.config import Settings
+from bluesky_processing.spark import create_session
+
+MODULE_ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_missing_spark_fails_before_creating_runtime_paths(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "pyspark", None)
+    cache_dir = tmp_path / "spark-cache"
+    settings = Settings(_env_file=None, cache_dir=cache_dir)
+    with pytest.raises(RuntimeError, match="PySpark is not installed"):
+        create_session(settings)
+    assert not cache_dir.exists()
+
+
+def test_local_session_uses_project_python_and_loopback(tmp_path, monkeypatch):
+    from pyspark.sql import SparkSession
+
+    builder = MagicMock()
+    builder.master.return_value = builder
+    builder.appName.return_value = builder
+    builder.config.return_value = builder
+    monkeypatch.setattr(SparkSession, "builder", builder)
+    monkeypatch.setenv("PYSPARK_PYTHON", "other-python")
+    monkeypatch.setenv("PYSPARK_DRIVER_PYTHON", "other-python")
+    create_session(Settings(_env_file=None, cache_dir=tmp_path))
+
+    builder.config.assert_any_call("spark.driver.host", "127.0.0.1")
+    builder.config.assert_any_call("spark.driver.bindAddress", "127.0.0.1")
+    builder.config.assert_any_call("spark.ui.enabled", "false")
+    assert os.environ["PYSPARK_PYTHON"] == sys.executable
+    assert os.environ["PYSPARK_DRIVER_PYTHON"] == sys.executable
+    builder.getOrCreate.assert_called_once()
+
+
+def test_config_command_redacts_password_without_requiring_spark(tmp_path):
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("PROCESSING_")}
+    environment["PROCESSING_CLICKHOUSE_PASSWORD"] = "cli-test-secret"
+    result = subprocess.run(
+        [sys.executable, "-m", "bluesky_processing", "config"],
+        cwd=tmp_path, env=environment, capture_output=True, text=True, check=True,
+    )
+    configuration = json.loads(result.stdout)
+    assert configuration["kafka_topic"] == "bsky.raw.jetstream.live"
+    assert "clickhouse_password" not in configuration
+    assert "cli-test-secret" not in result.stdout + result.stderr
+
+
+def test_invalid_configuration_does_not_echo_url_credentials(tmp_path):
+    environment = {key: value for key, value in os.environ.items() if not key.startswith("PROCESSING_")}
+    environment["PROCESSING_CLICKHOUSE_URL"] = "http://user:cli-secret@localhost:8123"
+    result = subprocess.run(
+        [sys.executable, "-m", "bluesky_processing", "config"],
+        cwd=tmp_path, env=environment, capture_output=True, text=True,
+    )
+    assert result.returncode == 2
+    assert "cli-secret" not in result.stdout + result.stderr
+
+
+def test_invalid_spark_archive_cannot_generate_a_passing_audit(tmp_path):
+    output = tmp_path / "audit.json"
+    result = subprocess.run(
+        [sys.executable, str(MODULE_ROOT / "scripts" / "audit_spark_archive.py"),
+         str(tmp_path / "invalid.tar.gz"), "--output", str(output)],
+        cwd=tmp_path, capture_output=True, text=True,
+    )
+    assert result.returncode == 1
+    assert json.loads(output.read_text(encoding="utf-8"))["status"] == "error"
