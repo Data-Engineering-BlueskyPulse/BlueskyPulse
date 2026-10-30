@@ -14,79 +14,213 @@ Both topics use the same envelope:
 
 Messages that cannot be published (too large, or not serialisable) go to `bsky.raw.jetstream.dlq`.
 
+Docker Compose runs infrastructure only. The CLI and `bluesky-collector worker run` run on the host. Kafka Connect is optional: start it when you want the raw topics copied to MinIO.
+
 ---
 
-## What you need running
+## Quick start
 
-| Piece                | Where                                              | Used for                               |
+Python 3.11 or newer, and Docker with Compose. Commands below say which directory they run from.
+
+### 1. Environment file
+
+From the repository root, copy the example once and fill in a Jetstream API key if you will run backfill. The live WebSocket does not use the key. The CLI reads this file even when you run commands from `collector/`.
+
+```bash
+cp .env.example .env
+```
+
+`KAFKA_BOOTSTRAP` must stay `localhost:9094`. Port `9092` advertises the Docker hostname `kafka`, which the host cannot resolve.
+
+### 2. Infrastructure
+
+From `infra/`:
+
+```bash
+cd infra
+docker compose --env-file ../.env up -d postgres kafka kafka-init kafka-ui
+```
+
+| Piece                | Address                                            | Used for                               |
 | -------------------- | -------------------------------------------------- | -------------------------------------- |
 | PostgreSQL `bluesky` | `localhost:5432`                                   | Jobs, tasks, cursors, rate-limit state |
 | Kafka                | host `localhost:9094`, Docker network `kafka:9092` | Raw topics                             |
 | Kafka UI             | http://localhost:8080                              | Browse topics (cluster name `local`)   |
-| Jetstream v2         | `jetstream.us-west.bsky.network`                   | Source of events                       |
-| Worker process       | your machine, `bluesky-collector worker run`       | Does the collection                    |
 
-Start the containers from `infra/`:
+`--env-file ../.env` passes the MinIO credentials in the repo-root `.env` into Compose. Without that flag, Compose uses `bluesky` / `bluesky-secret`, which match `.env.example`.
+
+### 3. Kafka Connect backup (optional)
+
+Start this when you want raw topics copied to MinIO. Skip it if Kafka on the host is enough. From `infra/`, with the broker already up:
 
 ```bash
-docker compose up -d postgres kafka kafka-init kafka-ui
+docker compose --env-file ../.env up -d minio minio-init kafka-connect connect-init
 ```
 
-Docker Compose runs **infrastructure only** (Postgres, Kafka, Kafka UI). There are no collector worker containers: run the CLI and `bluesky-collector worker run` on your **host**, using `localhost:9094` and `@localhost:5432` in `.env`.
+`connect-init` registers the sink connector `raw-backup-s3` and exits. Confirm it:
 
-To also back up the raw topics to MinIO, start the whole stack with `docker compose --env-file ../.env up -d`. See [infra/README.md](../infra/README.md).
+```bash
+curl -s localhost:8083/connectors/raw-backup-s3/status
+```
 
-### Troubleshooting Jetstream backfill DNS
+MinIO API is http://localhost:9000 and the console is http://localhost:9001. Details, including how to read an object back into Kafka, are in [Backup and restore](#backup-and-restore).
 
-Backfill planning may succeed, while the first `getBlock` request fails after a
-`307 Temporary Redirect` with an error such as:
+To start Postgres, Kafka, MinIO, and Connect together:
+
+```bash
+docker compose --env-file ../.env up -d
+```
+
+### 4. Python environment
+
+From `collector/`. The package requires Python 3.11+.
+
+```bash
+cd ../collector
+python3.11 -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+On a later shell, from the repository root, only the activate step is needed:
+
+```bash
+cd collector
+source .venv/bin/activate
+```
+
+### 5. Database schema
+
+Safe to run again. Applied SQL files are skipped.
+
+```bash
+bluesky-collector db migrate
+```
+
+### 6. Create a job and run a worker
+
+Leave the worker in its own terminal. It claims jobs whose type is listed in `--types`.
+
+Realtime (no API key). This example keeps commit events for posts, likes, and reposts:
+
+```bash
+bluesky-collector job create-realtime \
+  --name "realtime-posts-likes" \
+  --collections "app.bsky.feed.post,app.bsky.feed.like,app.bsky.feed.repost" \
+  --kinds "commit"
+
+bluesky-collector worker run --types realtime --concurrency 1
+```
+
+Backfill needs `JETSTREAM_API_KEY` in `.env`. Keep the seq window small while testing. A wide range downloads a lot of bytes and will sit on the Jetstream quota. This example keeps creates only:
+
+```bash
+bluesky-collector job create-backfill \
+  --name "backfill-sample" \
+  --after-seq 25384242213 \
+  --before-seq 25384242219 \
+  --collections "app.bsky.feed.post,app.bsky.feed.like,app.bsky.feed.repost" \
+  --kinds "commit" \
+  --operations "create"
+
+bluesky-collector worker run --types backfill --concurrency 2
+```
+
+One process can run both types:
+
+```bash
+bluesky-collector worker run --types backfill,realtime --concurrency 4
+```
+
+Open Kafka UI at http://localhost:8080 and read `bsky.raw.jetstream.live` and `bsky.raw.jetstream.backfill`. If Connect is running, objects land in the MinIO bucket `bluesky-raw` under `bronze/`.
+
+---
+
+## Backup and restore
+
+Kafka keeps raw topics for 1 day. The connector `raw-backup-s3` copies them to MinIO so the bytes survive after Kafka deletes them. Connector config is [`infra/connect/raw-backup-s3.json`](../infra/connect/raw-backup-s3.json). Retention, lag, and capacity notes are in [infra/README.md](../infra/README.md).
+
+Topics copied:
+
+- `bsky.raw.jetstream.live`
+- `bsky.raw.jetstream.backfill`
+- `bsky.raw.jetstream.dlq`
+
+Each line of an object is the Kafka message value, unchanged. It is the `raw_jetstream_event` envelope. The connector does not parse the JSON. The Kafka key (`did`) and headers (`mode`, `kind`, `collection`) are not stored, because the envelope already contains them.
+
+Objects are laid out as:
 
 ```text
-[Errno 8] nodename nor servname provided, or not known
+s3://bluesky-raw/bronze/<topic>/dt=YYYY-MM-DD/hour=HH/<topic>+<partition>+<start offset>.json.gz
 ```
 
-Jetstream serves block data from a CDN host such as
-`headwind-pop1.b-cdn.net`. Some local or router-provided DNS resolvers return
-`NXDOMAIN` for this host even though public DNS resolves it. Check the CDN
-hostname directly:
+`dt` and `hour` are UTC and come from the Kafka record timestamp, which is when the collector published the event. They follow that timestamp, which is close to `ingest.ingest_time`. A file closes after 200,000 records or after 10 minutes of record time. The start offset in the file name is the Kafka offset of the first record, so a connector restart rewrites the same object key.
+
+### Start and check the connector
+
+From `infra/`, if this step was skipped in the quick start:
 
 ```bash
-nslookup headwind-pop1.b-cdn.net
+docker compose --env-file ../.env up -d minio minio-init kafka-connect connect-init
 ```
-
-On macOS, configure public DNS servers for Wi-Fi and flush the DNS cache:
 
 ```bash
-sudo networksetup -setdnsservers Wi-Fi 1.1.1.1 8.8.8.8
-sudo dscacheutil -flushcache
-sudo killall -HUP mDNSResponder
+# Connector and task state. All 6 tasks should be RUNNING.
+curl -s localhost:8083/connectors/raw-backup-s3/status
+
+# Lag per partition: LOG-END-OFFSET minus CURRENT-OFFSET.
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh \
+  --bootstrap-server localhost:9092 --describe --group connect-raw-backup-s3
 ```
 
-Run `nslookup` again and restart the backfill worker after the hostname resolves.
-To restore router-provided DNS later:
+The committed offset moves when a file is uploaded, so a lag of one open file per partition is normal. If a task is `FAILED`, the status payload has the stack trace. After the cause is fixed:
 
 ```bash
-sudo networksetup -setdnsservers Wi-Fi Empty
+curl -s -X POST "localhost:8083/connectors/raw-backup-s3/restart?includeTasks=true&onlyFailed=true"
 ```
 
-The Kafka message `Coordinator load in progress` during broker startup is
-transient and is unrelated to this CDN DNS failure.
+To change the connector, edit `infra/connect/raw-backup-s3.json` and run `docker compose up connect-init` from `infra/`. The `PUT` is safe to repeat.
+
+Kafka UI (http://localhost:8080) shows the same connector under the **Kafka Connect** tab (cluster `local`, Connect cluster `raw-backup`).
+
+### Read a backup object
+
+From `infra/`. List first, then print one object. Credentials come from the MinIO container environment.
+
+```bash
+docker compose exec minio sh -c \
+  'mc alias set l http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null &&
+   mc ls -r l/bluesky-raw/bronze/'
+```
+
+### Restore one object into Kafka
+
+Replay writes to `bsky.raw.jetstream.restore`, a separate topic from the live and backfill topics. Replace the object path with one from `mc ls`. This example restores one backfill file. `max.request.size` matches the 8 MB broker limit.
+
+Run from `infra/`:
+
+```bash
+docker compose exec minio sh -c \
+  'mc alias set l http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null &&
+   mc cat l/bluesky-raw/bronze/bsky.raw.jetstream.backfill/dt=2026-10-29/hour=17/bsky.raw.jetstream.backfill+0+0000000000.json.gz' \
+  | gunzip \
+  | docker compose exec -T kafka /opt/kafka/bin/kafka-console-producer.sh \
+      --bootstrap-server localhost:9092 \
+      --topic bsky.raw.jetstream.restore \
+      --producer-property max.request.size=8388608
+```
+
+Each line becomes one message. The producer runs inside the Kafka container, so the bootstrap address is `localhost:9092` on the Docker network. Restored messages have no key, so per-DID ordering across partitions is lost. Downstream orders events by `payload.seq`.
 
 ---
 
 ## Configuration
 
-The CLI reads the repo-root file `../.env` even when you run commands from `collector/`. Copy it once:
-
-```bash
-cp ../.env.example ../.env
-```
-
 | Variable               | Required      | Meaning                                                                                                                                                                                                                         |
 | ---------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `JETSTREAM_API_KEY`    | Backfill only | Bearer token for `planSnapshot`, `listSegments`, `getSegment`, `getBlock`. Create one at https://bsky.network. The live WebSocket does not use it.                                                                              |
 | `JETSTREAM_HOST`       | Yes           | Jetstream v2 host, no scheme. Default `jetstream.us-west.bsky.network`. Replay exists only on v2 (`jetstream.us-west` / `jetstream.us-east`). `jetstream1` / `jetstream2` are v1 and cannot backfill.                           |
-| `KAFKA_BOOTSTRAP`      | Yes           | `localhost:9094` when the worker runs on the host. Kafka also listens on `kafka:9092` for containers (Kafka UI). Using `localhost:9092` fails: that port advertises the Docker hostname `kafka`, which the host cannot resolve. |
+| `KAFKA_BOOTSTRAP`      | Yes           | `localhost:9094` when the worker runs on the host. Kafka also listens on `kafka:9092` for containers (Kafka UI, Connect). Using `localhost:9092` fails: that port advertises the Docker hostname `kafka`, which the host cannot resolve. |
 | `KAFKA_TOPIC_LIVE`     | Yes           | Realtime output. Default `bsky.raw.jetstream.live`.                                                                                                                                                                             |
 | `KAFKA_TOPIC_BACKFILL` | Yes           | Backfill output. Default `bsky.raw.jetstream.backfill`.                                                                                                                                                                         |
 | `KAFKA_TOPIC_DLQ`      | Yes           | Dead-letter topic. Default `bsky.raw.jetstream.dlq`.                                                                                                                                                                            |
@@ -96,13 +230,15 @@ cp ../.env.example ../.env
 | `WORKER_LEASE_SECONDS` | Yes           | How long a claimed job stays owned by this worker. After a crash, another worker can take it once the lease expires. Default 60.                                                                                                |
 | `LOG_LEVEL`            | No            | `DEBUG`, `INFO`, `WARNING`, or `ERROR`.                                                                                                                                                                                         |
 
+`MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `RAW_BACKUP_BUCKET`, and `KAFKA_CONNECT_URL` in `.env` are for Compose and for checking Connect. The collector worker does not read them.
+
 Job-specific filters (`collections`, `dids`, `kinds`, `operations`, seq bounds, cursor) are stored on the job row. They are not env vars. Pass them to `job create-backfill` or `job create-realtime`.
 
 Limits enforced by Jetstream:
 
 - At most 100 collections and 10,000 DIDs.
 - `collections` filters commit events only. `identity`, `account`, and `sync` still arrive unless `kinds` excludes them.
-- Default kinds for a new job are `commit,sync`, which matches the ingestion design (posts, likes, reposts, plus sync markers).
+- The CLI default kinds for a new job are `commit,sync`. The quick start examples pass `--kinds commit`.
 
 ### Operation filter
 
@@ -113,7 +249,7 @@ Limits enforced by Jetstream:
 - `kinds` must include `commit` (or be left empty), otherwise the job is rejected at create time.
 - Jetstream has no server-side operation filter. The collector downloads and decodes everything matching the other filters, then drops the rest. Bandwidth and the backfill byte quota are unchanged.
 
-Do not drop `delete` on the main pipeline job. Processing (docs 02/03) needs deletes to undo posts, likes, and reposts; without them counts only go up. Use the operation filter for separate analysis or experiment jobs.
+Keep `delete` on the main pipeline job. Processing (docs 02/03) needs deletes to undo posts, likes, and reposts. Use the operation filter for a separate analysis or experiment job, as in the backfill sample above.
 
 ---
 
@@ -309,53 +445,6 @@ Jetstream meters **downloaded bytes**, not request count. A typical quota is a 1
 
 ---
 
-## Quick start
-
-From `collector/`, with the venv activated:
-
-```bash
-# 1. Infrastructure (from infra/)
-cd ../infra && docker compose up -d postgres kafka kafka-init kafka-ui
-
-# 2. Package
-cd ../collector
-pip install -e ".[dev]"
-
-# 3. Schema. Safe to run again; applied files are skipped.
-bluesky-collector db migrate
-
-# 4. Realtime job, then a worker that only claims realtime jobs.
-bluesky-collector job create-realtime \
-  --name "realtime-posts-likes" \
-  --collections "app.bsky.feed.post,app.bsky.feed.like,app.bsky.feed.repost" \
-  --kinds "commit,sync"
-
-bluesky-collector worker run --types realtime --concurrency 1
-```
-
-Backfill (needs `JETSTREAM_API_KEY`). Keep the seq window small while testing; a wide range downloads a lot of bytes and will sit on the quota.
-
-```bash
-bluesky-collector job create-backfill \
-  --name "backfill-sample" \
-  --after-seq 26412690491 \
-  --before-seq 26412690496 \
-  --collections "app.bsky.feed.post" \
-  --kinds "commit"
-
-bluesky-collector worker run --types backfill --concurrency 2
-```
-
-One process can run both types:
-
-```bash
-bluesky-collector worker run --types backfill,realtime --concurrency 4
-```
-
-Confirm data in Kafka UI at http://localhost:8080, topics `bsky.raw.jetstream.live` and `bsky.raw.jetstream.backfill`.
-
----
-
 ## Operating a job
 
 ```bash
@@ -431,8 +520,8 @@ Run once after changing `jss.py` or `convert.py`, to compare this decoder with t
 ```bash
 go install github.com/bluesky-social/jetstream/cmd/client@latest
 
-AFTER=26412690491
-BEFORE=26412690496
+AFTER=25384242213
+BEFORE=25384242219
 API_KEY=$(grep '^JETSTREAM_API_KEY=' ../.env | cut -d= -f2-)
 
 jetstream-client subscribe \
@@ -451,6 +540,43 @@ Then run the same window as a backfill job and compare `payload.seq` values in `
 
 ## Tests
 
+From `collector/`, with the venv activated:
+
 ```bash
-python3.11 -m pytest tests/ -v
+source .venv/bin/activate
+python -m pytest tests/ -v
 ```
+
+---
+
+## Troubleshooting
+
+### Jetstream backfill DNS
+
+Backfill planning may succeed, while the first `getBlock` request fails after a `307 Temporary Redirect` with an error such as:
+
+```text
+[Errno 8] nodename nor servname provided, or not known
+```
+
+Jetstream serves block data from a CDN host such as `headwind-pop1.b-cdn.net`. Some local or router-provided DNS resolvers return `NXDOMAIN` for this host even though public DNS resolves it. Check the CDN hostname directly:
+
+```bash
+nslookup headwind-pop1.b-cdn.net
+```
+
+On macOS, configure public DNS servers for Wi-Fi and flush the DNS cache:
+
+```bash
+sudo networksetup -setdnsservers Wi-Fi 1.1.1.1 8.8.8.8
+sudo dscacheutil -flushcache
+sudo killall -HUP mDNSResponder
+```
+
+Run `nslookup` again and restart the backfill worker after the hostname resolves. To use router-provided DNS again:
+
+```bash
+sudo networksetup -setdnsservers Wi-Fi Empty
+```
+
+The Kafka message `Coordinator load in progress` during broker startup is transient and is separate from this CDN DNS failure.
