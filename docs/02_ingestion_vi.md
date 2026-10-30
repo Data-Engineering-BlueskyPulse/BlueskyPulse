@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Thu thập và tiếp nhận dữ liệu
 
-**Phiên bản:** 1.6.0
+**Phiên bản:** 1.5.2
 
-**Ngày cập nhật:** 2026-10-29
+**Ngày cập nhật:** 2026-10-22
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -36,7 +36,6 @@ Phần operation/delete của Jetstream và cấu trúc repost được đối c
 | 1.5.0 | 2026-10-22 | Nhóm BlueskyPulse | Gom URI tương tác theo một phút, chia request getPosts tối đa 25 URI; bổ sung metadata trước khi nạp interaction_changes và giữ chờ URI chưa lấy được. |
 | 1.5.1 | 2026-10-22 | Nhóm BlueskyPulse | Làm rõ cấu hình topic/watchlist do nhóm hoặc người dùng tạo, lưu ở Database ứng dụng; phân biệt với dữ liệu Bluesky và tham số query. |
 | 1.5.2 | 2026-10-22 | Nhóm BlueskyPulse | Bỏ diễn giải loại self-engagement ở BR3 khỏi mục đích lấy tác giả bài đích. |
-| 1.6.0 | 2026-10-29 | Nhóm BlueskyPulse | Raw được Kafka Connect S3 sink sao lưu vào MinIO dạng gzip JSONL theo giờ; Kafka giữ raw 1 ngày. Vận hành và ước lượng dung lượng xem [infra/README.md](../infra/README.md). |
 
 ## A. Sơ đồ các luồng dữ liệu cần thu thập
 
@@ -57,8 +56,8 @@ sequenceDiagram
         participant Kafka as Kafka
     end
     box rgb(192,229,232) Lưu dữ liệu thô
-        participant Connect as Kafka Connect
-        participant RawStore as MinIO
+        participant Spark as Spark
+        participant Archive as Parquet trên đĩa
     end
     Jetstream->>Collector: WebSocket: commit của post, like và repost
     Collector->>Kafka: Publish: JSON gốc và metadata tiếp nhận
@@ -67,8 +66,8 @@ sequenceDiagram
         AppView-->>Collector: JSON dữ liệu hiện có
         Collector->>Kafka: Publish: kết quả bổ sung và nguồn lấy
     end
-    Kafka->>Connect: Đọc raw message
-    Connect->>RawStore: Lưu nguyên byte, gzip JSONL theo giờ UTC
+    Kafka->>Spark: Đọc raw message
+    Spark->>Archive: Lưu raw và metadata trong file Parquet
 ```
 
 </div>
@@ -87,7 +86,7 @@ sequenceDiagram
 
 | Dữ liệu giữ lại | Do đâu cung cấp? | Nơi lưu / mục đích |
 |---|---|---|
-| JSON gốc | Jetstream hoặc response AppView | Collector đưa vào Kafka (giữ 1 ngày); Kafka Connect sao lưu nguyên byte vào Bronze trong MinIO. |
+| JSON gốc | Jetstream hoặc response AppView | Collector đưa vào Kafka; Spark lưu bản raw trong Parquet Bronze trên đĩa. |
 | Nguồn và giao diện đã nhận | Collector bổ sung | Đi cùng raw để bước 03 chọn đúng cách đọc và phân biệt stream với API. |
 | `ingest_time` | Collector ghi khi nhận | Giờ hệ thống nhóm nhận dữ liệu; giữ riêng mốc nguồn và giờ client khai báo. |
 | URI/DID đã yêu cầu, `fetched_at` đối với AppView | Collector bổ sung | Biết đã tra đối tượng nào và snapshot API được lấy khi nào. |
@@ -296,7 +295,7 @@ Tham chiếu định nghĩa các field: [post schema](https://github.com/bluesky
 
 Thông báo này nhận diện **post nguồn R** qua DID/collection/rkey. Không có `record`, nên cũng không có text, `reply.parent.uri` hay embed để chỉ lại P/Q. Muốn xác định P/Q khi xóa R phải liên kết với quan hệ đã nhận trước đó theo URI của R; không suy ra bài đích từ riêng thông báo delete. Cách xử lý sẽ chốt khi cập nhật BR3. Xóa R khác với xóa P hoặc Q là các bài được R tham chiếu.
 
-**Bàn giao:** giữ JSON của post cùng create/update/delete và metadata vào Kafka → bản raw trong MinIO. Text, ngôn ngữ, hashtag và các tham chiếu là input cho bước 03; `topic_id`/`watchlist_id` là ID cấu hình đọc từ Database ứng dụng; các mảng topic khớp và record kiểm tra watchlist là kết quả processing. Các ID cấu hình và kết quả khớp không có sẵn trong record Bluesky.
+**Bàn giao:** giữ JSON của post cùng create/update/delete và metadata vào Kafka → Parquet raw. Text, ngôn ngữ, hashtag và các tham chiếu là input cho bước 03; `topic_id`/`watchlist_id` là ID cấu hình đọc từ Database ứng dụng; các mảng topic khớp và record kiểm tra watchlist là kết quả processing. Các ID cấu hình và kết quả khớp không có sẵn trong record Bluesky.
 
 ### B.2. L2 — Like và repost
 
@@ -418,7 +417,7 @@ Thông báo xóa **S**, không xóa P. Tương tự like, delete repost không c
 
 Nếu nguồn gửi `operation=update` cho like/repost, vẫn lưu nguyên thao tác và nội dung nhận được. Nhận update không tự có nghĩa là người dùng thực hiện thêm một lượt like/repost; việc giữ nguyên, thêm hoặc rút đóng góp được quyết định ở bước đối chiếu trạng thái.
 
-**Bàn giao:** raw create/update/delete của like/repost vào Kafka → bản raw trong MinIO. Một bản ghi tương tác không chứa sẵn tổng like của P, chủ đề của P hay tên A; metadata bài đích được bổ sung theo B.3 trước khi ghi bảng tương tác chuẩn hóa; tổng tương tác được tính ở file 04.
+**Bàn giao:** raw create/update/delete của like/repost vào Kafka → Parquet raw. Một bản ghi tương tác không chứa sẵn tổng like của P, chủ đề của P hay tên A; metadata bài đích được bổ sung theo B.3 trước khi ghi bảng tương tác chuẩn hóa; tổng tương tác được tính ở file 04.
 
 ### B.3. L4 — Bổ sung bài đích trước khi nạp tương tác
 
@@ -436,7 +435,7 @@ sequenceDiagram
         participant AppView as AppView getPosts
     end
     box rgb(192,229,232) Chuẩn hóa và nạp
-        participant Raw as Kafka và raw L4 trong MinIO
+        participant Raw as Kafka và Parquet raw L4
         participant Ready as interaction_changes trong ClickHouse
     end
     Processor->>Processor: Gom URI bài đích trong một phút và loại trùng

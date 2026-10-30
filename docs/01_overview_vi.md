@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Tổng thể data plane
 
-**Phiên bản:** 1.2.0
+**Phiên bản:** 1.1.0
 
-**Ngày cập nhật:** 2026-10-29
+**Ngày cập nhật:** 2026-10-20
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -24,7 +24,6 @@ Tài liệu mô tả data plane ở mức tổng thể: dữ liệu vào từ đ
 |---|---|---|---|
 | 1.0.0 | 2026-10-20 | Nhóm BlueskyPulse | Tạo khung tài liệu theo layout đã xác nhận. |
 | 1.1.0 | 2026-10-20 | Nhóm BlueskyPulse | Bổ sung mục tiêu, input/output, luồng xuyên suốt và vai trò thành phần; mỗi mục có sơ đồ minh họa. |
-| 1.2.0 | 2026-10-29 | Nhóm BlueskyPulse | Bản raw (Bronze) do Kafka Connect S3 sink ghi vào MinIO dạng gzip JSONL theo giờ, thay cho Spark ghi Parquet raw trên đĩa; Kafka giữ raw 1 ngày. |
 
 ## A. Mục tiêu và phạm vi
 
@@ -148,8 +147,6 @@ sequenceDiagram
         participant Kafka as Kafka
     end
     box rgb(218,244,239) Xử lý và lưu lịch sử
-        participant Connect as Kafka Connect
-        participant RawStore as MinIO raw
         participant Spark as Spark
         participant Archive as Parquet trên đĩa
     end
@@ -158,9 +155,8 @@ sequenceDiagram
     end
     Jetstream->>Collector: 1. WebSocket: thay đổi dữ liệu
     Collector->>Kafka: 2. Publish: raw và metadata tiếp nhận
-    Kafka->>Connect: 3a. Đọc raw message
-    Connect->>RawStore: 4. Lưu dữ liệu thô
-    Kafka->>Spark: 3b. Đọc dữ liệu cần xử lý
+    Kafka->>Spark: 3. Đọc dữ liệu cần xử lý
+    Spark->>Archive: 4. Lưu dữ liệu thô
     Spark->>Spark: 5. Kiểm tra, chuẩn hóa, trích quan hệ
     Spark->>Archive: 6a. Lưu thay đổi đã chuẩn hóa
     Spark->>ClickHouse: 6b. Load thay đổi đã chuẩn hóa
@@ -172,12 +168,12 @@ sequenceDiagram
 | Chặng | Input → xử lý → output | Công đoạn DE |
 |---|---|---|
 | **1–2. Tiếp nhận nguồn** | JSON nguồn → collector nhận và thêm thông tin tiếp nhận → raw message trong Kafka. | **Extract + Load** vào nơi tiếp nhận. |
-| **3a–4. Lưu input** | Raw message từ Kafka → Kafka Connect (S3 sink) ghi nguyên byte → file gzip JSONL theo giờ trong MinIO. Spark đọc Kafka riêng ở 3b để chuẩn hóa. | **Load** dữ liệu thô. |
+| **3–4. Lưu input** | Raw message từ Kafka → Spark ghi bản thô → file Parquet lưu input đã nhận. | **Load** dữ liệu thô. |
 | **5. Chuẩn bị dữ liệu** | Raw → kiểm tra, chuẩn hóa và trích thông tin bài/quan hệ tương tác → thay đổi chuẩn hóa. | **Transform** bằng Spark. |
 | **6a–6b. Lưu dữ liệu chuẩn hóa** | Thay đổi chuẩn hóa → lưu file để dùng lại, đồng thời nạp vào kho truy vấn → lịch sử Parquet và dữ liệu chi tiết trong ClickHouse. | **Load** dữ liệu chuẩn hóa. |
 | **7. Tạo dữ liệu phân tích** | Dữ liệu chi tiết → xác định bài/tương tác còn được tính, nối quan hệ và tổng hợp → kết quả nghiệp vụ. | **Transform** bằng view/SQL trong ClickHouse theo đề xuất này. |
 
-**Raw** là dữ liệu thô đã nhận; **metadata tiếp nhận** mô tả nguồn và lần nhận. Trong cách gọi Bronze/Silver/Gold: file thô là Bronze, lịch sử chuẩn hóa là Silver, kết quả phân tích là Gold. Bronze nằm trong MinIO (object storage tương thích S3); Silver Parquet nằm trên đĩa. Kafka chỉ giữ raw 1 ngày, dữ liệu cũ hơn đọc lại từ MinIO. ClickHouse nhận dữ liệu chi tiết đã chuẩn hóa và tạo Gold qua truy vấn, không chỉ nhận sẵn số tổng cuối cùng.
+**Raw** là dữ liệu thô đã nhận; **metadata tiếp nhận** mô tả nguồn và lần nhận. Trong cách gọi Bronze/Silver/Gold: file thô là Bronze, lịch sử chuẩn hóa là Silver, kết quả phân tích là Gold. Spark là công cụ xử lý; các file nằm trên đĩa. ClickHouse nhận dữ liệu chi tiết đã chuẩn hóa và tạo Gold qua truy vấn, không chỉ nhận sẵn số tổng cuối cùng.
 
 Ví dụ ở mức tổng quan: cùng một bài có thể được thông báo tạo rồi sửa; một like có thể được tạo rồi xóa. Chặng 7 cần hiểu các thay đổi đó để số bài và số tương tác phản ánh tập đang được tính. Cách xác định trạng thái và nối quan hệ sẽ được phân tích trong file 03.
 
@@ -209,7 +205,7 @@ sequenceDiagram
 
 Luồng thu thập tiếp tục chạy dù dashboard đang đóng. Với cảnh báo, worker trong Spring Boot đọc dữ liệu phân tích và cấu hình watchlist, kiểm tra điều kiện rồi lưu kết quả cảnh báo vào PostgreSQL; việc này độc lập với request xem màn hình. Chi tiết tính từng kết quả thuộc file 04.
 
-Bản raw trong MinIO và Silver Parquet cũng là input để Spark xử lý lại khi cần sửa cách chuẩn hóa hoặc áp dụng quy tắc mới cho lịch sử. Đây là khả năng hỗ trợ của pipeline; phạm vi và luồng xử lý lại sẽ nằm trong file 03, chưa tách thành một lớp xử lý bắt buộc trong sơ đồ tổng quan này.
+Dữ liệu Parquet cũng là input để Spark xử lý lại khi cần sửa cách chuẩn hóa hoặc áp dụng quy tắc mới cho lịch sử. Đây là khả năng hỗ trợ của pipeline; phạm vi và luồng xử lý lại sẽ nằm trong file 03, chưa tách thành một lớp xử lý bắt buộc trong sơ đồ tổng quan này.
 
 ## D. Vai trò các thành phần
 
@@ -225,14 +221,12 @@ flowchart TB
     subgraph IngestionLayer["Thu thập và tiếp nhận"]
         Collector["Python collector"]
         Kafka[("Kafka")]
-        Connect["Kafka Connect<br/>S3 sink"]
     end
     subgraph ProcessingLayer["Xử lý"]
         Spark["Spark / PySpark"]
     end
     subgraph StorageLayer["Lưu trữ"]
-        RawStore[("MinIO<br/>Raw gzip JSONL")]
-        Archive[("Parquet trên đĩa<br/>Lịch sử chuẩn hóa")]
+        Archive[("Parquet trên đĩa<br/>Raw và lịch sử chuẩn hóa")]
         ClickHouse[("ClickHouse<br/>Dữ liệu chi tiết và truy vấn phân tích")]
         Postgres[("PostgreSQL<br/>Cấu hình và cảnh báo")]
     end
@@ -242,10 +236,7 @@ flowchart TB
     end
     Bluesky --- Collector
     Collector --- Kafka
-    Kafka --- Connect
-    Connect --- RawStore
     Kafka --- Spark
-    RawStore --- Spark
     Spark --- Archive
     Spark --- ClickHouse
     ClickHouse --- Backend
@@ -257,8 +248,8 @@ flowchart TB
     classDef ExternalTechnology fill:#DCEBFC,stroke:#595959,color:#222222
     class Bluesky,Dashboard ExternalActor
     class Collector,Backend InterfaceLayer
-    class Spark,Connect InternalLayer
-    class Kafka,RawStore,Archive,ClickHouse,Postgres ExternalTechnology
+    class Spark InternalLayer
+    class Kafka,Archive,ClickHouse,Postgres ExternalTechnology
     style SourceLayer fill:#F3E8FF,stroke:#595959,color:#222222
     style IngestionLayer fill:#FBE7C1,stroke:#595959,color:#222222
     style ProcessingLayer fill:#D8F8F1,stroke:#595959,color:#222222
@@ -273,11 +264,9 @@ flowchart TB
 |---|---|---|
 | **Jetstream / AppView** | Cung cấp dữ liệu công khai từ Bluesky; Jetstream là luồng chính, AppView bổ sung khi cần. | Thay đổi bài/tương tác/tài khoản; thông tin bổ sung về bài/tài khoản. |
 | **Python collector** | Nhận dữ liệu nguồn và chuyển vào pipeline cùng thông tin tiếp nhận. | JSON nguồn → raw message trong Kafka. |
-| **Kafka** | Tiếp nhận và phân phối dữ liệu từ collector tới Kafka Connect và Spark, tách nhịp nhận và xử lý. Giữ raw 1 ngày. | Raw message và vị trí của message trong luồng. |
-| **Kafka Connect (S3 sink)** | Sao lưu nguyên byte các raw topic vào MinIO, chia file theo giờ UTC; mỗi file mang topic, partition và offset bắt đầu. | Raw message → object gzip JSONL. |
-| **MinIO** | Object storage tương thích S3, lưu bản raw (Bronze) lâu hơn thời gian giữ của Kafka. | File raw để tra lại, xử lý lại hoặc phát lại vào Kafka. |
-| **Spark / PySpark** | Kiểm tra, chuẩn hóa và trích quan hệ; tạo input nhất quán cho phân tích. Đọc lại raw trong MinIO khi cần xử lý lại. | Raw → thay đổi chuẩn hóa trong Parquet và ClickHouse. |
-| **Parquet trên đĩa** | Lưu lịch sử chuẩn hóa để tra lại hoặc tái sử dụng. Parquet là định dạng file; local filesystem là nơi lưu ban đầu. | File dữ liệu do Spark đọc/ghi. |
+| **Kafka** | Tiếp nhận và phân phối dữ liệu từ collector tới Spark, tách nhịp nhận và xử lý. | Raw message và vị trí của message trong luồng. |
+| **Spark / PySpark** | Ghi dữ liệu thô; kiểm tra, chuẩn hóa và trích quan hệ; tạo input nhất quán cho phân tích. Đọc lại file khi cần xử lý lại. | Raw → thay đổi chuẩn hóa trong Parquet và ClickHouse. |
+| **Parquet trên đĩa** | Lưu input thô và lịch sử chuẩn hóa để tra lại hoặc tái sử dụng. Parquet là định dạng file; local filesystem là nơi lưu ban đầu. | File dữ liệu do Spark đọc/ghi. |
 | **ClickHouse** | Lưu dữ liệu chi tiết chuẩn hóa; dùng view/SQL để dựng trạng thái, nối bài–tương tác và tạo số liệu nghiệp vụ. | Thay đổi chuẩn hóa → tập dữ liệu được tính → kết quả phân tích. |
 | **PostgreSQL** | Lưu cấu hình do ứng dụng quản lý và kết quả cảnh báo. | Từ điển chủ đề, watchlist, điều kiện và lịch sử cảnh báo. |
 | **Spring Boot** | Nhận request, đọc cấu hình, truy vấn ClickHouse và trả API; worker kiểm tra điều kiện cảnh báo. | Bộ lọc/cấu hình + kết quả phân tích → JSON hoặc cảnh báo được lưu. |
