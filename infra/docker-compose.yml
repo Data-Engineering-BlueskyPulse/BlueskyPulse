@@ -123,7 +123,33 @@ services:
       retries: 20
       start_period: 30s
 
-  # Optional Linux runtime avoids native Hadoop requirements on Windows.
+  # Realtime collector running on Linux.
+  collector:
+    profiles: ["collector"]
+    image: blueskypulse-collector:local
+    build:
+      context: ../collector
+      dockerfile: Dockerfile
+    init: true
+    restart: "no"
+    stop_grace_period: 45s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      POSTGRES_DSN: postgresql://bluesky:bluesky@postgres:5432/bluesky
+      JETSTREAM_HOST: ${JETSTREAM_HOST:-jetstream.us-west.bsky.network}
+    entrypoint: []
+    command: ["sleep", "infinity"]
+    volumes:
+      - ../collector/src:/app/src
+      - ../collector/migrations:/app/migrations:ro
+      - ../collector/data:/app/data
+
+  # Linux runtime avoids native Hadoop requirements on Windows.
   processing:
     profiles: ["processing"]
     image: blueskypulse-processing:local
@@ -131,6 +157,8 @@ services:
       context: ../processing
       dockerfile: Dockerfile
       target: runtime
+    entrypoint: []
+    command: ["sleep", "infinity"]
     init: true
     restart: "no"
     stop_grace_period: 45s
@@ -151,6 +179,8 @@ services:
       PROCESSING_CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
       PROCESSING_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
     volumes:
+      - ../processing/src:/app/processing/src
+      - ../processing/tests:/app/processing/tests
       - ../processing/data:/app/processing/data
       - ../processing/.cache:/app/processing/.cache
 

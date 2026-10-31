@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Ghi chú triển khai Processing
 
-**Phiên bản:** 1.7.0
+**Phiên bản:** 1.9.0
 
 **Ngày cập nhật:** 2026-10-31
 
@@ -8,7 +8,7 @@
 
 **Trạng thái:** Ô checklist 1 hoàn thành trong phạm vi demo local. Ô 2 đã có code Kafka → Bronze Parquet và checkpoint; chờ kiểm chứng với Kafka thực tế. Có service processing Linux tùy chọn trong Compose để tránh yêu cầu native Hadoop trên Windows. Người dùng tự build và chạy container.
 
-Dev Container dùng service `workspace` chung cho repository, tách khỏi processing runtime; xem G và [thiết kế workspace](../.devcontainer/README.md). Hiện mới cài dependency processing, chưa cài collector hay công cụ backend/frontend. Cấu hình chưa được mở/build/chạy thực tế; `.venv` Windows và cache host cũ của processing đã được dọn, riêng `.pytest_cache` còn lại do quyền truy cập Windows.
+VS Code và Git chạy trên Windows; collector và processing chạy trong container Linux riêng qua Docker Compose. Xem G và [hướng dẫn Compose](../infra/README.md). Đã bỏ cấu hình Dev Container; người dùng tự build và khởi động các dịch vụ.
 
 Processing được viết bằng **Python với PySpark** (API Python của Apache Spark), dùng **Spark Structured Streaming** để đọc dữ liệu realtime từ collector qua Kafka, lưu raw vào Bronze Parquet, chuẩn hóa thành Silver Parquet và nạp ba bảng ClickHouse: `post_changes`, `interaction_changes`, `post_watchlist_checks`. Python là ngôn ngữ triển khai; Spark là engine thực thi pipeline.
 
@@ -47,16 +47,18 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
   - [F.2. Chạy bằng Docker Compose](#f2-chạy-bằng-docker-compose)
   - [F.3. Schema Bronze và checkpoint](#f3-schema-bronze-và-checkpoint)
   - [F.4. Kiểm chứng và giới hạn](#f4-kiểm-chứng-và-giới-hạn)
-- [G. Phát triển bằng VS Code Dev Container](#g-phát-triển-bằng-vs-code-dev-container)
-  - [G.1. Mở môi trường Linux](#g1-mở-môi-trường-linux)
+- [G. Làm việc với container Linux](#g-làm-việc-với-container-linux)
+  - [G.1. Build và chạy](#g1-build-và-chạy)
   - [G.2. Chạy và kiểm thử](#g2-chạy-và-kiểm-thử)
-  - [G.3. Debug trong VS Code](#g3-debug-trong-vs-code)
+  - [G.3. Mở terminal trong container](#g3-mở-terminal-trong-container)
   - [G.4. Environment, dữ liệu và vòng đời](#g4-environment-dữ-liệu-và-vòng-đời)
 
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 1.9.0 | 2026-10-31 | Nhóm BlueskyPulse | Bỏ workflow Dev Container; dùng Docker Compose cho collector/processing, mở shell bằng exec và giữ VS Code/Git trên host. |
+| 1.8.0 | 2026-10-31 | Nhóm BlueskyPulse | Dev Container chỉ khởi động workspace; người dùng bật Kafka/topic initializer riêng. Bổ sung extension Docker/Compose và YAML. |
 | 1.0.0 | 2026-10-29 | Nhóm BlueskyPulse | Bổ sung checklist, cách chạy collector realtime, input và output theo phạm vi create-only; giữ sync để quan sát vận hành. |
 | 1.1.0 | 2026-10-29 | Nhóm BlueskyPulse | Chỉ nhận commit-create, bỏ nhánh sync khỏi phạm vi processing; làm rõ triển khai bằng Python với PySpark và Spark Structured Streaming. |
 | 1.2.0 | 2026-10-30 | Nhóm BlueskyPulse | Khởi tạo môi trường local, cấu hình, lockfile có hash và kiểm thử; lưu báo cáo audit Python/JAR. Chưa cài PySpark 4.2.1 vì JAR có advisory, giữ ô 1 chưa hoàn thành. |
@@ -345,7 +347,7 @@ Mốc này kiểm chứng nhánh hashtag của BR1. Nhánh topic/watchlist và l
 | [audit_spark_archive.py](scripts/audit_spark_archive.py) | Đọc archive PySpark, kiểm tra SHA-256 qua PyPI và tra Maven metadata với OSV; không cài/chạy code bên trong archive. |
 | [kafka-jars.lock](kafka-jars.lock), [kafka_dependencies.py](src/bluesky_processing/kafka_dependencies.py) | Khóa 4 JAR connector mới và 9 JAR dùng lại từ PySpark; tải vào cache trong project, kiểm tra hash và OSV, không resolve Maven khi chạy stream. |
 | [bronze.py](src/bluesky_processing/bronze.py) | Đọc Kafka, giữ raw bytes và Kafka metadata, ghi Parquet append theo ngày tiếp nhận và quản lý checkpoint riêng. |
-| [Dockerfile](Dockerfile), [.dockerignore](.dockerignore) | Runtime processing Linux với Python environment ở `/app/processing/.venv`; workspace development có [Dockerfile riêng](../.devcontainer/Dockerfile). Không copy `.env`, `.venv` Windows, cache hoặc dữ liệu vào image. |
+| [Dockerfile](Dockerfile), [.dockerignore](.dockerignore) | Runtime processing Linux với Python environment ở `/app/processing/.venv`. Không copy `.env`, `.venv` Windows, cache hoặc dữ liệu vào image. |
 
 Các lockfile được tạo và kiểm tra trên Windows với Python 3.15.0 và Java 25.0.4.1; chưa kiểm chứng cài đặt trên phiên bản Python hoặc hệ điều hành khác. Spark 4.2.1 đã chạy thành công phép đếm `spark.range(1).count()`. Environment Windows từng nằm trong `processing/.venv` và cache trong `processing/.cache`; các thư mục host cũ được dọn khi chuyển sang Dev Container. Environment Linux sẽ được build lại từ lockfile trong image, không dùng global Python trên máy.
 
@@ -467,7 +469,7 @@ Build image, sau đó chuẩn bị connector; `--no-deps` ở bước chuẩn b�
 
 ```powershell
 docker compose -f infra/docker-compose.yml build processing
-docker compose -f infra/docker-compose.yml run --rm --no-deps processing prepare-kafka
+docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint python processing -m bluesky_processing prepare-kafka
 ```
 
 Cache container được bind về `processing/.cache/container`, nên JAR và báo cáo tồn tại qua các lần chạy. Không copy thư viện đã cài trên Windows sang Linux.
@@ -477,7 +479,7 @@ Bật Kafka và tạo topic theo B, rồi khởi động consumer:
 ```powershell
 docker compose -f infra/docker-compose.yml up -d kafka kafka-init
 docker compose -f infra/docker-compose.yml --profile processing up -d processing
-docker compose -f infra/docker-compose.yml logs -f processing
+docker compose -f infra/docker-compose.yml exec processing python -m bluesky_processing stream-bronze
 ```
 
 Mặc định `latest`: với checkpoint mới, chỉ đọc sự kiện phát sinh sau khi query xác định offset ban đầu. Chạy collector theo B.2 sau khi consumer đã khởi động nếu muốn quan sát một tập sự kiện mới. Container đọc `kafka:9092`, không dùng `localhost:9094`. Cấu hình container nằm trong Compose, không đọc `processing/.env` của host; có thể đổi các biến `PROCESSING_KAFKA_*` qua environment PowerShell trước khi gọi Compose. Đường dẫn container được cố định về các volume local trong Compose.
@@ -487,7 +489,7 @@ Luồng realtime dùng [trigger mặc định của Spark](https://spark.apache.
 Nếu muốn xử lý hết dữ liệu đang có rồi thoát, khi **chưa có consumer khác chạy trên cùng checkpoint**, dùng:
 
 ```powershell
-docker compose -f infra/docker-compose.yml run --rm --no-deps -e PROCESSING_KAFKA_STARTING_OFFSETS=earliest processing stream-bronze --available-now
+docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint python -e PROCESSING_KAFKA_STARTING_OFFSETS=earliest processing -m bluesky_processing stream-bronze --available-now
 ```
 
 `earliest` chỉ có tác dụng với checkpoint mới. Nếu đã có checkpoint, lệnh trên tiếp tục từ tiến độ cũ và thoát khi xử lý hết dữ liệu có tại lúc bắt đầu; không phải lệnh replay từ đầu.
@@ -495,14 +497,15 @@ docker compose -f infra/docker-compose.yml run --rm --no-deps -e PROCESSING_KAFK
 Xem schema và số dòng/min/max offset theo topic/partition, không in nội dung bài:
 
 ```powershell
-docker compose -f infra/docker-compose.yml run --rm --no-deps processing inspect-bronze
+docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint python processing -m bluesky_processing inspect-bronze
 ```
 
-Sau khi sửa code, build lại image. Khi dừng bằng Compose, SIGTERM được chuyển thành yêu cầu dừng query và Spark session; dữ liệu/checkpoint vẫn ở bind mount:
+Sau khi sửa source đang bind mount, chạy lại command để dùng code mới; chỉ cần build lại khi đổi dependency hoặc Dockerfile. Dừng command stream bằng Ctrl+C trước khi dừng container; dữ liệu/checkpoint vẫn ở bind mount:
 
 ```powershell
 docker compose -f infra/docker-compose.yml stop processing
 docker compose -f infra/docker-compose.yml --profile processing up -d processing
+docker compose -f infra/docker-compose.yml exec processing python -m bluesky_processing stream-bronze
 ```
 
 Service không publish port và Spark UI vẫn tắt. PostgreSQL/ClickHouse không phải dependency của Bronze. Trên Linux host, thư mục bind mount cần cho phép UID `10001` trong container ghi; cấu hình quyền theo máy đang chạy.
@@ -553,83 +556,70 @@ Nghiệm thu ô 2 sau khi người dùng chạy hạ tầng:
 4. Bật lại collector; các offset mới được ghi tiếp, dữ liệu cũ còn nguyên. Kiểm tra lỗi container nếu Kafka mất offset hoặc ghi file thất bại.
 5. Khi cả test Linux và kiểm chứng Kafka/resume đạt, mới đánh dấu ô 2 hoàn thành và chuyển sang parse envelope ở ô 3.
 
-## G. Phát triển bằng VS Code Dev Container
+## G. Làm việc với container Linux
 
-### G.1. Mở môi trường Linux
+### G.1. Build và chạy
 
-Cài extension **Dev Containers** của Microsoft trong VS Code, bật Docker Desktop ở chế độ Linux containers. Cấu hình dùng cơ chế [Dev Container với Docker Compose](https://code.visualstudio.com/docs/devcontainers/create-dev-container#_use-docker-compose).
+Mở VS Code trên Windows như bình thường. Collector và processing là hai service riêng trong [Compose](../infra/docker-compose.yml); các bước build, migrate, tạo job và chạy demo nằm ở [hướng dẫn Compose](../infra/README.md). Không cần Reopen in Container.
 
-1. Mở repository root `BlueskyPulse` trong VS Code.
-2. Nếu job `processing` standalone đang chạy, dừng bằng `docker compose -f infra/docker-compose.yml stop processing` trước khi chuyển môi trường.
-3. Chạy **Dev Containers: Reopen in Container** từ Command Palette.
-4. VS Code build [workspace Dockerfile](../.devcontainer/Dockerfile), bật service `workspace` cùng Kafka/topic initializer theo dependency. Chờ `postCreateCommand` cài source processing ở chế độ editable. Job streaming chưa tự chạy.
+Container processing chỉ chạy `sleep infinity` khi khởi động; stream do người dùng tự gọi bằng command. Sau khi bật container ở dưới, chạy `docker compose -f infra/docker-compose.yml exec processing python -m bluesky_processing stream-bronze` khi muốn bắt đầu xử lý.
 
-[devcontainer.json](../.devcontainer/devcontainer.json) chọn user `vscode`, extension Python/Pylance/Python Debugger và interpreter `/app/.venv/bin/python`. [Compose bổ sung](../.devcontainer/docker-compose.yml) thêm service `workspace`, dùng `sleep infinity` để giữ môi trường làm việc hoạt động, mount repository vào `/workspaces/BlueskyPulse` và giữ data/cache path của processing. Service processing standalone vẫn thuộc Compose cơ sở với profile riêng; workspace không ghi đè service đó.
+Chạy từ repository root trên host:
 
-Compose override dùng project name mặc định `infra` để dùng chung Kafka/network/volume với lệnh Compose hiện có. Nếu tự đặt `COMPOSE_PROJECT_NAME`, dùng cùng giá trị khi mở VS Code và chạy CLI. Không đổi project name nếu muốn giữ nguyên hạ tầng đang có.
-
-Terminal mới mặc định mở tại repository root `/workspaces/BlueskyPulse`. Chuyển vào module processing và kiểm tra:
-
-```bash
-which python
-python --version
-java -version
-cd processing
-python -m bluesky_processing config
+```powershell
+docker compose -f infra/docker-compose.yml build processing
+docker compose -f infra/docker-compose.yml up -d kafka kafka-init
+docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint python processing -m bluesky_processing prepare-kafka
+docker compose -f infra/docker-compose.yml up -d processing
 ```
-
-Python phải trỏ tới `/app/.venv/bin/python`. Không cần cài Python, Java hoặc `.venv` trên Windows để phát triển processing theo workflow này. Thiết kế mở rộng từng module nằm ở [workspace README](../.devcontainer/README.md); collector/backend/dashboard chưa được cài dependency chỉ vì source đã được mount.
 
 ### G.2. Chạy và kiểm thử
 
-Từ terminal Dev Container ở thư mục `processing`:
+Chạy test mặc định trong container đang hoạt động:
 
-```bash
-python -m bluesky_processing prepare-kafka
-python -m bluesky_processing check-spark
-python -m pytest tests -q -p no:cacheprovider
-PROCESSING_SPARK_TESTS=1 python -m pytest tests -q -p no:cacheprovider
+```powershell
+docker compose -f infra/docker-compose.yml exec processing python -m pytest tests -q -p no:cacheprovider
 ```
 
-Test mặc định không chạy Spark integration; lệnh có `PROCESSING_SPARK_TESTS=1` kiểm tra thêm raw metadata, classpath Kafka và Parquet/checkpoint trên Linux. Test filesystem dùng thư mục tạm, không ghi vào output Bronze thật và không kết nối Kafka. `prepare-kafka` cần truy cập Maven Central/OSV, tiếp tục áp dụng hash và chính sách audit ở F.1.
+Khi cần test Spark trên Linux, dừng stream rồi chạy container tạm:
 
-Chạy consumer bằng terminal, dùng Ctrl+C để dừng trước khi chạy instance khác:
-
-```bash
-python -m bluesky_processing stream-bronze
+```powershell
+docker compose -f infra/docker-compose.yml stop processing
+docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint python -e PROCESSING_SPARK_TESTS=1 processing -m pytest tests -q -p no:cacheprovider
 ```
 
-Trong terminal khác, xem output:
+Test Spark dùng dữ liệu tạm; không thay thế kiểm chứng Kafka thực tế ở F.4. Các lệnh này do người dùng thực hiện, chưa được chạy trong bước cấu hình Compose.
+
+### G.3. Mở terminal trong container
+
+```powershell
+docker compose -f infra/docker-compose.yml exec processing bash
+```
+
+Trong shell Linux:
 
 ```bash
+python -m bluesky_processing config
 python -m bluesky_processing inspect-bronze
 ```
 
-[tasks.json](../.vscode/tasks.json) có hai task **Processing (Dev Container): tests** và **tests with Spark** trong **Tasks: Run Test Task**. Test Explorer dùng pytest cùng interpreter Linux. Khi thay đổi `.py`, source editable được dùng ngay ở lần chạy process kế tiếp; không cần rebuild image.
+Để thao tác thủ công khi chưa bật service, dùng container tạm:
 
-### G.3. Debug trong VS Code
+```powershell
+docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint bash processing
+```
 
-[launch.json](../.vscode/launch.json) có cấu hình **Processing (Dev Container): stream Bronze** và **check Spark**. Sau khi `prepare-kafka` thành công, đặt breakpoint trong `processing/src/bluesky_processing`, chọn cấu hình và nhấn F5. Dừng job đang chạy trong terminal trước khi debug stream để không có hai query dùng chung checkpoint.
-
-Debugger theo dõi code Python của driver: CLI, cấu hình và quá trình tạo query. Các phép toán DataFrame được thực thi trong JVM; breakpoint Python không bước vào code Java/Scala. Khi lỗi nằm ở Spark/Hadoop/Kafka, dùng log/stack trace và test tái hiện để kiểm tra.
-
-Có thể hỗ trợ debug/test từ terminal trong container hoặc qua `docker compose -f infra/docker-compose.yml -f .devcontainer/docker-compose.yml exec workspace ...` từ host khi phiên làm việc truy cập được Docker. Khả năng sửa source và viết test vẫn có khi container chưa chạy; kết quả runtime chỉ được xác nhận sau khi thực sự thực thi.
+Trong container tạm, có thể chạy `python -m bluesky_processing stream-bronze` sau khi chuẩn bị connector và Kafka. Không chạy thêm query nếu service processing khác đang dùng cùng output/checkpoint. Cấu hình F5 dành cho Dev Container đã được bỏ; bước này chỉ chuẩn bị Compose và shell Linux, chưa thêm package debugger.
 
 ### G.4. Environment, dữ liệu và vòng đời
 
 | Thành phần | Vị trí / hành vi |
 |---|---|
-| Source đang sửa | `/workspaces/BlueskyPulse`, bind mount repository; không bị mất khi rebuild container. |
-| Python environment workspace | `/app/.venv`, được build từ lockfile processing hiện có; không nằm dưới source mount và không dùng `.venv` Windows. |
-| Editable install | `postCreateCommand` dùng `--no-index --no-deps --no-build-isolation` để trỏ package tới source đang mount; không tải thêm Python package. |
-| Parquet/checkpoint | Host `processing/data`; trong container vẫn là `/app/processing/data`, cùng output path với runtime standalone. |
-| Cache connector/Spark | Host `processing/.cache/container`; tự tạo lại và dùng lại giữa các lần mở container. |
-| Runtime standalone | Service `processing`, target `runtime` trong Compose cơ sở; environment riêng `/app/processing/.venv`. |
+| VS Code, extension và Git | Chạy trên Windows với repository hiện tại. |
+| Source processing | `processing/src` bind mount tới `/app/processing/src`; restart process/container sau khi sửa code. |
+| Test | `processing/tests` bind mount tới `/app/processing/tests`. |
+| Python environment | `/app/processing/.venv`, nằm trong image; giữ lockfile và audit hiện có. |
+| Parquet/checkpoint | Host `processing/data`; container `/app/processing/data`. |
+| Cache connector/Spark | Host `processing/.cache/container`; container `/app/processing/.cache/container`. |
 
-Environment/cache host cũ đã được dọn chỉ trong `processing`: `.venv`, `.cache` cũ và `__pycache__` dưới source/tests. Riêng `.pytest_cache` còn lại vì Windows ACL không cho phép truy cập/xóa; các lệnh test dùng `-p no:cacheprovider` nên không phụ thuộc thư mục đó. Không dọn environment của collector, `.env`, lockfile, thư mục `security` hoặc dữ liệu/checkpoint. Lần chạy đầu trong container cần chuẩn bị connector lại.
-
-Khi thay đổi dependency, lockfile hoặc Dockerfile, dùng **Dev Containers: Rebuild Container** để tạo lại environment Linux. Không dùng `pip install` tùy ý trong terminal để vượt qua lockfile/audit.
-
-`shutdownAction: none` giữ container/hạ tầng khi đóng cửa sổ VS Code; chủ động dừng khi cần. Workspace và runtime standalone là hai service riêng trong cùng Compose project. Không bật job standalone và job debug cùng lúc trên cùng output/checkpoint.
-
-Cấu hình JSON, Compose merge, target build, đường dẫn mount và liên kết tài liệu được kiểm tra tĩnh. Dev Container chưa build/mở thực tế, chưa xác nhận F5, Test Explorer hoặc Parquet trên Linux.
+Đổi dependency hoặc Dockerfile thì build lại image. Giữ nguyên báo cáo audit và quyết định chấp nhận Spark JAR cho demo local; không thêm dependency trong lần thay đổi này. Các service do người dùng tự khởi động/dừng, đóng VS Code không tự dừng container.
