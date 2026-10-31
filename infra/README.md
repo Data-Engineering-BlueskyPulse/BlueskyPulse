@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Chạy Collector và Processing bằng Docker Compose
 
-**Phiên bản:** 1.0.0
+**Phiên bản:** 1.2.0
 
 **Ngày cập nhật:** 2026-10-31
 
@@ -18,6 +18,8 @@
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 1.2.0 | 2026-10-31 | Nhóm BlueskyPulse | Thống nhất .env root cho nội suy Compose và cấu hình host; Kafka/ClickHouse dùng chung tên biến. |
+| 1.1.0 | 2026-10-31 | Nhóm BlueskyPulse | Processing insert Silver trực tiếp ClickHouse; bổ sung migration và option checkpoint tùy chọn resume. |
 | 1.0.0 | 2026-10-31 | Nhóm BlueskyPulse | Dùng Compose cho collector và processing trên Linux; VS Code/Git ở host, bỏ workflow Dev Container. |
 
 ## A. Cách làm việc
@@ -30,12 +32,32 @@ Source `collector/src` và `processing/src` được bind mount; sửa code rồ
 
 ## B. Build và chuẩn bị
 
+Chỉ dùng một file cấu hình: `.env` ở repository root. Tạo từ `.env.example` nếu chưa có, giữ nguyên file đang dùng:
+
 ```powershell
-docker compose -f infra/docker-compose.yml build collector processing
-docker compose -f infra/docker-compose.yml up -d postgres kafka kafka-init
-docker compose -f infra/docker-compose.yml up -d collector processing
-docker compose -f infra/docker-compose.yml exec collector bluesky-collector db migrate
-docker compose -f infra/docker-compose.yml exec processing python -m bluesky_processing prepare-kafka
+if (-not (Test-Path -LiteralPath .env)) {
+    Copy-Item -LiteralPath .env.example -Destination .env
+}
+```
+
+Mọi lệnh Compose dưới đây chạy từ repository root và có `--env-file .env` để nguồn nội suy được xác định rõ. Không dùng `env_file:` để truyền toàn bộ cấu hình vào mọi container, không mount/copy `.env` vào image. Chỉ các khóa trong `environment:` của service được truyền vào container; biến môi trường của terminal vẫn có ưu tiên cao hơn file.
+
+| Nhóm | Biến trong root `.env` | Khi chạy Docker |
+|---|---|---|
+| Kafka | Giữ nguyên `KAFKA_BOOTSTRAP`, `KAFKA_TOPIC_LIVE`, `KAFKA_TOPIC_BACKFILL`, `KAFKA_TOPIC_DLQ` của collector | Processing dùng lại tên biến có cùng ý nghĩa. Bootstrap nội bộ Docker giữ `kafka:9092`; không đổi Kafka listener, port hoặc topic initializer. |
+| PostgreSQL | Giữ nguyên `POSTGRES_DSN` của collector | Giữ nguyên service PostgreSQL và DSN Docker của collector; không bổ sung bộ biến hoặc đổi hành vi collector. |
+| ClickHouse | `CLICKHOUSE_URL`, `CLICKHOUSE_DB`, `CLICKHOUSE_USER`, `CLICKHOUSE_PASSWORD` | Processing dùng chung tên và database/credentials; endpoint nội bộ giữ `http://clickhouse:8123` như trước. |
+| Processing | `PROCESSING_*` cho paths, Spark, giới hạn batch/HTTP | Chỉ bổ sung option riêng của processing; cache Docker giữ `.cache/container` như trước. |
+
+Collector giữ nguyên code, giá trị mặc định và cách đọc `.env` đã có. Chỉ đổi processing để đọc cùng `.env` root và dùng lại tên biến chung; không đọc `processing/.env`. Không thêm bộ biến `_DOCKER` riêng. Các địa chỉ nội bộ Docker khác địa chỉ host được giữ tại mapping Compose vốn có; việc gom env không thay đổi port hoặc cấu hình Kafka.
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml build collector processing
+docker compose --env-file .env -f infra/docker-compose.yml up -d postgres kafka kafka-init clickhouse
+docker compose --env-file .env -f infra/docker-compose.yml up -d collector processing
+docker compose --env-file .env -f infra/docker-compose.yml exec collector bluesky-collector db migrate
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing prepare-kafka
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-clickhouse
 ```
 
 Chờ PostgreSQL và Kafka sẵn sàng trước khi chạy migration. `prepare-kafka` tải/kiểm tra connector theo lockfile và chính sách audit đã có. Migration SQL của collector được copy vào image và mount tại `/app/migrations`.
@@ -43,13 +65,13 @@ Chờ PostgreSQL và Kafka sẵn sàng trước khi chạy migration. `prepare-k
 Kiểm tra job đã có trước khi tạo job mới:
 
 ```powershell
-docker compose -f infra/docker-compose.yml exec collector bluesky-collector job list
+docker compose --env-file .env -f infra/docker-compose.yml exec collector bluesky-collector job list
 ```
 
 Nếu chưa có job phù hợp, tạo một lần:
 
 ```powershell
-docker compose -f infra/docker-compose.yml exec collector bluesky-collector job create-realtime --name processing-realtime-create --collections app.bsky.feed.post,app.bsky.feed.like,app.bsky.feed.repost --kinds commit --operations create --topic bsky.raw.jetstream.live
+docker compose --env-file .env -f infra/docker-compose.yml exec collector bluesky-collector job create-realtime --name processing-realtime-create --collections app.bsky.feed.post,app.bsky.feed.like,app.bsky.feed.repost --kinds commit --operations create --topic bsky.raw.jetstream.live
 ```
 
 Worker nhận job realtime đang chờ trong PostgreSQL; pause các job cũ không phù hợp trước khi demo. Không cần API key cho luồng realtime này.
@@ -59,19 +81,19 @@ Worker nhận job realtime đang chờ trong PostgreSQL; pause các job cũ khô
 Tự chạy processing trước vì query mới mặc định đọc từ `latest`. Chờ query bắt đầu đọc Kafka, rồi chạy worker collector ở terminal khác. Log hiển thị ngay trong terminal đang chạy command:
 
 ```powershell
-docker compose -f infra/docker-compose.yml exec processing python -m bluesky_processing stream-bronze
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing stream
 ```
 
 ```powershell
-docker compose -f infra/docker-compose.yml exec collector bluesky-collector worker run --types realtime --concurrency 1
+docker compose --env-file .env -f infra/docker-compose.yml exec collector bluesky-collector worker run --types realtime --concurrency 1
 ```
 
-Collector kết nối `kafka:9092` và `postgres:5432`. Processing đọc topic `bsky.raw.jetstream.live`, xử lý micro-batch không có khoảng chờ trigger cố định, ghi Bronze vào `processing/data` và giữ checkpoint khi restart. Không chạy hai query trên cùng output/checkpoint.
+Collector kết nối `kafka:9092` và `postgres:5432`. Processing đọc topic `bsky.raw.jetstream.live`, xử lý micro-batch không có khoảng chờ trigger cố định, chỉ ghi raw Bronze Parquet và insert post đã chuẩn hóa vào ClickHouse. Mọi lần chạy đều lưu checkpoint. Mặc định `stream` tạo run mới từ latest; thêm `--checkpoint` để tiếp tục run gần nhất tại root mặc định, hoặc `--checkpoint data/checkpoints/demo` để override root. Không chạy hai query trên cùng root checkpoint; không dùng checkpoint Bronze/Silver của phiên bản cũ.
 
-Kafka UI và ClickHouse bật riêng khi cần:
+ClickHouse cần cho processing; Kafka UI bật thêm khi cần:
 
 ```powershell
-docker compose -f infra/docker-compose.yml up -d kafka-ui clickhouse
+docker compose --env-file .env -f infra/docker-compose.yml up -d kafka-ui clickhouse
 ```
 
 ## D. Terminal và dừng dịch vụ
@@ -79,36 +101,36 @@ docker compose -f infra/docker-compose.yml up -d kafka-ui clickhouse
 Mở shell trong container đang chạy:
 
 ```powershell
-docker compose -f infra/docker-compose.yml exec collector sh
-docker compose -f infra/docker-compose.yml exec processing bash
+docker compose --env-file .env -f infra/docker-compose.yml exec collector sh
+docker compose --env-file .env -f infra/docker-compose.yml exec processing bash
 ```
 
 Chạy lệnh riêng mà không cần mở shell:
 
 ```powershell
-docker compose -f infra/docker-compose.yml exec collector bluesky-collector job list
-docker compose -f infra/docker-compose.yml exec processing python -m bluesky_processing inspect-bronze
-docker compose -f infra/docker-compose.yml exec processing python -m pytest tests -q -p no:cacheprovider
+docker compose --env-file .env -f infra/docker-compose.yml exec collector bluesky-collector job list
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing inspect-bronze
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m pytest tests -q -p no:cacheprovider -k 'not invalid_spark_archive and not pipeline_live'
 ```
 
 Chạy test Spark với container tạm sau khi dừng stream, nếu cần kiểm chứng Linux:
 
 ```powershell
-docker compose -f infra/docker-compose.yml stop processing
-docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint python -e PROCESSING_SPARK_TESTS=1 processing -m pytest tests -q -p no:cacheprovider
+docker compose --env-file .env -f infra/docker-compose.yml stop processing
+docker compose --env-file .env -f infra/docker-compose.yml run --rm --no-deps --entrypoint python -e PROCESSING_SPARK_TESTS=1 processing -m pytest tests -q -p no:cacheprovider -k 'not invalid_spark_archive and not pipeline_live'
 ```
 
 Muốn mở container tạm để thao tác thủ công:
 
 ```powershell
-docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint sh collector
-docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint bash processing
+docker compose --env-file .env -f infra/docker-compose.yml run --rm --no-deps --entrypoint sh collector
+docker compose --env-file .env -f infra/docker-compose.yml run --rm --no-deps --entrypoint bash processing
 ```
 
 Dừng riêng ứng dụng, giữ hạ tầng và dữ liệu:
 
 ```powershell
-docker compose -f infra/docker-compose.yml stop collector processing
+docker compose --env-file .env -f infra/docker-compose.yml stop collector processing
 ```
 
 Đã kiểm tra cấu hình Compose và đường dẫn tĩnh. Chưa build/chạy image hoặc kiểm chứng end-to-end. Cấu hình F5 attach debugger không nằm trong bước Compose này.

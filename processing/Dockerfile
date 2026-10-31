@@ -29,4 +29,4 @@ RUN .venv/bin/python -m pip install --no-index --no-deps --no-build-isolation -e
 
 USER processing
 ENTRYPOINT ["python", "-m", "bluesky_processing"]
-CMD ["stream-bronze"]
+CMD ["stream"]

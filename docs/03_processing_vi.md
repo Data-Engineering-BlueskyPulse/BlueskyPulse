@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Record chuẩn hóa và cách gọi L4
 
-**Phiên bản:** 4.6.0
+**Phiên bản:** 4.7.0
 
 **Ngày cập nhật:** 2026-10-31
 
@@ -12,7 +12,7 @@ Tài liệu nối [raw L1/L2/L4 trong file 02](02_ingestion_vi.md) với dữ li
 
 `post_changes` biểu diễn thay đổi của bài. `interaction_changes` chỉ biểu diễn like/repost/reply/quote, mỗi dòng là một tương tác được nhận diện; tạo post thường không sinh record loại này. `topic_dictionary` và watchlist do nhóm hoặc người dùng tạo qua ứng dụng, được lưu trong **Database ứng dụng của nhóm** (PostgreSQL theo file 01). Processing đọc bộ cấu hình áp dụng cho đợt xử lý: topic sinh nhãn `topic_ids`/`subject_topic_ids`, watchlist sinh record `post_watchlist_checks`. ID cấu hình lấy từ Database; quan hệ bài nào khớp ID nào do processing suy ra.
 
-**Quy ước:** JSON input là trích các field sử dụng từ `payload` nguồn; các giá trị `<...>` là ký hiệu minh họa. JSON output nhóm theo **bảng đích**, mỗi phần tử là một record chuẩn hóa. Theo [file 04 — các bảng thấp nhất](04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa), mỗi nhóm nạp vào bảng ClickHouse riêng cùng tên: `post_changes`, `interaction_changes`, `post_watchlist_checks`. Giữ nguyên field từng nhóm, kể cả `source_record_uri` của tương tác; không gom thành một bảng chung hay thêm `unit_type`. Spark đồng thời lưu output chuẩn hóa vào Silver Parquet theo file 01. Metadata tiếp nhận như nguồn/lô/giờ nhận/tham chiếu raw đi kèm quá trình nạp nhưng được lược khỏi ví dụ nghiệp vụ.
+**Quy ước:** JSON input là trích các field sử dụng từ `payload` nguồn; các giá trị `<...>` là ký hiệu minh họa. JSON output nhóm theo **bảng đích**, mỗi phần tử là một record chuẩn hóa. Theo [file 04 — các bảng thấp nhất](04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa), mỗi nhóm nạp vào bảng ClickHouse riêng cùng tên: `post_changes`, `interaction_changes`, `post_watchlist_checks`. Giữ nguyên field từng nhóm, kể cả `source_record_uri` của tương tác; không gom thành một bảng chung hay thêm `unit_type`. Spark chuẩn hóa trong bộ nhớ rồi insert trực tiếp vào ClickHouse; chỉ raw Bronze lưu Parquet theo file 01. Metadata tiếp nhận như nguồn/lô/giờ nhận/tham chiếu raw đi kèm quá trình nạp nhưng được lược khỏi ví dụ nghiệp vụ.
 
 Hiện chỉ mô tả ý nghĩa `operation=create/update/delete` cùng URI và field nghiệp vụ. Cơ chế khử trùng sự kiện và xác định thứ tự các thay đổi chưa chốt; các ví dụ không khẳng định đã giải quyết hai vấn đề đó. Mốc thời gian trong record được lưu UTC. Bộ luồng vẫn là L1/L2/L4, không có luồng trạng thái tài khoản.
 
@@ -45,6 +45,7 @@ Ví dụ post tạo lúc 09:00 UTC, like tạo lúc 10:00 UTC, collector nhận 
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 4.7.0 | 2026-10-31 | Nhóm BlueskyPulse | Chỉ lưu Bronze Parquet, chuẩn hóa từ Kafka micro-batch rồi insert Silver trực tiếp vào ClickHouse. |
 | 4.6.0 | 2026-10-31 | Nhóm BlueskyPulse | Chốt create-only dùng record.createdAt làm event_time của post và từng tương tác; tách các mốc nguồn/tiếp nhận/xử lý/enrichment khỏi thời gian thống kê. |
 | 1.0.0 | 2026-10-20 | Nhóm BlueskyPulse | Tạo khung tài liệu. |
 | 1.1.0 | 2026-10-20 | Nhóm BlueskyPulse | Đề xuất xử lý P1–P6. |
@@ -287,7 +288,7 @@ Repost dùng cùng `record.subject.uri`, đổi collection và `interaction_type
 2. Gom URI đích theo một phút, loại trùng, lấy snapshot từ kho metadata đã có hoặc gọi `getPosts` theo D.
 3. Ghép snapshot bằng URI; chuẩn hóa text, ngôn ngữ, hashtag cùng quy tắc L1. Khớp `database_config.topic_dictionary` đã đọc từ Database theo từ/cụm từ hoặc hashtag, không phải substring tùy ý; một topic chỉ xuất hiện một lần. Topic chưa khớp thì mảng rỗng, không loại tương tác.
 4. Chỉ phát record khi có URI, tác giả, text và giờ tạo hợp lệ của bài đích. `text=""`, `subject_lang="unknown"`, hashtag/topic rỗng đều có thể hợp lệ; không nhầm chúng với việc API chưa trả post.
-5. Insert theo batch vào `interaction_changes`, đồng thời lưu output chuẩn hóa vào Silver Parquet. Mọi record trong batch vẫn giữ metadata bài đích riêng dù nhiều tương tác dùng chung snapshot.
+5. Insert trực tiếp theo batch vào `interaction_changes` trong ClickHouse; không lưu Silver Parquet. Mọi record trong batch vẫn giữ metadata bài đích riêng dù nhiều tương tác dùng chung snapshot.
 
 **JSON output — like L của B tới P**
 

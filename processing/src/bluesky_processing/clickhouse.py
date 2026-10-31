@@ -1,0 +1,77 @@
+"""Synchronous HTTP inserts of normalized posts, without an extra connector."""
+
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from itertools import islice
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame
+
+    from bluesky_processing.config import Settings
+
+POST_COLUMNS = (
+    "record_uri", "operation", "author_did", "event_time", "post_created_at",
+    "text_raw", "text_match", "lang", "hashtags", "topic_ids", "source", "ingest_mode",
+    "job_id", "source_seq", "source_time", "source_witnessed_at", "collector_ingest_time",
+    "kafka_topic", "kafka_partition", "kafka_offset", "kafka_timestamp", "ingested_at",
+)
+TIME_COLUMNS = {
+    "event_time", "post_created_at", "source_time", "source_witnessed_at",
+    "collector_ingest_time", "kafka_timestamp", "ingested_at",
+}
+
+
+class ClickHouseClient:
+    def __init__(self, settings: "Settings"):
+        self.settings = settings
+
+    def execute(self, query: str, data: bytes = b"", **options: str) -> str:
+        params = {"database": self.settings.clickhouse_database, "query": query, **options}
+        request = urllib.request.Request(
+            str(self.settings.clickhouse_url).rstrip("/") + "/?" + urllib.parse.urlencode(params),
+            data=data,
+            headers={
+                "X-ClickHouse-User": self.settings.clickhouse_user,
+                "X-ClickHouse-Key": self.settings.clickhouse_password.get_secret_value(),
+                "Content-Type": "application/octet-stream",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=self.settings.clickhouse_timeout_seconds) as response:
+                return response.read().decode("utf-8")
+        except urllib.error.HTTPError as exc:
+            raise RuntimeError(f"ClickHouse request failed (HTTP {exc.code}); inspect server logs") from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise RuntimeError("ClickHouse connection failed or timed out") from None
+
+    def check_target(self) -> None:
+        self.execute(f"SELECT {', '.join(POST_COLUMNS)} FROM post_changes LIMIT 0")
+
+    def insert_posts(self, posts: "DataFrame", run_id: str, batch_id: int) -> int:
+        from pyspark.sql import functions as F
+
+        # Stable row order and chunk boundaries give a retried batch the same tokens.
+        ordered = posts.orderBy("kafka_topic", "kafka_partition", "kafka_offset").select(*[
+            F.date_format(name, "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'").alias(name)
+            if name in TIME_COLUMNS else F.col(name) for name in POST_COLUMNS
+        ])
+        iterator = iter(ordered.toLocalIterator())
+        total = 0
+        chunk_id = 0
+        while chunk := list(islice(iterator, self.settings.clickhouse_batch_rows)):
+            payload = "\n".join(json.dumps(row.asDict(), ensure_ascii=False) for row in chunk) + "\n"
+            self.execute(
+                f"INSERT INTO post_changes ({', '.join(POST_COLUMNS)}) FORMAT JSONEachRow",
+                payload.encode("utf-8"),
+                async_insert="0", deduplicate_insert="enable",
+                insert_deduplication_token=f"{run_id}:{batch_id}:{chunk_id}",
+                date_time_input_format="best_effort", session_timezone="UTC",
+                input_format_null_as_default="0",
+            )
+            total += len(chunk)
+            chunk_id += 1
+        return total

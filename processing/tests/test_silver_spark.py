@@ -1,4 +1,4 @@
-"""Verify source times, post routing and Silver checkpoint continuation on Spark."""
+"""Verify UTC source times and normalized post routing before ClickHouse inserts."""
 
 import json
 import os
@@ -9,7 +9,6 @@ import pytest
 from bluesky_processing.bronze import to_bronze
 from bluesky_processing.config import Settings
 from bluesky_processing.normalize import parse_envelopes, to_post_changes
-from bluesky_processing.silver import bind_post_checkpoint, start_silver_posts
 from bluesky_processing.spark import create_session
 
 pytestmark = pytest.mark.skipif(
@@ -93,39 +92,3 @@ def test_reply_and_quote_remain_posts_with_the_source_creation_time(spark, relat
     posts = to_post_changes(events).collect()
     assert len(posts) == 1
     assert posts[0].event_time == datetime(2026, 10, 30, 16, 59, 59, 123456)
-
-
-def test_silver_post_checkpoint_resumes_and_appends(spark, tmp_path):
-    settings = Settings(_env_file=None, data_dir=tmp_path / "data", checkpoint_dir=tmp_path / "checkpoints")
-
-    def append_bronze(collections):
-        bronze_records(spark, collections).write.mode("append").partitionBy("ingest_date").parquet(
-            settings.bronze_raw_dir.as_uri()
-        )
-
-    def run_once():
-        query = start_silver_posts(spark, settings, available_now=True)
-        try:
-            assert query.awaitTermination(60), "Silver stream did not finish in 60 seconds"
-        finally:
-            if query.isActive:
-                query.stop()
-        return str(query.id)
-
-    append_bronze(["app.bsky.feed.post", "app.bsky.feed.like", "app.bsky.feed.repost"])
-    first_id = run_once()
-    assert spark.read.parquet(settings.silver_post_dir.as_uri()).count() == 1
-    assert run_once() == first_id
-    assert spark.read.parquet(settings.silver_post_dir.as_uri()).count() == 1
-    append_bronze(["app.bsky.feed.post"])
-    assert run_once() == first_id
-    assert spark.read.parquet(settings.silver_post_dir.as_uri()).count() == 2
-    # Resume tracks consumed Bronze files; business replay dedup is a separate scope.
-
-
-def test_silver_checkpoint_rejects_different_input(tmp_path):
-    settings = Settings(_env_file=None, data_dir=tmp_path / "first", checkpoint_dir=tmp_path / "checkpoints")
-    bind_post_checkpoint(settings)
-    changed = Settings(_env_file=None, data_dir=tmp_path / "other", checkpoint_dir=settings.checkpoint_dir)
-    with pytest.raises(RuntimeError, match="different input, output or normalization contract"):
-        bind_post_checkpoint(changed)

@@ -5,7 +5,7 @@ import json
 import pytest
 from pydantic import ValidationError
 
-from bluesky_processing.config import MODULE_ROOT, Settings
+from bluesky_processing.config import ENV_FILE, MODULE_ROOT, Settings
 
 
 @pytest.fixture(autouse=True)
@@ -13,7 +13,7 @@ def isolated_environment(monkeypatch):
     import os
 
     for name in list(os.environ):
-        if name.startswith("PROCESSING_"):
+        if name.startswith(("PROCESSING_", "KAFKA_", "CLICKHOUSE_")):
             monkeypatch.delenv(name)
 
 
@@ -21,18 +21,38 @@ def test_paths_do_not_depend_on_launch_directory(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     settings = Settings(_env_file=None)
     assert settings.bronze_dir == MODULE_ROOT / "data" / "bronze"
-    assert settings.silver_dir == MODULE_ROOT / "data" / "silver"
+    assert settings.processing_checkpoint_dir == MODULE_ROOT / "data" / "checkpoints" / "processing-live"
     assert settings.checkpoint_dir == MODULE_ROOT / "data" / "checkpoints"
     assert settings.cache_dir == MODULE_ROOT / ".cache"
 
 
-def test_processing_environment_overrides_file_without_using_collector_settings(tmp_path, monkeypatch):
+def test_shared_environment_overrides_root_file_values(tmp_path, monkeypatch):
     env_file = tmp_path / ".env"
-    env_file.write_text("PROCESSING_KAFKA_BOOTSTRAP=kafka:9092\nKAFKA_TOPIC_LIVE=other-topic\n", encoding="utf-8")
-    monkeypatch.setenv("PROCESSING_KAFKA_BOOTSTRAP", "localhost:9094")
+    env_file.write_text(
+        "KAFKA_BOOTSTRAP=kafka:9092\nKAFKA_TOPIC_LIVE=other-topic\n"
+        "CLICKHOUSE_URL=http://localhost:8123\nCLICKHOUSE_DB=shared\n"
+        "CLICKHOUSE_USER=shared_user\nCLICKHOUSE_PASSWORD=test-password\n"
+        "WORKER_TYPES=realtime\nPROCESSING_SPARK_SHUFFLE_PARTITIONS=3\n", encoding="utf-8",
+    )
+    monkeypatch.setenv("KAFKA_BOOTSTRAP", "localhost:9094")
     settings = Settings(_env_file=env_file)
     assert settings.kafka_bootstrap == "localhost:9094"
-    assert settings.kafka_topic == "bsky.raw.jetstream.live"
+    assert settings.kafka_topic == "other-topic"
+    assert settings.clickhouse_database == "shared"
+    assert settings.clickhouse_user == "shared_user"
+    assert settings.clickhouse_password.get_secret_value() == "test-password"
+    assert settings.spark_shuffle_partitions == 3
+
+
+def test_default_environment_file_is_repository_root():
+    assert ENV_FILE == MODULE_ROOT.parent / ".env"
+    assert Settings.model_config["env_file"] == ENV_FILE
+
+
+def test_constructor_overrides_shared_environment(monkeypatch):
+    monkeypatch.setenv("KAFKA_TOPIC_LIVE", "from-env")
+    settings = Settings(_env_file=None, kafka_topic="from-constructor")
+    assert settings.kafka_topic == "from-constructor"
 
 
 def test_absolute_storage_location_is_preserved(tmp_path):
@@ -51,9 +71,13 @@ def test_checkpoint_cannot_contain_data_files(tmp_path):
         Settings(_env_file=None, checkpoint_dir=tmp_path, data_dir=tmp_path / "bronze")
 
 
-def test_silver_checkpoint_cannot_be_inside_silver_output(tmp_path):
-    with pytest.raises(ValidationError, match="Silver"):
-        Settings(_env_file=None, data_dir=tmp_path, checkpoint_dir=tmp_path / "silver" / "checkpoints")
+def test_new_queries_always_start_latest():
+    assert Settings(_env_file=None).kafka_options()["startingOffsets"] == "latest"
+
+
+def test_clickhouse_database_identifier_is_validated():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, clickhouse_database="bad; DROP TABLE post_changes")
 
 
 def test_password_is_not_exposed_in_configuration_output():

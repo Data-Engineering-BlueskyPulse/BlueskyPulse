@@ -1,13 +1,10 @@
 """Persist Kafka records unchanged before any business parsing or filtering."""
 
-import json
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from pyspark.sql import DataFrame, SparkSession
-    from pyspark.sql.streaming import StreamingQuery
-
-    from bluesky_processing.config import Settings
+    from pyspark.sql import DataFrame
 
 
 def to_bronze(records: "DataFrame") -> "DataFrame":
@@ -27,40 +24,8 @@ def to_bronze(records: "DataFrame") -> "DataFrame":
     ).withColumn("ingest_date", F.to_date("ingested_at"))
 
 
-def bind_checkpoint(settings: "Settings") -> None:
-    """Refuse accidental reuse of a checkpoint with another source or output."""
-    settings.bronze_checkpoint_dir.mkdir(parents=True, exist_ok=True)
-    manifest = settings.bronze_checkpoint_dir / "blueskypulse-source.json"
-    binding = {
-        "bronze_schema_version": 1,
-        "kafka_bootstrap": settings.kafka_bootstrap,
-        "kafka_topic": settings.kafka_topic,
-        "output": str(settings.bronze_raw_dir),
-    }
-    try:
-        with manifest.open("x", encoding="utf-8") as stream:
-            json.dump(binding, stream, indent=2)
-            stream.write("\n")
-    except FileExistsError:
-        if json.loads(manifest.read_text(encoding="utf-8")) != binding:
-            raise RuntimeError("Checkpoint belongs to a different Kafka source, output or Bronze schema")
-
-
-def start_bronze(spark: "SparkSession", settings: "Settings", *, available_now: bool = False) -> "StreamingQuery":
-    bind_checkpoint(settings)
-    records = spark.readStream.format("kafka").options(**settings.kafka_options()).load()
-    return write_bronze(to_bronze(records), settings, available_now=available_now)
-
-
-def write_bronze(records: "DataFrame", settings: "Settings", *, available_now: bool = False) -> "StreamingQuery":
-    writer = (
-        records.writeStream.format("parquet")
-        .queryName("bronze-jetstream")
-        .outputMode("append")
-        .option("path", settings.bronze_raw_dir.as_uri())
-        .option("checkpointLocation", settings.bronze_checkpoint_dir.as_uri())
-        .partitionBy("ingest_date")
-    )
-    if available_now:
-        writer = writer.trigger(availableNow=True)
-    return writer.start()
+def archive_batch(records: "DataFrame", output: Path) -> None:
+    """Reuse completed raw batches; overwrite only this run's incomplete batch."""
+    if (output / "_SUCCESS").is_file():
+        return
+    records.write.mode("overwrite").partitionBy("ingest_date").parquet(output.as_uri())

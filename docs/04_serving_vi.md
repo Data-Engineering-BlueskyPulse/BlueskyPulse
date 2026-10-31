@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 3.6.1
+**Phiên bản:** 3.6.2
 
 **Ngày cập nhật:** 2026-10-31
 
@@ -28,6 +28,7 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 3.6.2 | 2026-10-31 | Nhóm BlueskyPulse | Silver được insert trực tiếp từ Kafka/Spark vào ClickHouse; chỉ archive raw Bronze, tham chiếu migration runtime của post_changes. |
 | 3.6.1 | 2026-10-31 | Nhóm BlueskyPulse | Đồng bộ event_time create-only với file 03: dùng record.createdAt của hoạt động nguồn để gom bucket, tách khỏi các mốc nhận và xử lý. |
 | 1.0.0 | 2026-10-20 | Nhóm BlueskyPulse | Tạo khung tài liệu theo layout đã xác nhận. |
 | 1.1.0 | 2026-10-21 | Nhóm BlueskyPulse | Thiết kế bảng chi tiết, view trạng thái và tổng hợp cho sáu BR; bổ sung SQL định hướng, JSON output, cách dùng L4 và giới hạn của data unit hiện tại. |
@@ -83,6 +84,8 @@ sequenceDiagram
 | `post_watchlist_checks` | Một nhóm watchlist được thêm hoặc rút lại đối với cùng một bài, lưu trong mảng `matches`. | Bài và mốc thay đổi; từng watchlist nằm trong mảng, khóa sự kiện/thứ tự thay đổi chưa chốt. |
 
 **Schema bảng chuẩn hóa**
+
+Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime](../clickhouse/migrations/001_normalized_tables.sql) hiện triển khai `post_changes` và bổ sung metadata nguồn/Kafka để truy vết cùng cửa sổ dedup cho retry insert. Hai bảng tương tác/watchlist và rollup chưa có implementation.
 
 ```sql
 CREATE TABLE post_changes

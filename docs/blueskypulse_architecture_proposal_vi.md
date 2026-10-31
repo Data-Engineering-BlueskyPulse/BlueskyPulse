@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Đề xuất kiến trúc tổng thể và tech stack
 
-**Phiên bản:** 1.1.2
+**Phiên bản:** 1.1.3
 
 **Ngày cập nhật:** 2026-10-31
 
@@ -32,6 +32,7 @@
 
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
+| 1.1.3 | 2026-10-31 | Chỉ archive Bronze Parquet; Silver chuẩn hóa trong bộ nhớ và insert trực tiếp ClickHouse. |
 | 1.0.0 | 2026-10-17 | Đề xuất kiến trúc theo nghiệp vụ; đánh giá ClickHouse, ScyllaDB, Hazelcast, k6; xác định phương án so sánh và đối chiếu môn học. |
 | 1.1.0 | 2026-10-17 | Chọn ScyllaDB thay PostgreSQL cho dữ liệu vận hành; chuyển backend sang Java Spring Boot; bổ sung local filesystem, HDFS và SeaweedFS cho lưu lịch sử tự vận hành. |
 | 1.1.1 | 2026-10-17 | Làm rõ PostgreSQL là lựa chọn chính; ScyllaDB là phương án thay thế để cân nhắc, chưa chốt sử dụng. |
@@ -56,10 +57,11 @@ Mục K liệt kê Cassandra và Spark ở cột “Cách đáp ứng” của �
 
 | Vai trò | Công nghệ đề xuất | Trách nhiệm trong BlueskyPulse |
 |---|---|---|
+| 1.1.3 | 2026-10-31 | Chỉ archive Bronze Parquet; Silver chuẩn hóa trong bộ nhớ và insert trực tiếp ClickHouse. |
 | Thu thập và bổ sung dữ liệu | **Python**, WebSocket/HTTP clients | Nhận Jetstream; lấy thêm bài/profile qua AppView khi cần; ghi nhận gián đoạn nguồn. |
 | Luồng sự kiện | **Apache Kafka** | Tách tốc độ thu thập và xử lý; lưu sự kiện trong thời hạn cấu hình; cho phép replay và tạo tải thử. |
 | Xử lý dữ liệu | **Apache Spark Structured Streaming + Spark batch**, dùng PySpark | Làm sạch, loại trùng, gán chủ đề/ngôn ngữ, liên kết tương tác với bài; xử lý thay đổi và tính lại dữ liệu. |
-| Lưu lịch sử để đối soát | **Apache Parquet + local filesystem** cho bản đầu; **Apache Hadoop HDFS** hoặc **SeaweedFS** khi cần kho dùng chung | Giữ lịch sử sự kiện, dữ liệu chuẩn hóa và dấu vết chất lượng để replay, kiểm tra và chạy batch. Dùng ổ đĩa máy nhóm/phòng lab; các lựa chọn được so sánh tại B.1.1. |
+| Lưu lịch sử để đối soát | **Apache Parquet + local filesystem** cho bản đầu; **Apache Hadoop HDFS** hoặc **SeaweedFS** khi cần kho dùng chung | Chỉ giữ raw Bronze và metadata để truy vết, replay và chạy batch; Silver được insert trực tiếp vào ClickHouse, không lưu Parquet chuẩn hóa. Dùng ổ đĩa máy nhóm/phòng lab; các lựa chọn được so sánh tại B.1.1. |
 | Kho phân tích và phục vụ truy vấn | **ClickHouse** | Dữ liệu phân tích chi tiết và tổng hợp; rollup, baseline, top bài/tác giả, thống kê ngôn ngữ, heatmap, truy vấn drill-down. |
 | Dữ liệu vận hành ứng dụng | **PostgreSQL — lựa chọn chính**; **ScyllaDB — phương án thay thế** | Watchlist, bộ từ khóa có phiên bản, ngưỡng và lịch sử/trạng thái cảnh báo. Nếu chọn ScyllaDB, tổ chức dữ liệu theo truy vấn người dùng/watchlist/chủ đề và thời gian; xem C.2. |
 | API và logic ứng dụng | **Java + Spring Boot**, gồm thành phần xử lý cảnh báo (alert worker) | Phục vụ truy vấn, quản lý cấu hình; worker kiểm tra ngưỡng và ghi cảnh báo ngay cả khi không có người mở dashboard. API và worker có thể dùng chung codebase Java. |
@@ -77,6 +79,7 @@ PostgreSQL giữ dữ liệu vận hành (operational data); ClickHouse phục v
 
 | Phương án | Khi phù hợp | Chi phí và giới hạn cần cân nhắc |
 |---|---|---|
+| 1.1.3 | 2026-10-31 | Chỉ archive Bronze Parquet; Silver chuẩn hóa trong bộ nhớ và insert trực tiếp ClickHouse. |
 | **Local filesystem + Parquet — lựa chọn ban đầu** | Thu thập và xử lý trên một máy nhóm/phòng lab; cần nhanh chóng có dữ liệu cho sáu BR. | Tận dụng ổ đĩa sẵn có, không cần thuê dịch vụ lưu trữ. Dung lượng và độ bền phụ thuộc máy; cần bản sao dữ liệu quan trọng. Các tiến trình xử lý phải truy cập được cùng vùng dữ liệu. |
 | **Apache Hadoop HDFS + Parquet — lựa chọn cho cụm máy** | Có nhiều máy lab và muốn nghiên cứu đọc/ghi dữ liệu phân tán cùng Spark. | Phần mềm thuộc Apache Hadoop, tự vận hành; cần tài nguyên cho các thành phần HDFS và dung lượng sao chép dữ liệu. Hợp với đọc/ghi file lớn và xử lý batch. |
 | **SeaweedFS + Parquet — lựa chọn object storage tự vận hành** | Muốn có một kho dùng chung với S3 API trên máy của nhóm, thuận tiện để nhiều thành phần truy cập. | Bản mã nguồn mở dùng giấy phép Apache 2.0; tận dụng ổ đĩa sẵn có. Cần thêm dịch vụ lưu trữ và công sức quản lý/sao lưu; mức tương thích với connector Spark phải kiểm tra khi chốt phiên bản. |
@@ -87,7 +90,7 @@ Với dự án nghiên cứu, chọn local filesystem trước; chuyển sang HD
 
 ### B.2. Sơ đồ thành phần
 
-Các đường nối biểu diễn quan hệ trao đổi dữ liệu. Luồng chính đi từ Bluesky qua collector, Kafka, Spark tới ClickHouse; ứng dụng đọc kết quả qua API. Spark đồng thời lưu/đọc lịch sử Parquet để đối soát và hiệu chỉnh.
+Các đường nối biểu diễn quan hệ trao đổi dữ liệu. Luồng chính đi từ Bluesky qua collector, Kafka, Spark tới ClickHouse; ứng dụng đọc kết quả qua API. Spark lưu raw Bronze Parquet để đối soát và đọc lại khi chủ động hiệu chỉnh; chuẩn hóa trực tiếp Kafka micro-batch để insert ClickHouse, không đọc nối tiếp qua file trong luồng realtime.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
@@ -193,6 +196,7 @@ Hiệu năng Data Engineering cần thêm replay producer đẩy dữ liệu và
 
 | BR | Vai trò xử lý dữ liệu | Vai trò phân tích và ứng dụng |
 |---|---|---|
+| 1.1.3 | 2026-10-31 | Chỉ archive Bronze Parquet; Silver chuẩn hóa trong bộ nhớ và insert trực tiếp ClickHouse. |
 | BR1 — Trending topics | Spark chuẩn hóa hashtag/chủ đề, tác giả và thời gian. | ClickHouse tính số bài, distinct authors, baseline và mức tăng; API trả danh sách cùng dữ liệu làm căn cứ. |
 | BR2 — Brand monitoring | Spark gắn bài với watchlist có phiên bản và liên kết tương tác. | ClickHouse trả chỉ số mentions/engagement; alert worker Java so ngưỡng và lưu cảnh báo vào PostgreSQL (hoặc ScyllaDB nếu được chọn). Watchlist mới có mốc bắt đầu áp dụng rõ ràng; yêu cầu tính lịch sử sẽ dùng xử lý lại. |
 | BR3 — Top posts | Spark liên kết bài với tương tác, áp dụng loại trùng/tự tương tác/xóa. | ClickHouse tính điểm, lọc và xếp hạng; dữ liệu bài/profile có thể được bổ sung từ AppView. |
@@ -208,6 +212,7 @@ Riêng BR6, biết DID tác giả từ URI chưa đủ để biết chủ đề 
 
 | Phương án | Điều cần kiểm chứng | Mức ưu tiên |
 |---|---|---|
+| 1.1.3 | 2026-10-31 | Chỉ archive Bronze Parquet; Silver chuẩn hóa trong bộ nhớ và insert trực tiếp ClickHouse. |
 | **A — Giải pháp chính:** Kafka + Spark streaming, kèm batch đối soát + ClickHouse | Độ mới và cảnh báo khi dữ liệu tới liên tục; khả năng phục hồi, hiệu chỉnh. | Hoàn thành sáu BR. |
 | **B — Batch thuần:** archive + Spark batch + ClickHouse | Đổi độ mới dữ liệu lấy tài nguyên/độ phức tạp có lợi đến đâu; tác động cụ thể tới BR2. | Hoàn thành để đáp ứng yêu cầu có giải pháp thay thế. |
 | **C — Flink thay Spark cho một workload streaming đại diện** | So độ trễ, throughput, state và phục hồi trên cùng logic BR1–BR2. | Bonus khi A và B đã có kết quả tốt. |
@@ -222,6 +227,7 @@ Bonus cần có kết quả đo hoặc nghiệp vụ mới mang giá trị rõ r
 
 | Yêu cầu trong mục K | Cách kiến trúc đề xuất hỗ trợ | Minh chứng cần có khi thực hiện |
 |---|---|---|
+| 1.1.3 | 2026-10-31 | Chỉ archive Bronze Parquet; Silver chuẩn hóa trong bộ nhớ và insert trực tiếp ClickHouse. |
 | Bối cảnh, stakeholder, nhu cầu dữ liệu | Giữ agency truyền thông và năm nhóm người dùng; ánh xạ sáu BR ở mục D. | Mỗi demo thể hiện quyết định được hỗ trợ. |
 | Nguồn và đặc điểm dữ liệu | Jetstream/AppView, cấu hình người dùng; lưu lịch sử và chất lượng nguồn. | Dữ liệu thực, phạm vi thu thập, tỷ lệ thiếu/trùng và khoảng gián đoạn. |
 | Giải pháp DE + ít nhất một giải pháp thay thế | A streaming + đối soát và B batch thuần. | Chạy cùng tập sự kiện, cùng logic nghiệp vụ và báo cáo kết quả so sánh. |

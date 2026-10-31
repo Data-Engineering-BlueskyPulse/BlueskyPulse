@@ -165,24 +165,30 @@ services:
     depends_on:
       kafka-init:
         condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
     environment:
-      PROCESSING_KAFKA_BOOTSTRAP: kafka:9092
-      PROCESSING_KAFKA_TOPIC: ${PROCESSING_KAFKA_TOPIC:-bsky.raw.jetstream.live}
-      PROCESSING_KAFKA_STARTING_OFFSETS: ${PROCESSING_KAFKA_STARTING_OFFSETS:-latest}
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC_LIVE: ${KAFKA_TOPIC_LIVE:-bsky.raw.jetstream.live}
       PROCESSING_KAFKA_MAX_OFFSETS_PER_TRIGGER: ${PROCESSING_KAFKA_MAX_OFFSETS_PER_TRIGGER:-10000}
-      PROCESSING_DATA_DIR: data
-      PROCESSING_CHECKPOINT_DIR: data/checkpoints
+      PROCESSING_DATA_DIR: ${PROCESSING_DATA_DIR:-data}
+      PROCESSING_CHECKPOINT_DIR: ${PROCESSING_CHECKPOINT_DIR:-data/checkpoints}
       PROCESSING_CACHE_DIR: .cache/container
-      PROCESSING_SPARK_MASTER: local[2]
-      PROCESSING_CLICKHOUSE_URL: http://clickhouse:8123
-      PROCESSING_CLICKHOUSE_DATABASE: ${CLICKHOUSE_DB:-bluesky}
-      PROCESSING_CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
-      PROCESSING_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
+      PROCESSING_SPARK_MASTER: ${PROCESSING_SPARK_MASTER:-local[2]}
+      PROCESSING_SPARK_APP_NAME: ${PROCESSING_SPARK_APP_NAME:-blueskypulse-processing}
+      PROCESSING_SPARK_SHUFFLE_PARTITIONS: ${PROCESSING_SPARK_SHUFFLE_PARTITIONS:-2}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-bluesky}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
+      PROCESSING_CLICKHOUSE_TIMEOUT_SECONDS: ${PROCESSING_CLICKHOUSE_TIMEOUT_SECONDS:-30}
+      PROCESSING_CLICKHOUSE_BATCH_ROWS: ${PROCESSING_CLICKHOUSE_BATCH_ROWS:-1000}
     volumes:
       - ../processing/src:/app/processing/src
       - ../processing/tests:/app/processing/tests
       - ../processing/data:/app/processing/data
       - ../processing/.cache:/app/processing/.cache
+      - ../clickhouse/migrations:/app/clickhouse/migrations:ro
 
 volumes:
   postgres-data:
