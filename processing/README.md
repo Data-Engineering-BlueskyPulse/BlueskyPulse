@@ -1,12 +1,14 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Ghi chú triển khai Processing
 
-**Phiên bản:** 1.9.0
+**Phiên bản:** 1.14.1
 
 **Ngày cập nhật:** 2026-10-31
 
 **Tác giả:** Nhóm BlueskyPulse
 
-**Trạng thái:** Ô checklist 1 hoàn thành trong phạm vi demo local. Ô 2 đã có code Kafka → Bronze Parquet và checkpoint; chờ kiểm chứng với Kafka thực tế. Có service processing Linux tùy chọn trong Compose để tránh yêu cầu native Hadoop trên Windows. Người dùng tự build và chạy container.
+**Trạng thái:** Ô checklist 1–4 hoàn thành trong phạm vi demo local. Đã có parse envelope, chuẩn hóa post và Bronze → Silver Parquet với checkpoint. `event_time` lấy từ `record.createdAt`, mọi timestamp chuẩn hóa UTC (+00:00). Chưa có ClickHouse writer/rollup, phân loại topic/watchlist hoặc enrichment tương tác. Demo luồng live sẽ thực hiện một lần sau khi hoàn thành pipeline; kiểm thử tình huống lỗi chuyên sâu để về sau.
+
+**Quyết định cho bước triển khai tiếp theo:** chỉ Bronze lưu Parquet; Spark chuẩn hóa trực tiếp dữ liệu Kafka và insert Silver vào ClickHouse, không đọc nối tiếp qua Bronze/Silver file trong luồng realtime. Code `stream-silver-posts` và các test ở H hiện phản ánh bản triển khai qua file đã kiểm chứng, chưa được chuyển sang luồng mới. Kiểm thử đã chạy dùng dữ liệu giả lập và topic Kafka nghiệm thu riêng, chưa phải Jetstream → collector → topic live.
 
 VS Code và Git chạy trên Windows; collector và processing chạy trong container Linux riêng qua Docker Compose. Xem G và [hướng dẫn Compose](../infra/README.md). Đã bỏ cấu hình Dev Container; người dùng tự build và khởi động các dịch vụ.
 
@@ -16,6 +18,7 @@ Phạm vi đã thống nhất:
 
 - Chỉ tính hoạt động phát sinh từ `commit` có `operation=create`; không xử lý update/delete hoặc rút lại đóng góp cũ.
 - Collector chỉ đăng ký loại event `commit` và lọc `operation=create`; không đăng ký `sync` trong luồng này.
+- Processing tin cậy input từ collector: không lọc lại kind/operation/collection và không triển khai nhánh tách dữ liệu lỗi parse/thiếu field. Vẫn parse envelope để lấy các trường phục vụ chuẩn hóa nghiệp vụ.
 - Realtime là luồng chính. Backfill chỉ bổ sung tập sample, không đưa vào subscription của job realtime ở ghi chú này. Dedup/replay chưa thuộc phạm vi triển khai hiện tại.
 - Topic và watchlist dùng để phân loại dữ liệu đã thu thập, không lọc bỏ post không khớp khỏi dữ liệu chuẩn hóa.
 
@@ -52,11 +55,21 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
   - [G.2. Chạy và kiểm thử](#g2-chạy-và-kiểm-thử)
   - [G.3. Mở terminal trong container](#g3-mở-terminal-trong-container)
   - [G.4. Environment, dữ liệu và vòng đời](#g4-environment-dữ-liệu-và-vòng-đời)
+- [H. Parse và chuẩn hóa post sang Silver](#h-parse-và-chuẩn-hóa-post-sang-silver)
+  - [H.1. Chạy và kiểm tra](#h1-chạy-và-kiểm-tra)
+  - [H.2. Schema và quy ước thời gian](#h2-schema-và-quy-ước-thời-gian)
+  - [H.3. Kiểm chứng và phạm vi còn lại](#h3-kiểm-chứng-và-phạm-vi-còn-lại)
 
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 1.14.1 | 2026-10-31 | Nhóm BlueskyPulse | Ghi nhận quyết định bước tiếp theo: chỉ archive Bronze Parquet, chuyển Silver sang insert trực tiếp ClickHouse; phân biệt kiểm thử giả lập với demo collector live chưa chạy. |
+| 1.14.0 | 2026-10-31 | Nhóm BlueskyPulse | Triển khai parse envelope, chuẩn hóa post và stream Bronze → Silver Parquet với checkpoint riêng; kiểm thử trong Docker, thống nhất UTC (+00:00), giữ event_time từ createdAt theo quyết định cuối cùng. |
+| 1.13.0 | 2026-10-31 | Nhóm BlueskyPulse | Đồng bộ quy ước thời gian với thiết kế 03: event_time lấy từ record.createdAt của hoạt động nguồn, không lấy giờ nhận/xử lý hoặc giờ enrichment. |
+| 1.12.0 | 2026-10-31 | Nhóm BlueskyPulse | Chốt bước Bronze trong phạm vi demo local dựa trên kiểm thử đã đạt; hoãn demo live đến khi hoàn thành pipeline và kiểm thử lỗi chuyên sâu sang giai đoạn sau. |
+| 1.11.0 | 2026-10-31 | Nhóm BlueskyPulse | Nghiệm thu trong Docker: 33 test runtime pass; Kafka thật trên topic riêng ghi Parquet và resume đúng. Topic live còn rỗng nên giữ ô 2 chưa hoàn thành; script audit không thuộc runtime. |
+| 1.10.0 | 2026-10-31 | Nhóm BlueskyPulse | Tin cậy input create-only đã được collector lọc; bỏ bước lọc lại event và tách dữ liệu lỗi khỏi phạm vi processing, giữ bước parse envelope để chuẩn hóa. |
 | 1.9.0 | 2026-10-31 | Nhóm BlueskyPulse | Bỏ workflow Dev Container; dùng Docker Compose cho collector/processing, mở shell bằng exec và giữ VS Code/Git trên host. |
 | 1.8.0 | 2026-10-31 | Nhóm BlueskyPulse | Dev Container chỉ khởi động workspace; người dùng bật Kafka/topic initializer riêng. Bổ sung extension Docker/Compose và YAML. |
 | 1.0.0 | 2026-10-29 | Nhóm BlueskyPulse | Bổ sung checklist, cách chạy collector realtime, input và output theo phạm vi create-only; giữ sync để quan sát vận hành. |
@@ -73,21 +86,25 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
 
 Thực hiện từ trên xuống; mốc đầu tiên là hoàn thành nhánh post và rollup hashtag của BR1.
 
-Ô 1 đã hoàn thành và được kiểm chứng ở E trong phạm vi demo local. Ô 2 đã có implementation ở F nhưng giữ chưa đánh dấu hoàn thành đến khi kiểm chứng Kafka → Parquet và resume thực tế. Từ ô 3 trở đi chưa triển khai.
+Ô 1–4 đã hoàn thành trong phạm vi demo local; kết quả Bronze ở F.4, parse/chuẩn hóa/Silver ở H. Demo collector → topic live → processing, gồm dừng/chạy lại stream khi có dữ liệu mới, được hoãn đến khi hoàn thành pipeline. Kiểm thử mất kết nối Kafka, mất offset và ghi file thất bại để giai đoạn sau. Ô 5 mới có phần Silver; ClickHouse writer và rollup chưa triển khai.
 
 - [x] Khởi tạo module PySpark và cấu hình Kafka, nơi lưu Parquet, checkpoint và kết nối ClickHouse.
-- [ ] Đọc topic `bsky.raw.jetstream.live`, lưu raw cùng Kafka topic/partition/offset/timestamp và metadata tiếp nhận vào Bronze Parquet; có checkpoint để tiếp tục sau restart.
-- [ ] Parse envelope `schema_version=1`; chỉ cho commit-create thuộc ba collection ở B đi vào chuẩn hóa nghiệp vụ.
-- [ ] Tách dữ liệu lỗi parse/thiếu field bắt buộc để kiểm tra; giữ tham chiếu về raw.
-- [ ] Chuẩn hóa post: URI, tác giả, thời gian UTC, text Unicode NFC/chữ thường, ngôn ngữ và hashtag không lặp trong một bài.
+- [x] Triển khai consumer cho topic `bsky.raw.jetstream.live`, lưu raw cùng Kafka topic/partition/offset/timestamp và metadata tiếp nhận vào Bronze Parquet; có checkpoint để tiếp tục sau restart. Đã kiểm chứng bằng topic nghiệm thu riêng trong phạm vi demo local.
+  - [x] Kiểm thử runtime trong container Linux, gồm ghi Parquet và resume checkpoint.
+  - [x] Kiểm chứng Kafka thật → Parquet và resume trên topic nghiệm thu riêng.
+- [x] Parse envelope `schema_version=1` để lấy dữ liệu chuẩn hóa post/like/repost; dùng trực tiếp input đã được collector lọc, không lọc lại event hoặc tách dữ liệu lỗi.
+- [x] Chuẩn hóa post: URI, tác giả, `event_time=post_created_at=record.createdAt` theo UTC, text Unicode NFC/chữ thường, ngôn ngữ và hashtag không lặp trong một bài. Kiểm thử bằng sample có giờ tạo khác giờ nguồn/nhận/xử lý để bảo đảm chọn đúng thời gian.
+- [ ] Chuyển luồng chính sang Kafka → Spark → ClickHouse; chỉ giữ Bronze Parquet làm archive và thay nhánh Silver Parquet hiện tại.
 - [ ] Ghi `post_changes` vào Silver Parquet và ClickHouse; triển khai bảng/MV hashtag phút và giờ để kiểm chứng BR1.
+  - [x] Bronze → Silver `post_changes` Parquet và checkpoint riêng.
+  - [ ] ClickHouse writer, migration và rollup hashtag phút/giờ.
 - [ ] Đọc `topic_dictionary` và watchlist từ PostgreSQL theo đợt; bổ sung migration cấu hình ứng dụng vì schema PostgreSQL của collector hiện chỉ phục vụ quản lý thu thập.
 - [ ] Khớp từ/cụm từ hoặc hashtag để gắn `topic_ids`; tạo `post_watchlist_checks` cho post-create có watchlist khớp. Mỗi bài/watchlist chỉ có một phần tử trong `matches`, dù khớp nhiều keyword.
 - [ ] Tách like/repost từ collection tương ứng, reply từ `record.reply.parent.uri`, quote từ embed trỏ tới post; post thường không sinh tương tác.
 - [ ] Gom URI bài đích theo đợt một phút, loại trùng URI cần tra; dùng metadata bài đã có hoặc AppView `getPosts` để bổ sung. Không gọi API riêng cho từng like.
 - [ ] Lưu request/response L4 và `fetched_at`; giữ tương tác thiếu metadata trong nhóm chờ, retry theo URI và theo dõi số đang chờ.
 - [ ] Ghi tương tác đủ metadata vào `interaction_changes` ở Silver Parquet và ClickHouse; giữ `event_time` gốc khi phải chờ API.
-- [ ] Hoàn thiện load theo batch và checkpoint, ghi nhận tiến độ/lỗi từng nơi lưu; kiểm tra hành vi khi ghi thất bại hoặc worker restart.
+- [ ] Hoàn thiện load theo batch và checkpoint, ghi nhận tiến độ/lỗi từng nơi lưu. Kiểm thử tình huống lỗi chuyên sâu để giai đoạn sau.
 - [ ] Kiểm chứng bằng post thường, post reply/quote, like, repost, post khớp/không khớp watchlist, thiếu ngôn ngữ và metadata đích chưa có.
 - [ ] Mở rộng rollup cho các BR còn lại sau khi input chuẩn hóa đã được kiểm chứng; chưa triển khai API/dashboard trong module processing.
 
@@ -171,7 +188,7 @@ Mở Kafka UI tại <http://localhost:8080>, xem topic `bsky.raw.jetstream.live`
 - `ingest.mode="realtime"`; headers có `mode`, `kind`, `collection`.
 - Trong `job show`, kiểm tra `params.operations=["create"]`, `params.kinds=["commit"]` và đúng ba collection.
 
-Topic có thể còn message từ job cũ. Processing vẫn kiểm tra kind/operation/collection trước khi tạo record nghiệp vụ. Consumer của luồng chính chỉ subscribe `bsky.raw.jetstream.live`; `bsky.raw.jetstream.backfill` dành cho sample riêng và `bsky.raw.jetstream.dlq` dành cho kiểm tra lỗi publish.
+Input của processing được coi là stream commit-create thuộc ba collection post/like/repost do collector đã lọc; processing không kiểm tra lại kind/operation/collection để lọc event. Consumer của luồng chính chỉ subscribe `bsky.raw.jetstream.live`; `bsky.raw.jetstream.backfill` dành cho sample riêng và `bsky.raw.jetstream.dlq` dành cho kiểm tra lỗi publish của collector.
 
 ## C. Dữ liệu có từ collector
 
@@ -223,8 +240,8 @@ Ví dụ minh họa một post-create; metadata tùy chọn đã được lượ
 | `message.payload.$type` | Phải là `network.bsky.jetstream.subscribeEvents#commit` trong luồng này. |
 | `message.payload.seq` | Số thứ tự nguồn, giữ để đối chiếu; khác Kafka offset. |
 | `did`, `collection`, `rkey` trong payload | Ghép URI `at://{did}/{collection}/{rkey}` cho commit. |
-| `message.payload.time` | Thời gian event nguồn, chuyển thành `event_time` UTC. |
-| `message.payload.record.createdAt` | Giờ tạo do record khai báo; với post dùng làm `post_created_at`, khác giờ event và giờ nhận. |
+| `message.payload.time` | Mốc thông báo nguồn; giữ trong raw để đối chiếu, không dùng làm `event_time` cho create. |
+| `message.payload.record.createdAt` | Giờ tạo do record nguồn khai báo, dùng làm `event_time` của post/like/repost. Với post cũng là `post_created_at`; reply/quote dùng giờ tạo post nguồn, không dùng giờ tạo bài đích. |
 | `message.payload.record` | Nội dung post hoặc quan hệ like/repost để chuẩn hóa. |
 
 Kafka topic, partition, offset và timestamp do Kafka cung cấp khi consume, không nằm trong JSON envelope của collector. Giữ chúng cùng raw để truy vết.
@@ -255,20 +272,20 @@ Collector hiện đưa raw Jetstream vào Kafka, chưa cung cấp record chuẩn
 
 | Output | Nội dung và mục đích |
 |---|---|
-| **Bronze Parquet** | Raw envelope đã nhận, metadata Kafka và tiếp nhận, gồm cả raw cần kiểm tra. Luồng mới từ collector là commit-create; dùng truy vết và làm input xử lý lại. |
+| **Bronze Parquet** | Raw envelope đã nhận, metadata Kafka và tiếp nhận. Input từ collector là commit-create; dùng truy vết và làm input xử lý lại. |
 | **Silver `post_changes`** | Record post-create đã chuẩn hóa: `record_uri`, `operation`, `author_did`, `event_time`, `post_created_at`, `text_raw`, `text_match`, `lang`, `hashtags`, `topic_ids`. |
 | **Silver `interaction_changes`** | Tương tác create có đủ metadata đích: `source_record_uri`, `operation`, `interaction_type`, `actor_did`, `subject_uri`, `event_time`, `subject_author_did`, `subject_created_at`, `subject_text`, `subject_lang`, `subject_hashtags`, `subject_topic_ids`. |
 | **Silver `post_watchlist_checks`** | Post-create có ít nhất một watchlist khớp: `record_uri`, `operation`, `event_time`, `matches`. Mỗi phần tử matches chứa `watchlist_id`, `matched_keywords`; không khớp thì không sinh dòng. |
 | **Ba bảng ClickHouse cùng tên Silver** | Nạp record chuẩn hóa theo batch làm nguồn cho MV/SQL ở phần serving; processing không chỉ ghi số tổng cuối cùng. |
-| **Dữ liệu chờ/lỗi và tiến độ** | Raw lỗi, tương tác thiếu metadata đích, số record đang chờ, tiến độ đọc và ghi. Phân biệt bài thiếu ngôn ngữ với bài đích chưa lấy được. |
+| **Dữ liệu chờ và tiến độ** | Tương tác thiếu metadata đích, số record đang chờ, tiến độ đọc và ghi. Phân biệt bài thiếu ngôn ngữ với bài đích chưa lấy được; không có nhánh tách raw lỗi. |
 
 `operation` trong cả ba output nghiệp vụ luôn là `create` ở phạm vi này. Giữ tên bảng/field theo [schema chuẩn hóa](../docs/04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa); không triển khai nhánh tăng/giảm mention còn có trong thiết kế cũ. URI nhận diện bài/quan hệ, không được coi là unique constraint chống replay. Khóa sắp xếp ClickHouse, partition, TTL và index sẽ được xác nhận khi viết migration; hiện chưa có DDL thực thi trong module ClickHouse.
 
-Thời gian lưu UTC. Post thiếu ngôn ngữ được gán `unknown`; hashtag được chuẩn hóa NFC/chữ thường và loại trùng trong một bài. Tương tác chỉ đi vào bảng phục vụ khi có URI, tác giả, text và giờ tạo hợp lệ của bài đích; text rỗng hoặc hashtag/topic rỗng vẫn có thể hợp lệ. Metadata bài đích dùng snapshot nhất quán theo thiết kế 03, không tự đổi nhãn giữa các đợt gọi API.
+Thời gian lưu UTC, giữ độ chính xác microsecond nếu nguồn cung cấp. `event_time` lấy từ `record.createdAt` của hoạt động nguồn theo [quy ước thời gian ở thiết kế 03](../docs/03_processing_vi.md); `subject_created_at` là giờ tạo bài đích riêng biệt. Giờ collector nhận, timestamp Kafka, giờ xử lý và `fetched_at` chỉ dùng truy vết; chờ enrichment/retry không làm đổi `event_time`. Không tự bù `createdAt` thiếu/sai bằng giờ nhận hoặc giờ hiện tại. Post thiếu ngôn ngữ được gán `unknown`; hashtag được chuẩn hóa NFC/chữ thường và loại trùng trong một bài. Tương tác chỉ đi vào bảng phục vụ khi có URI, tác giả, text và giờ tạo hợp lệ của bài đích; text rỗng hoặc hashtag/topic rỗng vẫn có thể hợp lệ. Metadata bài đích dùng snapshot nhất quán theo thiết kế 03, không tự đổi nhãn giữa các đợt gọi API.
 
 ### D.2. Ví dụ record chuẩn hóa
 
-Giả sử post P ở C khớp topic `data_engineering` và watchlist `wl_spark` từ cấu hình PostgreSQL. Sau đó B tạo một like tới P lúc `02:05:02Z`, và processing đã lấy đủ metadata P. Output logic gồm ba nhóm dưới đây; khi ghi thực tế, mỗi phần tử được nạp vào bảng/dataset tương ứng:
+Giả sử post P ở C khớp topic `data_engineering` và watchlist `wl_spark` từ cấu hình PostgreSQL. Sau đó B tạo một like tới P có `record.createdAt=2026-10-29T02:05:00Z`, nguồn thông báo lúc `02:05:02Z`, và processing đã lấy đủ metadata P. Output logic gồm ba nhóm dưới đây; khi ghi thực tế, mỗi phần tử được nạp vào bảng/dataset tương ứng:
 
 ```json
 {
@@ -277,7 +294,7 @@ Giả sử post P ở C khớp topic `data_engineering` và watchlist `wl_spark`
       "record_uri": "at://did:plc:author-a/app.bsky.feed.post/post-p",
       "operation": "create",
       "author_did": "did:plc:author-a",
-      "event_time": "2026-10-29T02:00:02.000000Z",
+      "event_time": "2026-10-29T02:00:00.000000Z",
       "post_created_at": "2026-10-29T02:00:00.000000Z",
       "text_raw": "Học Spark #DataEngineering",
       "text_match": "học spark #dataengineering",
@@ -293,7 +310,7 @@ Giả sử post P ở C khớp topic `data_engineering` và watchlist `wl_spark`
       "interaction_type": "like",
       "actor_did": "did:plc:actor-b",
       "subject_uri": "at://did:plc:author-a/app.bsky.feed.post/post-p",
-      "event_time": "2026-10-29T02:05:02.000000Z",
+      "event_time": "2026-10-29T02:05:00.000000Z",
       "subject_author_did": "did:plc:author-a",
       "subject_created_at": "2026-10-29T02:00:00.000000Z",
       "subject_text": "Học Spark #DataEngineering",
@@ -306,7 +323,7 @@ Giả sử post P ở C khớp topic `data_engineering` và watchlist `wl_spark`
     {
       "record_uri": "at://did:plc:author-a/app.bsky.feed.post/post-p",
       "operation": "create",
-      "event_time": "2026-10-29T02:00:02.000000Z",
+      "event_time": "2026-10-29T02:00:00.000000Z",
       "matches": [
         {
           "watchlist_id": "wl_spark",
@@ -326,7 +343,7 @@ P là post thường nên bản thân việc tạo P không sinh `interaction_ch
 - Processing lưu được Bronze, chuẩn hóa post-create sang Silver và nạp `post_changes` trong ClickHouse.
 - Post chứa `tags=["DataEngineering","dataengineering"]` tạo một hashtag chuẩn hóa `dataengineering` và đóng góp một post vào bucket hashtag của event đó.
 - Có thể query rollup phút/giờ của BR1 để đối chiếu với tập post-create kiểm chứng. Tạo bảng/MV trước khi nạp dữ liệu dùng kiểm chứng.
-- Chỉ commit-create thuộc ba collection đã chọn sinh output nghiệp vụ; các event ngoài phạm vi còn trong topic từ lần chạy cũ được bỏ qua khi chuẩn hóa.
+- Dùng trực tiếp stream commit-create thuộc ba collection đã được collector lọc để tạo output nghiệp vụ; không lọc lại event trong processing.
 - Có checkpoint và thông tin lỗi/tiến độ để xác định đã đọc và ghi tới đâu; tương tác chưa đủ metadata được phân biệt với dữ liệu đã phục vụ.
 
 Mốc này kiểm chứng nhánh hashtag của BR1. Nhánh topic/watchlist và luồng enrichment tương tác được hoàn thiện tiếp theo checklist A. Lệnh chạy Bronze đã có ở F; chưa có lệnh chạy Silver hoặc ClickHouse.
@@ -536,6 +553,16 @@ Chỉ chạy một query trên mỗi cặp output/checkpoint. Khi resume phải 
 
 ### F.4. Kiểm chứng và giới hạn
 
+**Kết quả nghiệm thu Docker ngày 2026-10-31:**
+
+- Kafka healthy, container processing chạy Linux; đã chạy `prepare-kafka` thành công. Khi kiểm tra ban đầu, container chỉ chạy `sleep infinity`, chưa có stream đang hoạt động.
+- Bộ test runtime: **33 pass, 1 deselected** với `PROCESSING_SPARK_TESTS=1` và `-k 'not invalid_spark_archive'`. Bao gồm ba test Spark thực tế, không skip test Parquet/checkpoint. Test bị loại là test script audit `audit_spark_archive.py`; script này không cần cho runtime và không được copy/mount vào container.
+- Topic riêng `bsky.acceptance.bronze.20261031`, một partition, retention một giờ: gửi một post-create mẫu, chạy `stream-bronze --available-now` thu được một dòng ở offset 0. Chạy lại cùng checkpoint khi chưa có message mới vẫn một dòng; sau khi thêm post-create thứ hai, chạy lại thu được đúng hai dòng ở offset `[0, 1]`. Raw bytes, JSON, Kafka topic/partition/timestamp và metadata tiếp nhận được kiểm tra bằng assertion.
+- Output/checkpoint nghiệm thu nằm dưới `processing/data/acceptance/20261031`, tách khỏi output/checkpoint live. Các lần chạy dùng cùng query ID `18586499-daab-40b7-82f7-4b5647e3a02f`, chứng minh checkpoint được tiếp tục qua các process và lần tạo lại container.
+- Tại lúc kiểm tra, cả sáu partition của `bsky.raw.jetstream.live` có end offset 0, chưa có collector đang chạy trong Compose. Chưa nghiệm thu collector → topic live → Bronze hoặc luồng realtime chạy liên tục; demo này được hoãn đến khi hoàn thành pipeline theo quyết định phạm vi demo local. Ô 2 được chốt dựa trên kiểm thử topic riêng; không có stream nghiệm thu chạy nền sau kiểm tra.
+
+**Lịch sử kiểm tra trước khi chạy Docker:**
+
 Đã chạy trên host Windows trước khi dọn environment: **32 test pass, 1 skip**, gồm 30 test Python và 2 kiểm tra Spark thực tế. Hai test Spark xác nhận raw bytes/key/header/tombstone/metadata được giữ và JVM nạp được Kafka provider. Test ghi Parquet và tiếp tục checkpoint bị skip vì host thiếu native Hadoop. `pip check` pass; Compose profile `processing` parse thành công. Image chưa được build; container, Kafka và Parquet/resume thực tế chưa được kiểm chứng.
 
 Sau thay đổi bỏ chu kỳ chờ cố định: hai test trong [test_bronze_trigger.py](tests/test_bronze_trigger.py) đã pass bằng `unittest`, xác nhận realtime không đặt trigger cố định và `--available-now` vẫn giữ trigger giới hạn. Chưa chạy lại toàn bộ pytest/Spark ở lần thay đổi này: environment Windows đã dọn, Docker API chưa sẵn sàng. Không khởi động Docker/container để chạy kiểm tra.
@@ -543,18 +570,18 @@ Sau thay đổi bỏ chu kỳ chờ cố định: hai test trong [test_bronze_tr
 Sau khi build image và `prepare-kafka`, chạy các test offline trong Linux container; lệnh này không kết nối Kafka hoặc tự bật hạ tầng:
 
 ```powershell
-docker compose -f infra/docker-compose.yml run --rm --no-deps -e PROCESSING_SPARK_TESTS=1 --entrypoint python processing -m pytest tests -q -p no:cacheprovider
+docker compose -f infra/docker-compose.yml run --rm --no-deps -e PROCESSING_SPARK_TESTS=1 --entrypoint python processing -m pytest tests -q -p no:cacheprovider -k 'not invalid_spark_archive'
 ```
 
 Test filesystem tạo input JSON tạm, ghi Bronze, thêm input mới rồi khởi động lại query hai lần với cùng checkpoint. Kỳ vọng output có đúng hai offset `[0, 1]`, giữ raw text và UTC timestamp; không đọc lại file cũ. Test này kiểm tra file sink/checkpoint, chưa thay thế kiểm chứng nguồn Kafka.
 
-Nghiệm thu ô 2 sau khi người dùng chạy hạ tầng:
+Demo luồng live sau khi hoàn thành pipeline (không chặn hoàn thành ô 2 trong phạm vi demo local):
 
 1. Chạy consumer và collector theo B/F; `inspect-bronze` có dòng và các cột theo F.3.
 2. Dừng collector, đợi consumer xử lý hết; ghi nhận count/min/max offset của mỗi partition.
 3. Dừng rồi bật lại processing với cùng output/checkpoint; khi chưa có sự kiện mới, số dòng không tăng.
 4. Bật lại collector; các offset mới được ghi tiếp, dữ liệu cũ còn nguyên. Kiểm tra lỗi container nếu Kafka mất offset hoặc ghi file thất bại.
-5. Khi cả test Linux và kiểm chứng Kafka/resume đạt, mới đánh dấu ô 2 hoàn thành và chuyển sang parse envelope ở ô 3.
+5. Ghi nhận kết quả demo live và resume. Ô 2 đã hoàn thành trong phạm vi demo local bằng kiểm thử topic riêng; triển khai parse envelope ở ô 3 trước buổi demo này.
 
 ## G. Làm việc với container Linux
 
@@ -578,14 +605,14 @@ docker compose -f infra/docker-compose.yml up -d processing
 Chạy test mặc định trong container đang hoạt động:
 
 ```powershell
-docker compose -f infra/docker-compose.yml exec processing python -m pytest tests -q -p no:cacheprovider
+docker compose -f infra/docker-compose.yml exec processing python -m pytest tests -q -p no:cacheprovider -k 'not invalid_spark_archive'
 ```
 
 Khi cần test Spark trên Linux, dừng stream rồi chạy container tạm:
 
 ```powershell
 docker compose -f infra/docker-compose.yml stop processing
-docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint python -e PROCESSING_SPARK_TESTS=1 processing -m pytest tests -q -p no:cacheprovider
+docker compose -f infra/docker-compose.yml run --rm --no-deps --entrypoint python -e PROCESSING_SPARK_TESTS=1 processing -m pytest tests -q -p no:cacheprovider -k 'not invalid_spark_archive'
 ```
 
 Test Spark dùng dữ liệu tạm; không thay thế kiểm chứng Kafka thực tế ở F.4. Các lệnh này do người dùng thực hiện, chưa được chạy trong bước cấu hình Compose.
@@ -623,3 +650,59 @@ Trong container tạm, có thể chạy `python -m bluesky_processing stream-bro
 | Cache connector/Spark | Host `processing/.cache/container`; container `/app/processing/.cache/container`. |
 
 Đổi dependency hoặc Dockerfile thì build lại image. Giữ nguyên báo cáo audit và quyết định chấp nhận Spark JAR cho demo local; không thêm dependency trong lần thay đổi này. Các service do người dùng tự khởi động/dừng, đóng VS Code không tự dừng container.
+
+## H. Parse và chuẩn hóa post sang Silver
+
+### H.1. Chạy và kiểm tra
+
+Bronze giữ nguyên raw; Silver đọc các file Bronze đã ghi xong, parse envelope và chuyển nhánh post sang `post_changes`. Like/repost vẫn được giữ trong Bronze và có thể parse bằng cùng hàm; bước sinh tương tác/enrichment sẽ triển khai sau. Nhánh post dựa trên `collection`, không lọc lại `operation=create` hay tách dữ liệu lỗi. Reply/quote vẫn sinh record post; quan hệ tương tác còn ở raw cho bước sau.
+
+Sau khi Bronze đã có Parquet, chạy trong container processing (terminal riêng nếu Bronze đang stream):
+
+```powershell
+docker compose -f infra/docker-compose.yml exec processing python -m bluesky_processing stream-silver-posts
+```
+
+Để xử lý hết Bronze hiện có rồi thoát, khi không có query Silver khác dùng cùng checkpoint:
+
+```powershell
+docker compose -f infra/docker-compose.yml exec processing python -m bluesky_processing stream-silver-posts --available-now
+docker compose -f infra/docker-compose.yml exec processing python -m bluesky_processing inspect-silver-posts
+```
+
+Output: `processing/data/silver/post_changes/event_date=YYYY-MM-DD/*.parquet`. Checkpoint: `processing/data/checkpoints/silver-post-changes`; manifest ràng buộc input Bronze, output Silver, phiên bản schema và nguồn `event_time`. Giữ cả output, `_spark_metadata` và checkpoint khi chạy lại. Checkpoint Silver độc lập với checkpoint Kafka → Bronze; không dùng checkpoint mới để ghi nối output cũ.
+
+Chế độ mặc định dùng micro-batch liên tục, không đặt chu kỳ chờ cố định. Không có watermark hoặc bước bỏ dữ liệu đến trễ; post được ghi theo ngày UTC của `event_time`, dù nhận ở ngày khác. Checkpoint chống đọc lại file Bronze đã xử lý, chưa khử trùng nghiệp vụ nếu cùng sự kiện xuất hiện trong file Bronze mới.
+
+### H.2. Schema và quy ước thời gian
+
+| Nhóm field | Nội dung |
+|---|---|
+| `record_uri`, `operation`, `author_did` | URI từ DID/collection/rkey, thao tác nguồn và tác giả. |
+| `event_time`, `post_created_at` | Spark timestamp, cùng lấy từ `record.createdAt` của post; parse offset nguồn và lưu UTC (+00:00), giữ microsecond. |
+| `text_raw`, `text_match` | Giữ text gốc; bản so khớp chữ thường và Unicode NFC, giữ dấu tiếng Việt. |
+| `lang`, `hashtags` | Lấy ngôn ngữ đầu tiên và mã chính (`vi-VN` → `vi`); thiếu/sai định dạng thành `unknown`. Hashtag lấy từ tags và facet loại tag, chuẩn hóa NFC/chữ thường, loại trùng và sắp xếp ổn định; không tự quét hashtag từ text. |
+| `topic_ids` | Hiện là mảng rỗng vì chưa triển khai đọc/khớp topic dictionary; chưa dùng output này để nghiệm thu phân loại topic. |
+| `source`, `ingest_mode`, `job_id`, `source_seq` | Metadata nguồn từ envelope; sequence không phải offset Kafka. |
+| `source_time`, `source_witnessed_at` | Timestamp UTC từ `payload.time` và `payload.witnessedAt`; giữ riêng để đối chiếu với thời gian phát sinh. |
+| `collector_ingest_time`, `kafka_timestamp`, `ingested_at` | Các mốc UTC của collector, Kafka và Bronze micro-batch. Không thay thế `event_time`. |
+| `kafka_topic`, `kafka_partition`, `kafka_offset` | Tham chiếu về raw Bronze để truy vết. |
+| `event_date` | Ngày UTC của `event_time`, dùng partition Silver. |
+
+Spark/Parquet lưu timestamp có độ chính xác microsecond, session UTC; khi có API phục vụ, serialize ISO 8601 kèm `Z` hoặc `+00:00` để frontend tự đổi múi giờ hiển thị. Không tự bù giờ nhận/giờ hiện tại khi thiếu `createdAt`.
+
+### H.3. Kiểm chứng và phạm vi còn lại
+
+Test runtime chạy trong Docker Linux, không cần script audit trong image:
+
+```powershell
+docker compose -f infra/docker-compose.yml exec -T -e PROCESSING_SPARK_TESTS=1 processing python -m pytest tests -q -p no:cacheprovider -k 'not invalid_spark_archive'
+```
+
+Các test kiểm tra nội dung NFC/chữ thường, tags/facets, thiếu ngôn ngữ, post thường/reply/quote, parse post/like/repost, giữ metadata raw, phân biệt giờ tạo với giờ nguồn/collector/Kafka/xử lý và chuyển `+07:00` sang UTC qua ngày với microsecond. Test Silver ghi một post, chạy lại không có file mới vẫn một post; thêm file Bronze mới rồi chạy lại có hai post, cùng query ID/checkpoint.
+
+Kết quả ngày 2026-10-31: **48 test pass, 1 deselected**, không skip test Spark. Image processing đã rebuild và container đã tạo lại. Test bị loại là kiểm thử script audit, không thuộc bộ runtime. Không thêm thư viện hoặc đưa script audit vào image.
+
+Đã chạy CLI `stream-silver-posts --available-now` hai lần trên Bronze của bộ nghiệm thu Kafka ở F.4 (`PROCESSING_DATA_DIR=data/acceptance/20261031`, `PROCESSING_CHECKPOINT_DIR=data/acceptance/20261031/checkpoints`). Cả hai lần dùng query ID `f31cd3c9-819e-4fca-833c-70a6d930af5f`; `inspect-silver-posts` xác nhận đúng hai dòng, `event_time` UTC từ `09:25:00` đến `09:25:01` ngày 2026-10-31. Output này nằm riêng dưới `processing/data/acceptance/20261031/silver/post_changes`; chưa dùng output live và không để stream thử chạy nền.
+
+Chưa có ClickHouse writer/rollup, dictionary/watchlist hoặc record tương tác đã enrichment. Demo live từ collector và kiểm thử lỗi hạ tầng chuyên sâu tiếp tục hoãn theo phạm vi demo local đã thống nhất.

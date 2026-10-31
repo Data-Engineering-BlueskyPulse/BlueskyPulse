@@ -1,4 +1,4 @@
-"""Inspect configuration, prepare the connector, or run Kafka-to-Bronze ingestion."""
+"""Inspect configuration or run Bronze ingestion and Silver post normalization."""
 
 import argparse
 import json
@@ -11,11 +11,14 @@ from bluesky_processing.config import Settings
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["config", "check-spark", "prepare-kafka", "stream-bronze", "inspect-bronze"])
-    parser.add_argument("--available-now", action="store_true", help="Process currently available Kafka data, then exit")
+    parser.add_argument("command", choices=[
+        "config", "check-spark", "prepare-kafka", "stream-bronze", "inspect-bronze",
+        "stream-silver-posts", "inspect-silver-posts",
+    ])
+    parser.add_argument("--available-now", action="store_true", help="Process currently available input, then exit")
     args = parser.parse_args()
-    if args.available_now and args.command != "stream-bronze":
-        parser.error("--available-now is only supported with stream-bronze")
+    if args.available_now and args.command not in {"stream-bronze", "stream-silver-posts"}:
+        parser.error("--available-now is only supported with stream-bronze or stream-silver-posts")
     try:
         settings = Settings()
     except ValidationError as exc:
@@ -49,8 +52,9 @@ def main() -> None:
     except RuntimeError as exc:
         parser.exit(2, f"{exc}\n")
     try:
-        if args.command == "stream-bronze":
+        if args.command in {"stream-bronze", "stream-silver-posts"}:
             from bluesky_processing.bronze import start_bronze
+            from bluesky_processing.silver import start_silver_posts
 
             def stop_requested(signum, frame):
                 raise KeyboardInterrupt
@@ -58,11 +62,14 @@ def main() -> None:
             signal.signal(signal.SIGTERM, stop_requested)
             query = None
             try:
-                query = start_bronze(spark, settings, available_now=args.available_now)
+                start = start_bronze if args.command == "stream-bronze" else start_silver_posts
+                query = start(spark, settings, available_now=args.available_now)
                 print(json.dumps({
                     "query_id": str(query.id),
-                    "bronze_path": str(settings.bronze_raw_dir),
-                    "checkpoint_path": str(settings.bronze_checkpoint_dir),
+                    ("bronze_path" if args.command == "stream-bronze" else "silver_post_path"): str(
+                        settings.bronze_raw_dir if args.command == "stream-bronze" else settings.silver_post_dir
+                    ),
+                    "checkpoint_path": str(settings.bronze_checkpoint_dir if args.command == "stream-bronze" else settings.silver_post_checkpoint_dir),
                 }), flush=True)
                 query.awaitTermination()
             except KeyboardInterrupt:
@@ -70,6 +77,20 @@ def main() -> None:
             finally:
                 if query is not None and query.isActive:
                     query.stop()
+            return
+
+        if args.command == "inspect-silver-posts":
+            from pyspark.sql import functions as F
+
+            if not settings.silver_post_dir.is_dir():
+                raise RuntimeError("Silver post output does not exist yet; run stream-silver-posts first")
+            records = spark.read.parquet(settings.silver_post_dir.as_uri())
+            records.printSchema()
+            records.groupBy("event_date").agg(
+                F.count("*").alias("rows"),
+                F.min("event_time").alias("min_event_time"),
+                F.max("event_time").alias("max_event_time"),
+            ).orderBy("event_date").show(truncate=False)
             return
 
         if args.command == "inspect-bronze":

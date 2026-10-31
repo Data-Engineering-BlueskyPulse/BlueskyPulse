@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Record chuẩn hóa và cách gọi L4
 
-**Phiên bản:** 4.5.2
+**Phiên bản:** 4.6.0
 
-**Ngày cập nhật:** 2026-10-22
+**Ngày cập nhật:** 2026-10-31
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -18,6 +18,21 @@ Hiện chỉ mô tả ý nghĩa `operation=create/update/delete` cùng URI và f
 
 **Phạm vi cập nhật hiện tại:** đồng bộ metadata tương tác cho BR3/BR4, giữ nguyên phần watchlist C để cập nhật riêng. Chưa đưa lại Scylla, chưa chốt dedup hoặc giao thức retry/ghi batch.
 
+**Quy ước thời gian áp dụng cho triển khai create-only:** `event_time` là `message.payload.record.createdAt` của record nguồn, chuẩn hóa UTC và giữ độ chính xác microsecond nếu nguồn cung cấp. Post/like/repost dùng giờ tạo của chính record đó; reply/quote dùng giờ tạo của post chứa reply/quote. `post_watchlist_checks.event_time` kế thừa `event_time` của post được xét. Quy ước này thay thế cách lấy `event_time` từ `payload.time` trong thiết kế cũ; các nhánh update/delete dưới đây chỉ còn là tham khảo ngoài phạm vi triển khai.
+
+**Múi giờ thống nhất:** mọi timestamp được parse theo offset có trong nguồn rồi chuyển về UTC (+00:00), không bỏ offset để coi giờ local là UTC. Spark dùng session UTC; ClickHouse dùng `DateTime64(6, 'UTC')` khi triển khai writer. Dữ liệu thời gian trả qua API phải có timezone rõ ràng (`Z` hoặc `+00:00`); frontend tự chuyển sang múi giờ hiển thị, không ghi giờ hiển thị ngược vào dữ liệu nguồn.
+
+| Mốc thời gian | Nguồn và mục đích |
+|---|---|
+| `event_time` | `record.createdAt` của record nguồn; dùng lọc khoảng thời gian và gom bucket thống kê theo lúc hoạt động phát sinh. Đây là giờ do record khai báo, không phải bằng chứng độc lập về đồng hồ thực tế của người tạo. |
+| `post_created_at` | `record.createdAt` của chính post; bằng `event_time` trong post-create. |
+| `subject_created_at` | `record.createdAt` của bài đích từ L1/L4; không dùng thay giờ phát sinh like/repost/reply/quote. |
+| `message.payload.time`, `witnessedAt` nếu có | Mốc thông báo/quan sát nguồn; giữ trong raw để đối chiếu, không dùng thay `record.createdAt` cho thống kê create. |
+| `ingest.ingest_time`, `kafka_timestamp`, `ingested_at` | Lần lượt là giờ collector tiếp nhận, timestamp Kafka và giờ micro-batch xử lý; chỉ phục vụ truy vết độ trễ/vận hành. |
+| `fetched_at` | Giờ gọi/nhận enrichment L4; không thay đổi thời gian phát sinh tương tác. |
+
+Ví dụ post tạo lúc 09:00 UTC, like tạo lúc 10:00 UTC, collector nhận like lúc 10:05 UTC và L4 trả metadata lúc 10:06 UTC: post thuộc bucket 09:00, like thuộc bucket 10:00. Chờ enrichment, retry hoặc chạy lại processing vẫn giữ các mốc phát sinh ban đầu. Một phút gom URI gọi L4 là lịch xử lý, không phải bucket thời gian nghiệp vụ. Không tự lấy giờ nhận, giờ xử lý hoặc giờ hiện tại để bù `createdAt` thiếu/sai. Kiểm thử chuẩn hóa phải dùng các mốc khác nhau để phát hiện việc lấy nhầm thời gian; không cần kiểm thử lỗi hạ tầng chuyên sâu cho yêu cầu này.
+
 ## Mục lục
 
 - [Lịch sử thay đổi](#lịch-sử-thay-đổi)
@@ -30,6 +45,7 @@ Hiện chỉ mô tả ý nghĩa `operation=create/update/delete` cùng URI và f
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 4.6.0 | 2026-10-31 | Nhóm BlueskyPulse | Chốt create-only dùng record.createdAt làm event_time của post và từng tương tác; tách các mốc nguồn/tiếp nhận/xử lý/enrichment khỏi thời gian thống kê. |
 | 1.0.0 | 2026-10-20 | Nhóm BlueskyPulse | Tạo khung tài liệu. |
 | 1.1.0 | 2026-10-20 | Nhóm BlueskyPulse | Đề xuất xử lý P1–P6. |
 | 2.0.0 | 2026-10-21 | Nhóm BlueskyPulse | Thiết kế luồng T1–T6 và nhóm các BR. |
@@ -102,7 +118,7 @@ sequenceDiagram
 | Input L1 | Biến đổi | Field trong `post_changes` |
 |---|---|---|
 | `did + collection + rkey` | Ghép URI của chính post | `record_uri`: String. |
-| `did`, `operation`, `time` | Giữ tác giả/loại thay đổi, parse thời gian UTC | `author_did`, `operation`: String; `event_time`: DateTime64(6, UTC). |
+| `did`, `operation`, `record.createdAt` | Giữ tác giả/loại thay đổi; parse giờ tạo record nguồn sang UTC cho create | `author_did`, `operation`: String; `event_time`: DateTime64(6, UTC). |
 | `record.text` | Giữ text gốc; tạo bản Unicode NFC/chữ thường, giữ dấu tiếng Việt | `text_raw`, `text_match`: Nullable(String). |
 | `record.langs` | Lấy mã ngôn ngữ đầu tiên và phần chính; thiếu/sai → `unknown` | `lang`: Nullable(String); `vi-VN` → `vi`. |
 | Facet loại hashtag và `record.tags` | Lấy hashtag, chữ thường/NFC, gộp nhãn lặp trong một bài | `hashtags`: Array(String). |
@@ -119,7 +135,7 @@ sequenceDiagram
       "record_uri": "at://<did-A>/app.bsky.feed.post/<key-P>",
       "operation": "create",
       "author_did": "<did-A>",
-      "event_time": "2026-10-21T02:00:02Z",
+      "event_time": "2026-10-20T02:00:00Z",
       "text_raw": "Học Spark #DataEngineering",
       "text_match": "học spark #dataengineering",
       "lang": "vi",
@@ -213,7 +229,10 @@ sequenceDiagram
   "rkey": "<key-L>",
   "operation": "create",
   "time": "2026-10-21T02:05:02Z",
-  "record": {"subject": {"uri": "at://<did-A>/app.bsky.feed.post/<key-P>"}}
+  "record": {
+    "createdAt": "2026-10-21T02:05:00Z",
+    "subject": {"uri": "at://<did-A>/app.bsky.feed.post/<key-P>"}
+  }
 }
 ```
 
@@ -264,7 +283,7 @@ Repost dùng cùng `record.subject.uri`, đổi collection và `interaction_type
 
 **Biến đổi trước khi insert**
 
-1. Ghép `source_record_uri` từ DID/collection/rkey; giữ `actor_did`, loại tương tác và `event_time` nguồn.
+1. Ghép `source_record_uri` từ DID/collection/rkey; giữ `actor_did`, loại tương tác; lấy `event_time` từ `record.createdAt` của like/repost hoặc post nguồn chứa reply/quote, không lấy giờ tạo bài đích hoặc `payload.time`.
 2. Gom URI đích theo một phút, loại trùng, lấy snapshot từ kho metadata đã có hoặc gọi `getPosts` theo D.
 3. Ghép snapshot bằng URI; chuẩn hóa text, ngôn ngữ, hashtag cùng quy tắc L1. Khớp `database_config.topic_dictionary` đã đọc từ Database theo từ/cụm từ hoặc hashtag, không phải substring tùy ý; một topic chỉ xuất hiện một lần. Topic chưa khớp thì mảng rỗng, không loại tương tác.
 4. Chỉ phát record khi có URI, tác giả, text và giờ tạo hợp lệ của bài đích. `text=""`, `subject_lang="unknown"`, hashtag/topic rỗng đều có thể hợp lệ; không nhầm chúng với việc API chưa trả post.
@@ -280,7 +299,7 @@ Repost dùng cùng `record.subject.uri`, đổi collection và `interaction_type
     "interaction_type": "like",
     "actor_did": "<did-B>",
     "subject_uri": "at://<did-A>/app.bsky.feed.post/<key-P>",
-    "event_time": "2026-10-21T02:05:02Z",
+    "event_time": "2026-10-21T02:05:00Z",
     "subject_author_did": "<did-A>",
     "subject_created_at": "2026-10-20T02:00:00Z",
     "subject_text": "Học Spark #DataEngineering",
@@ -299,7 +318,7 @@ Cùng metadata P được gắn vào repost tới P hoặc reply tới P, nhưng
 | `operation` | Luôn `create` trong bảng chuẩn hóa tương tác hiện tại. |
 | `actor_did` | Người thực hiện tương tác. |
 | `subject_uri`, `subject_author_did` | Bài đích và tác giả **bài đích**, không phải tác giả post reply/quote nguồn. |
-| `event_time` | Thời điểm thông báo tương tác từ Jetstream. Gom/chờ API không được thay mốc này bằng giờ gọi API. |
+| `event_time` | Giờ tạo tương tác từ `record.createdAt` của record nguồn. Gom/chờ API không được thay mốc này bằng `payload.time`, giờ nhận, giờ xử lý hoặc giờ gọi API. |
 | `subject_created_at` | `record.createdAt` của bài đích, UTC; dùng chọn tập bài tạo trong khoảng phân tích. Không phải `event_time` hay `fetched_at`. |
 | `subject_text`, `subject_lang` | Nội dung để hiển thị, ngôn ngữ để lọc và so sánh. |
 | `subject_hashtags` | Hashtag lấy từ record bài đích L1/getPosts rồi chuẩn hóa, không lấy từ danh mục cấu hình. |
@@ -347,7 +366,7 @@ sequenceDiagram
   "post": {
     "record_uri": "at://<did-A>/app.bsky.feed.post/<key-P>",
     "operation": "create",
-    "event_time": "2026-10-21T02:00:02Z",
+    "event_time": "2026-10-20T02:00:00Z",
     "text_match": "học spark #dataengineering"
   },
   "database_config": {
@@ -382,7 +401,7 @@ Chuẩn hóa keyword bằng Unicode NFC/chữ thường như `text_match`, rồi
     {
       "record_uri": "at://<did-A>/app.bsky.feed.post/<key-P>",
       "operation": "create",
-      "event_time": "2026-10-21T02:00:02Z",
+      "event_time": "2026-10-20T02:00:00Z",
       "matches": [
         {
           "watchlist_id": "wl_spark",

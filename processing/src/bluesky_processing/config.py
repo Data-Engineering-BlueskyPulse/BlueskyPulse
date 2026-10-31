@@ -52,6 +52,16 @@ class Settings(BaseSettings):
         checkpoint = self.bronze_checkpoint_dir
         if output == checkpoint or output in checkpoint.parents or checkpoint in output.parents:
             raise ValueError("Bronze output and checkpoint paths must not overlap")
+        silver_output = self.silver_post_dir
+        silver_checkpoint = self.silver_post_checkpoint_dir
+        if (
+            silver_output == silver_checkpoint
+            or silver_output in silver_checkpoint.parents
+            or silver_checkpoint in silver_output.parents
+        ):
+            raise ValueError("Silver output and checkpoint paths must not overlap")
+        if self.silver_dir == self.checkpoint_dir or self.silver_dir in self.checkpoint_dir.parents:
+            raise ValueError("checkpoint_dir must not be inside Silver output")
         if self.clickhouse_url.username or self.clickhouse_url.password:
             raise ValueError("Use separate ClickHouse credentials, not URL credentials")
         return self
@@ -71,6 +81,14 @@ class Settings(BaseSettings):
     @property
     def bronze_checkpoint_dir(self) -> Path:
         return self.checkpoint_dir / "bronze-jetstream"
+
+    @property
+    def silver_post_dir(self) -> Path:
+        return self.silver_dir / "post_changes"
+
+    @property
+    def silver_post_checkpoint_dir(self) -> Path:
+        return self.checkpoint_dir / "silver-post-changes"
 
     def kafka_options(self) -> dict[str, str]:
         return {

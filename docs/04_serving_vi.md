@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 3.6.0
+**Phiên bản:** 3.6.1
 
-**Ngày cập nhật:** 2026-10-22
+**Ngày cập nhật:** 2026-10-31
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -28,6 +28,7 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 3.6.1 | 2026-10-31 | Nhóm BlueskyPulse | Đồng bộ event_time create-only với file 03: dùng record.createdAt của hoạt động nguồn để gom bucket, tách khỏi các mốc nhận và xử lý. |
 | 1.0.0 | 2026-10-20 | Nhóm BlueskyPulse | Tạo khung tài liệu theo layout đã xác nhận. |
 | 1.1.0 | 2026-10-21 | Nhóm BlueskyPulse | Thiết kế bảng chi tiết, view trạng thái và tổng hợp cho sáu BR; bổ sung SQL định hướng, JSON output, cách dùng L4 và giới hạn của data unit hiện tại. |
 | 2.0.0 | 2026-10-21 | Nhóm BlueskyPulse | Gom data unit vào một bảng đầu vào; thiết kế chuỗi refreshable MV và bảng trung gian/tổng hợp; dashboard đọc bảng đã phi chuẩn hóa để hạn chế JOIN. |
@@ -146,7 +147,9 @@ Database ứng dụng của nhóm (PostgreSQL theo file 01) lưu danh mục/cấ
 
 **Bảng bài:** URI nhận diện bài, operation giữ thao tác create/update/delete của bài, `event_time` là mốc thay đổi đã chuẩn hóa UTC. Nội dung/hashtag/ngôn ngữ nằm trong `post_changes`; bảng này không còn `reply_parent_uri` và `quote_post_uri`. Bước xử lý vẫn đọc các tham chiếu từ raw L1 để tạo record cho `interaction_changes`; không loại thông tin đó khỏi dữ liệu nguồn.
 
-`post_created_at` là `record.createdAt` của bài L1; khác `event_time` của thông báo. Delete không có record thì mốc tạo có thể null. `topic_ids` được khớp từ `topic_dictionary` bằng cùng quy tắc với `subject_topic_ids`, mảng không trùng.
+Trong phạm vi triển khai create-only, `event_time` là `record.createdAt` của record nguồn theo quy ước ở file 03. Với post-create, `post_created_at` bằng `event_time`; với like/repost/reply/quote, `event_time` là giờ tạo tương tác nguồn, còn `subject_created_at` là giờ tạo bài đích. Các MV gom phút/giờ theo `event_time`, không dùng `payload.time`, giờ nhận, giờ xử lý hoặc `fetched_at`. Đây là thời gian do record khai báo, không phải xác minh độc lập đồng hồ người tạo. Các mô tả update/delete trong thiết kế này nằm ngoài phạm vi triển khai hiện tại. `topic_ids` được khớp từ `topic_dictionary` bằng cùng quy tắc với `subject_topic_ids`, mảng không trùng.
+
+Tất cả timestamp và bucket lưu UTC (+00:00). API trả thời gian kèm `Z` hoặc `+00:00`; frontend tự chuyển múi giờ hiển thị. Không gom bucket bằng giờ local của host hay trình duyệt.
 
 **Bảng tương tác:** chỉ nhận create hợp lệ đã gắn metadata đích như 03/B. URI, tác giả đích, text, giờ tạo và ngôn ngữ có giá trị theo contract; hashtag/topic có thể rỗng. Thiếu cả bài đích thì giữ chờ, không insert. Bảng này là record chuẩn hóa sau enrichment, không phải JSON raw Jetstream. Metadata được lặp theo từng tương tác để MV và query không phải JOIN lại post.
 

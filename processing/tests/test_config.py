@@ -51,6 +51,11 @@ def test_checkpoint_cannot_contain_data_files(tmp_path):
         Settings(_env_file=None, checkpoint_dir=tmp_path, data_dir=tmp_path / "bronze")
 
 
+def test_silver_checkpoint_cannot_be_inside_silver_output(tmp_path):
+    with pytest.raises(ValidationError, match="Silver"):
+        Settings(_env_file=None, data_dir=tmp_path, checkpoint_dir=tmp_path / "silver" / "checkpoints")
+
+
 def test_password_is_not_exposed_in_configuration_output():
     settings = Settings(_env_file=None, clickhouse_password="test-secret")
     assert "test-secret" not in repr(settings)
