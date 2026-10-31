@@ -2,19 +2,33 @@
 name: infra
 
 services:
-  processing:
-    # Make the development service discoverable without enabling a profile.
-    profiles: !reset []
+  workspace:
     build:
-      target: development
-    image: blueskypulse-processing:dev
-    entrypoint: ["sleep", "infinity"]
-    command: []
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+    image: blueskypulse-workspace:dev
+    init: true
+    restart: "no"
+    stop_grace_period: 45s
+    depends_on:
+      kafka-init:
+        condition: service_completed_successfully
     working_dir: /workspaces/BlueskyPulse
     environment:
+      PROCESSING_KAFKA_BOOTSTRAP: kafka:9092
+      PROCESSING_KAFKA_TOPIC: ${PROCESSING_KAFKA_TOPIC:-bsky.raw.jetstream.live}
+      PROCESSING_KAFKA_STARTING_OFFSETS: ${PROCESSING_KAFKA_STARTING_OFFSETS:-latest}
+      PROCESSING_KAFKA_MAX_OFFSETS_PER_TRIGGER: ${PROCESSING_KAFKA_MAX_OFFSETS_PER_TRIGGER:-10000}
+      PROCESSING_SPARK_MASTER: local[2]
       # Keep the same paths as the standalone job for checkpoint compatibility.
       PROCESSING_DATA_DIR: /app/processing/data
       PROCESSING_CHECKPOINT_DIR: /app/processing/data/checkpoints
       PROCESSING_CACHE_DIR: /app/processing/.cache/container
+      PROCESSING_CLICKHOUSE_URL: http://clickhouse:8123
+      PROCESSING_CLICKHOUSE_DATABASE: ${CLICKHOUSE_DB:-bluesky}
+      PROCESSING_CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
+      PROCESSING_CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
     volumes:
       - ..:/workspaces/BlueskyPulse
+      - ../processing/data:/app/processing/data
+      - ../processing/.cache:/app/processing/.cache

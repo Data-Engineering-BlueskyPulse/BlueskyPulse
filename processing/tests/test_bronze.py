@@ -50,7 +50,6 @@ def test_checkpoint_cannot_be_inside_bronze_output(tmp_path):
         Settings(_env_file=None, data_dir=tmp_path, checkpoint_dir=tmp_path / "bronze" / "jetstream")
 
 
-@pytest.mark.parametrize("field", ["kafka_max_offsets_per_trigger", "bronze_trigger_seconds"])
-def test_stream_limits_must_be_positive(field):
+def test_kafka_batch_limit_must_be_positive():
     with pytest.raises(ValidationError):
-        Settings(_env_file=None, **{field: 0})
+        Settings(_env_file=None, kafka_max_offsets_per_trigger=0)

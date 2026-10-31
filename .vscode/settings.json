@@ -1,6 +1,3 @@
 {
-    "python.terminal.useEnvFile": true,
-    "yaml.customTags": [
-        "!reset sequence"
-    ]
+    "python.terminal.useEnvFile": true
 }

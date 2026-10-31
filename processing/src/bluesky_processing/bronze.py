@@ -3,11 +3,11 @@
 import json
 from typing import TYPE_CHECKING
 
-from bluesky_processing.config import Settings
-
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
     from pyspark.sql.streaming import StreamingQuery
+
+    from bluesky_processing.config import Settings
 
 
 def to_bronze(records: "DataFrame") -> "DataFrame":
@@ -27,7 +27,7 @@ def to_bronze(records: "DataFrame") -> "DataFrame":
     ).withColumn("ingest_date", F.to_date("ingested_at"))
 
 
-def bind_checkpoint(settings: Settings) -> None:
+def bind_checkpoint(settings: "Settings") -> None:
     """Refuse accidental reuse of a checkpoint with another source or output."""
     settings.bronze_checkpoint_dir.mkdir(parents=True, exist_ok=True)
     manifest = settings.bronze_checkpoint_dir / "blueskypulse-source.json"
@@ -46,13 +46,13 @@ def bind_checkpoint(settings: Settings) -> None:
             raise RuntimeError("Checkpoint belongs to a different Kafka source, output or Bronze schema")
 
 
-def start_bronze(spark: "SparkSession", settings: Settings, *, available_now: bool = False) -> "StreamingQuery":
+def start_bronze(spark: "SparkSession", settings: "Settings", *, available_now: bool = False) -> "StreamingQuery":
     bind_checkpoint(settings)
     records = spark.readStream.format("kafka").options(**settings.kafka_options()).load()
     return write_bronze(to_bronze(records), settings, available_now=available_now)
 
 
-def write_bronze(records: "DataFrame", settings: Settings, *, available_now: bool = False) -> "StreamingQuery":
+def write_bronze(records: "DataFrame", settings: "Settings", *, available_now: bool = False) -> "StreamingQuery":
     writer = (
         records.writeStream.format("parquet")
         .queryName("bronze-jetstream")
@@ -63,6 +63,4 @@ def write_bronze(records: "DataFrame", settings: Settings, *, available_now: boo
     )
     if available_now:
         writer = writer.trigger(availableNow=True)
-    else:
-        writer = writer.trigger(processingTime=f"{settings.bronze_trigger_seconds} seconds")
     return writer.start()

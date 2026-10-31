@@ -24,7 +24,6 @@ class Settings(BaseSettings):
     )
     kafka_starting_offsets: Literal["latest", "earliest"] = "latest"
     kafka_max_offsets_per_trigger: int = Field(default=10000, gt=0)
-    bronze_trigger_seconds: int = Field(default=10, gt=0)
 
     data_dir: Path = Path("data")
     checkpoint_dir: Path = Path("data/checkpoints")

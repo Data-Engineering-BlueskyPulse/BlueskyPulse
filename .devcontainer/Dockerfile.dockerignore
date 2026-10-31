@@ -1,0 +1,7 @@
+*
+!.devcontainer/
+!.devcontainer/Dockerfile
+!.devcontainer/Dockerfile.dockerignore
+!processing/
+!processing/requirements-build.lock
+!processing/requirements-dev.lock

@@ -1,17 +1,17 @@
 {
-  "name": "BlueskyPulse Processing",
+  "name": "BlueskyPulse Workspace",
   "dockerComposeFile": [
     "../infra/docker-compose.yml",
     "docker-compose.yml"
   ],
-  "service": "processing",
-  "runServices": ["processing"],
+  "service": "workspace",
+  "runServices": ["workspace"],
   "workspaceFolder": "/workspaces/BlueskyPulse",
-  "remoteUser": "processing",
+  "remoteUser": "vscode",
   "updateRemoteUserUID": false,
   "shutdownAction": "none",
   "postCreateCommand": [
-    "/app/processing/.venv/bin/python", "-m", "pip", "install",
+    "/app/.venv/bin/python", "-m", "pip", "install",
     "--no-index", "--no-deps", "--no-build-isolation", "-e", "./processing"
   ],
   "customizations": {
@@ -22,12 +22,12 @@
         "ms-python.debugpy"
       ],
       "settings": {
-        "python.defaultInterpreterPath": "/app/processing/.venv/bin/python",
+        "python.defaultInterpreterPath": "/app/.venv/bin/python",
         "python.testing.pytestEnabled": true,
         "python.testing.unittestEnabled": false,
         "python.testing.cwd": "${workspaceFolder}/processing",
         "python.testing.pytestArgs": ["tests", "-p", "no:cacheprovider"],
-        "terminal.integrated.cwd": "${workspaceFolder}/processing"
+        "terminal.integrated.cwd": "${workspaceFolder}"
       }
     }
   }
