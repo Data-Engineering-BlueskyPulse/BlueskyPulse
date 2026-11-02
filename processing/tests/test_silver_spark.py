@@ -142,3 +142,33 @@ def test_watchlists_route_posts_and_keep_all_keyword_matches_once(spark):
     assert checks[0].event_time == datetime(2026, 10, 30, 16, 59, 59, 123456)
     assert posts.first().hashtags == []
     assert to_watchlist_checks(posts, []).count() == 0
+
+
+def test_reply_quote_candidates_keep_source_activity_time(spark):
+    from bluesky_processing.interactions import to_interaction_candidates
+
+    events = parse_envelopes(bronze_records(spark, ["app.bsky.feed.post"], {
+        "reply": {"parent": {"uri": "at://did:plc:target/app.bsky.feed.post/p"},
+                  "root": {"uri": "at://did:plc:target/app.bsky.feed.post/root"}},
+        "embed": {"$type": "app.bsky.embed.recordWithMedia", "record": {
+            "$type": "app.bsky.embed.record", "record": {"uri": "at://did:plc:target/app.bsky.feed.post/q"}}}}))
+    rows = to_interaction_candidates(events).orderBy("interaction_type").collect()
+    assert [(r.interaction_type, r.subject_uri.rsplit('/', 1)[1]) for r in rows] == [("quote", "q"), ("reply", "p")]
+    assert all(r.event_time == datetime(2026, 10, 30, 16, 59, 59, 123456) for r in rows)
+    assert all(r.actor_did == "did:plc:test" for r in rows)
+
+
+def test_canonical_l4_metadata_is_reused_when_source_post_arrives_later(spark):
+    from bluesky_processing.interactions import post_metadata
+    from bluesky_processing.topics import TopicRule, compile_topics
+
+    events = parse_envelopes(bronze_records(spark, ["app.bsky.feed.post"]))
+    uri = "at://did:plc:test/app.bsky.feed.post/record-0"
+    cached = post_metadata(uri, "did:plc:test", {
+        "text": "First metadata", "createdAt": "2026-10-30T23:59:59.123456+07:00",
+        "langs": ["en-US"], "tags": ["fullonly"]},
+        compile_topics((TopicRule("old", "Original rule", (), ("fullonly",)),)))
+    post = to_post_changes(events, {}, [], {uri: cached}).first()
+    assert post.text_raw == "First metadata" and post.lang == "en"
+    assert post.topic_ids == ["old"]
+    assert post.hashtags == []

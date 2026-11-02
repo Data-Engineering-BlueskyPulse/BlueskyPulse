@@ -75,7 +75,7 @@ def test_resume_rejects_legacy_checkpoint_and_bronze_path(tmp_path):
         prepare_run(settings, resume=True, checkpoint=settings.bronze_raw_dir)
 
 
-@pytest.mark.parametrize("version", [1, 2, 3])
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
 def test_resume_rejects_old_unfiltered_pipeline_checkpoint(tmp_path, version):
     settings = settings_at(tmp_path)
     run = prepare_run(settings)

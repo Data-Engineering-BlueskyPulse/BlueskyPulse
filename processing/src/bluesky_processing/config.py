@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     clickhouse_timeout_seconds: int = Field(default=30, gt=0)
     clickhouse_batch_rows: int = Field(default=1000, gt=0)
 
+    appview_url: AnyHttpUrl = "https://public.api.bsky.app"
+    appview_min_request_interval_seconds: float = Field(default=1.0, gt=0)
+    appview_timeout_seconds: int = Field(default=15, gt=0)
+    enrichment_interval_seconds: int = Field(default=60, ge=60)
+    enrichment_max_uris: int = Field(default=250, gt=0, le=500)
+    enrichment_max_rows: int = Field(default=10000, gt=0)
+
     @field_validator("data_dir", "checkpoint_dir", "cache_dir")
     @classmethod
     def resolve_path(cls, value: Path) -> Path:
@@ -60,6 +67,8 @@ class Settings(BaseSettings):
         checkpoint = self.checkpoint_dir
         if output == checkpoint or output in checkpoint.parents or checkpoint in output.parents:
             raise ValueError("Bronze output and checkpoint paths must not overlap")
+        if self.appview_url.username or self.appview_url.password:
+            raise ValueError("AppView URL must not embed credentials")
         if self.clickhouse_url.username or self.clickhouse_url.password:
             raise ValueError("Use separate ClickHouse credentials, not URL credentials")
         return self

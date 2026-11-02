@@ -16,8 +16,10 @@ def main() -> None:
         "config", "check-spark", "prepare-kafka", "init-clickhouse", "stream", "inspect-bronze",
         "init-postgres", "track-hashtag", "untrack-hashtag", "list-hashtags",
         "set-topic", "enable-topic", "disable-topic", "list-topics",
+        "enrich-pending", "enrichment-status",
         "set-watchlist", "enable-watchlist", "disable-watchlist", "list-watchlists",
     ])
+    parser.add_argument("--once", action="store_true", help="Drain pending interactions once without waiting a minute")
     parser.add_argument("--hashtag", help="Label to enable or disable, optionally prefixed with #")
     parser.add_argument("--watchlist-id", help="Stable watchlist identifier")
     parser.add_argument("--topic-id", help="Stable topic identifier")
@@ -44,6 +46,8 @@ def main() -> None:
             parser.error("set-topic requires --name and at least one --keyword or --topic-hashtag")
     elif args.name is not None or args.keyword or args.topic_hashtag:
         parser.error("--name, --keyword and --topic-hashtag are only supported with set-topic or set-watchlist")
+    if args.once and args.command != "enrich-pending":
+        parser.error("--once is only supported with enrich-pending")
     if args.command != "stream" and (args.available_now or args.checkpoint is not None):
         parser.error("--available-now and --checkpoint are only supported with stream")
     try:
@@ -53,6 +57,25 @@ def main() -> None:
 
     if args.command == "config":
         print(json.dumps(settings.model_dump(mode="json", exclude={"clickhouse_password", "postgres_dsn"}), indent=2))
+        return
+
+    if args.command in {"enrich-pending", "enrichment-status"}:
+        from bluesky_processing.enrichment import run_worker
+        from bluesky_processing.enrichment_state import EnrichmentState
+
+        def stop_enrichment(signum, frame):
+            raise KeyboardInterrupt
+
+        signal.signal(signal.SIGTERM, stop_enrichment)
+        try:
+            if args.command == "enrichment-status":
+                print(json.dumps(EnrichmentState(settings).counts()))
+            else:
+                run_worker(settings, once=args.once)
+        except KeyboardInterrupt:
+            pass
+        except RuntimeError as exc:
+            parser.exit(2, f"{exc}\n")
         return
 
     if args.command in {"set-watchlist", "enable-watchlist", "disable-watchlist", "list-watchlists"}:
@@ -116,7 +139,7 @@ def main() -> None:
         from bluesky_processing.clickhouse import ClickHouseClient
 
         directory = MODULE_ROOT.parent / "clickhouse" / "migrations"
-        migrations = [directory / name for name in ("001_normalized_tables.sql", "002_tag_rollups.sql", "003_topic_rollups.sql", "004_watchlist_rollups.sql")]
+        migrations = [directory / name for name in ("001_normalized_tables.sql", "002_tag_rollups.sql", "003_topic_rollups.sql", "004_watchlist_rollups.sql", "005_interaction_changes.sql")]
         if not all(path.is_file() for path in migrations):
             parser.exit(2, "ClickHouse migration is missing; use the Compose migration mount\n")
         try:
@@ -128,7 +151,7 @@ def main() -> None:
             parser.exit(2, f"{exc}\n")
         print(json.dumps({"database": settings.clickhouse_database,
                           "tables": ["post_changes", "tag_minute", "tag_hour", "topic_minute", "topic_hour",
-                                     "post_watchlist_checks", "watchlist_minute", "watchlist_hour"]}))
+                                     "post_watchlist_checks", "watchlist_minute", "watchlist_hour", "interaction_changes"]}))
         return
 
     if args.command == "prepare-kafka":

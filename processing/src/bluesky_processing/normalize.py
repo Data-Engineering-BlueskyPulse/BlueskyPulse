@@ -61,24 +61,35 @@ def parse_envelopes(bronze: "DataFrame") -> "DataFrame":
     )
 
 
-def to_post_changes(events: "DataFrame", tracked_bounds: dict | None = None, topic_rules: list | None = None) -> "DataFrame":
+def to_post_changes(events: "DataFrame", tracked_bounds: dict | None = None, topic_rules: list | None = None,
+                    canonical_posts: dict | None = None) -> "DataFrame":
     from pyspark.sql import functions as F
     from bluesky_processing.hashtags import filter_hashtags
     from bluesky_processing.topics import match_topics
 
+    canonical_posts = canonical_posts or {}
+
+    def content_for_uri(record_json, uri):
+        cached = canonical_posts.get(uri)
+        if cached:
+            return cached["text_raw"], cached["text_match"], cached["lang"], cached["hashtags"]
+        return normalize_post_content(record_json)
+
+    uri = F.concat(F.lit("at://"), F.col("did"), F.lit("/"), F.col("collection"), F.lit("/"), F.col("rkey"))
     content = F.udf(
-        normalize_post_content,
+        content_for_uri,
         "text_raw STRING, text_match STRING, lang STRING, hashtags ARRAY<STRING>",
         useArrow=False,
     )
     # This routes post/like/repost to their own outputs; it does not re-filter create.
     posts = events.where(F.col("collection") == "app.bsky.feed.post").withColumn(
-        "_content", content("record_json")
+        "_content", content(F.col("record_json"), uri)
     )
     # Topic classification uses the complete content, independently of hashtag tracking.
-    topics = F.udf(lambda text, tags: match_topics(text, tags, topic_rules or []),
+    topics = F.udf(lambda text, tags, record_uri: canonical_posts[record_uri]["topic_ids"]
+                   if record_uri in canonical_posts else match_topics(text, tags, topic_rules or []),
                    "array<string>", useArrow=False)
-    posts = posts.withColumn("topic_ids", topics("_content.text_match", "_content.hashtags"))
+    posts = posts.withColumn("topic_ids", topics(F.col("_content.text_match"), F.col("_content.hashtags"), uri))
     tracked = F.udf(lambda tags, micros: filter_hashtags(tags, micros, tracked_bounds or {}),
                     "array<string>", useArrow=False)
     return posts.select(

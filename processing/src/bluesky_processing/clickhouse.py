@@ -18,6 +18,11 @@ POST_COLUMNS = (
     "job_id", "source_seq", "source_time", "source_witnessed_at", "collector_ingest_time",
     "kafka_topic", "kafka_partition", "kafka_offset", "kafka_timestamp", "ingested_at",
 )
+INTERACTION_COLUMNS = (
+    "source_record_uri", "operation", "interaction_type", "actor_did", "subject_uri", "event_time",
+    "subject_author_did", "subject_created_at", "subject_text", "subject_lang", "subject_hashtags",
+    "subject_topic_ids", "kafka_topic", "kafka_partition", "kafka_offset",
+)
 TIME_COLUMNS = {
     "event_time", "post_created_at", "source_time", "source_witnessed_at",
     "collector_ingest_time", "kafka_timestamp", "ingested_at",
@@ -52,6 +57,18 @@ class ClickHouseClient:
         self.execute(f"SELECT {', '.join(POST_COLUMNS)} FROM post_changes LIMIT 0")
 
         self.execute("SELECT record_uri, operation, event_time, matches FROM post_watchlist_checks LIMIT 0")
+
+    def check_interaction_target(self) -> None:
+        self.execute(f"SELECT {', '.join(INTERACTION_COLUMNS)} FROM interaction_changes LIMIT 0")
+
+    def insert_interaction_rows(self, rows: list[dict], token: str) -> None:
+        payload = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
+        self.execute(
+            f"INSERT INTO interaction_changes ({', '.join(INTERACTION_COLUMNS)}) FORMAT JSONEachRow",
+            payload.encode("utf-8"), async_insert="0", deduplicate_insert="enable",
+            deduplicate_blocks_in_dependent_materialized_views="1", insert_deduplication_token=token,
+            date_time_input_format="best_effort", session_timezone="UTC", input_format_null_as_default="0",
+        )
 
     def insert_posts(self, posts: "DataFrame", run_id: str, batch_id: int) -> int:
         return self._insert(posts, "post_changes", POST_COLUMNS, run_id, batch_id)

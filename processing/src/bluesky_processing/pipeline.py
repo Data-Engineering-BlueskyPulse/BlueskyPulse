@@ -10,6 +10,8 @@ from uuid import UUID, uuid4
 from bluesky_processing.bronze import archive_batch, to_bronze
 from bluesky_processing.clickhouse import ClickHouseClient
 from bluesky_processing.config import MODULE_ROOT, Settings
+from bluesky_processing.enrichment import seed_post_metadata, stage_interactions
+from bluesky_processing.enrichment_state import EnrichmentState
 from bluesky_processing.normalize import parse_envelopes, to_post_changes, to_watchlist_checks
 from bluesky_processing.hashtags import HashtagStore, snapshot_for_batch
 from bluesky_processing.watchlists import WatchlistStore, watchlist_snapshot_for_batch
@@ -43,7 +45,7 @@ def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | 
             raise RuntimeError("Invalid latest processing checkpoint reference") from None
     path = root / run_id
     binding = {
-        "pipeline_version": 4,
+        "pipeline_version": 5,
         "event_time_source": "message.payload.record.createdAt",
         "kafka_bootstrap": settings.kafka_bootstrap,
         "kafka_topic": settings.kafka_topic,
@@ -51,6 +53,7 @@ def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | 
         "clickhouse_url": str(settings.clickhouse_url),
         "clickhouse_database": settings.clickhouse_database,
         "clickhouse_batch_rows": settings.clickhouse_batch_rows,
+        "enrichment_state": str(settings.data_dir / "enrichment"),
         "hashtag_config_source": hashlib.sha256(
             settings.postgres_dsn.get_secret_value().encode()
         ).hexdigest(),
@@ -94,7 +97,10 @@ def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: 
         topics = topic_snapshot_for_batch(TopicStore(settings), run.checkpoint, batch_id)
         watchlists = watchlist_snapshot_for_batch(WatchlistStore(settings), run.checkpoint, batch_id)
         # Normalize the in-memory batch; Bronze is never read on this path.
-        posts = to_post_changes(parse_envelopes(bronze), snapshot.bounds(), topics.compile())
+        events = parse_envelopes(bronze)
+        state = EnrichmentState(settings)
+        canonical = seed_post_metadata(events, state, topics.compile())
+        posts = to_post_changes(events, snapshot.bounds(), topics.compile(), canonical)
         posts = posts.persist()
         try:
             client = ClickHouseClient(settings)
@@ -103,7 +109,8 @@ def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: 
                 to_watchlist_checks(posts, watchlists.compile()), run.run_id, batch_id)
         finally:
             posts.unpersist()
-        print(json.dumps({"batch_id": batch_id, "run_id": run.run_id, "submitted_posts": count, "submitted_watchlist_checks": check_count,
+        queued = stage_interactions(events, state, snapshot.bounds(), run.run_id, batch_id)
+        print(json.dumps({"queued_interactions": queued, **state.counts(), "batch_id": batch_id, "run_id": run.run_id, "submitted_posts": count, "submitted_watchlist_checks": check_count,
                           "watchlist_snapshot": watchlists.fingerprint,
                           "watchlist_snapshot_at": watchlists.captured_at,
                           "hashtag_snapshot": snapshot.fingerprint,

@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 3.11.0
+**Phiên bản:** 3.12.0
 
 **Ngày cập nhật:** 2026-11-02
 
@@ -28,6 +28,7 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 3.12.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận migration 005 interaction_changes và worker enrichment đủ metadata; rollup tương tác chưa triển khai. |
 | 3.11.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận Silver checks và rollup watchlist BR2 migration 004 đã kiểm thử; baseline/cảnh báo vẫn chưa có. |
 | 3.10.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận runtime dictionary post và rollup topic BR1 qua migration 003; chưa hiện thực rollup các BR khác. |
 | 3.9.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận runtime lọc hashtag trước Silver và migration rollup hashtag BR1; topic vẫn dùng hashtag đầy đủ trước lọc. |
@@ -90,7 +91,7 @@ sequenceDiagram
 
 **Schema bảng chuẩn hóa**
 
-Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime](../clickhouse/migrations/001_normalized_tables.sql) hiện triển khai `post_changes` và bổ sung metadata nguồn/Kafka để truy vết cùng cửa sổ dedup cho retry insert. Bảng tương tác chưa có implementation; bảng checks và rollup watchlist BR2 đã có tại [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup BR3–BR6 vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
+Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime](../clickhouse/migrations/001_normalized_tables.sql) hiện triển khai `post_changes` và bổ sung metadata nguồn/Kafka để truy vết cùng cửa sổ dedup cho retry insert. Bảng tương tác đã có tại [005_interaction_changes.sql](../clickhouse/migrations/005_interaction_changes.sql), chỉ nhận đủ metadata qua worker [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4); bảng checks và rollup watchlist BR2 đã có tại [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup BR3–BR6 vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
 
 ```sql
 CREATE TABLE post_changes
@@ -189,7 +190,7 @@ Mỗi phần nêu bảng nguồn thực tế, MV nào đọc bảng đó, bảng
 
 Khi MV cần thông tin của cả bài và tương tác, việc nối diễn ra trong query xây dựng MV. Các bước chuẩn bị trạng thái có thể được viết thành CTE/SQL dùng lại khi hiện thực; chúng không phải một tầng bảng fact dùng chung bắt buộc trong layout này. Không giả định ClickHouse có thể tự suy ra chủ đề/ngôn ngữ từ URI của like.
 
-Bộ rule chủ đề và watchlist do nhóm hoặc người dùng tạo, lưu trong Database ứng dụng của nhóm; backend/processing đọc bộ cấu hình áp dụng cho đợt xử lý ở 03. Chúng phục vụ phân loại dữ liệu đã thu thập, không lọc bỏ nguồn trước khi lưu. BR1 dùng hashtags và topic_ids đã có trong post_changes; BR3 dùng topic_ids đã gắn trong record chuẩn hóa; BR4 hỗ trợ toàn tập hoặc một topic qua các nguồn riêng tại E; Top hashtag chỉ hỗ trợ toàn tập. Nơi lưu cấu hình là Database ứng dụng; cơ chế cache snapshot bài và quản lý phiên bản rule chưa chốt chi tiết.
+Bộ rule chủ đề và watchlist do nhóm hoặc người dùng tạo, lưu trong Database ứng dụng của nhóm; backend/processing đọc bộ cấu hình áp dụng cho đợt xử lý ở 03. Chúng phục vụ phân loại dữ liệu đã thu thập, không lọc bỏ nguồn trước khi lưu. BR1 dùng hashtags và topic_ids đã có trong post_changes; BR3 dùng topic_ids đã gắn trong record chuẩn hóa; BR4 hỗ trợ toàn tập hoặc một topic qua các nguồn riêng tại E; Top hashtag chỉ hỗ trợ toàn tập. Nơi lưu cấu hình là Database ứng dụng; runtime giữ snapshot đầy đủ đầu tiên theo URI trong state cục bộ dưới data/enrichment, chưa có TTL/state phân tán; không tự đổi nhãn lịch sử theo dictionary mới.
 
 ## B. BR1 — Đếm post theo tag và topic ở mức phút và giờ
 

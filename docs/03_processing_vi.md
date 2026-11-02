@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Record chuẩn hóa và cách gọi L4
 
-**Phiên bản:** 4.12.0
+**Phiên bản:** 4.13.0
 
 **Ngày cập nhật:** 2026-11-02
 
@@ -43,6 +43,7 @@ Ví dụ post tạo lúc 09:00 UTC, like tạo lúc 10:00 UTC, collector nhận 
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 4.13.0 | 2026-11-02 | Nhóm BlueskyPulse | Chốt processing gọi getPosts và lưu raw L4 trực tiếp Bronze; triển khai tách tương tác, cache metadata chuẩn, nhóm chờ và worker gom tối đa một phút hoặc 25 URI. |
 | 4.12.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận watchlist PostgreSQL/CLI, snapshot batch và Silver checks BR2 đã triển khai. |
 | 4.11.0 | 2026-11-02 | Nhóm BlueskyPulse | Triển khai topic_dictionary và phân loại post từ snapshot batch; text/hashtag đầy đủ trước lọc, không đổi schema Silver. |
 | 4.10.0 | 2026-11-02 | Nhóm BlueskyPulse | Hashtag Silver chỉ giữ nhãn theo dõi; xét topic bằng hashtag đầy đủ trước lọc, snapshot theo batch và không backfill nhãn mới. |
@@ -258,7 +259,7 @@ Repost dùng cùng `record.subject.uri`, đổi collection và `interaction_type
 **Biến đổi trước khi insert**
 
 1. Ghép `source_record_uri` từ DID/collection/rkey; giữ `actor_did`, loại tương tác; lấy `event_time` từ `record.createdAt` của like/repost hoặc post nguồn chứa reply/quote, không lấy giờ tạo bài đích hoặc `payload.time`.
-2. Gom URI đích theo một phút, loại trùng, lấy snapshot từ kho metadata đã có hoặc gọi `getPosts` theo D.
+2. Tra snapshot đích đã có; URI còn thiếu được loại trùng và gom tối đa một phút hoặc đủ 25 URI thì gửi sớm, chia request `getPosts` theo D.
 3. Ghép snapshot bằng URI; chuẩn hóa text, ngôn ngữ, hashtag cùng quy tắc L1. Khớp `database_config.topic_dictionary` đã đọc từ Database theo từ/cụm từ hoặc hashtag, không phải substring tùy ý; một topic chỉ xuất hiện một lần. Topic chưa khớp thì mảng rỗng, không loại tương tác.
 4. Chỉ phát record khi có URI, tác giả, text và giờ tạo hợp lệ của bài đích. `text=""`, `subject_lang="unknown"`, hashtag/topic rỗng đều có thể hợp lệ; không nhầm chúng với việc API chưa trả post.
 5. Insert trực tiếp theo batch vào `interaction_changes` trong ClickHouse; không lưu Silver Parquet. Mọi record trong batch vẫn giữ metadata bài đích riêng dù nhiều tương tác dùng chung snapshot.
@@ -300,11 +301,11 @@ Cùng metadata P được gắn vào repost tới P hoặc reply tới P, nhưng
 
 **Hashtag theo dõi:** Bronze giữ raw nguyên bản; processing đọc khoảng hiệu lực từ PostgreSQL và lưu snapshot trong checkpoint theo batch. `hashtags`/`subject_hashtags` Silver chỉ chứa nhãn được theo dõi tại event_time tương ứng. Topic luôn khớp text và hashtag đầy đủ trước bước lọc, không dùng mảng Silver đã lọc. Hashtag mới tính từ mốc bật, không xử lý lại lịch sử. Nhánh post đã triển khai tại [processing/I](../processing/README.md#i-hashtag-theo-dõi-và-rollup-br1); nhánh tương tác cần dùng metadata đầy đủ trước lọc khi triển khai. Các ví dụ Spark/DataEngineering trong tài liệu giả định nhãn trong output đã được theo dõi từ trước event_time.
 
-**Topic runtime cho post:** dictionary ở PostgreSQL gồm ID/tên, keywords, hashtag rule và enabled. Khớp OR giữa các rule, Unicode NFC/chữ thường, biên từ/cụm từ (không substring tùy ý), hashtag exact; mỗi ID xuất hiện một lần. Topic luôn dùng `_content` đầy đủ trước lọc hashtag theo dõi. Snapshot topic bền theo batch, sửa/bật/tắt áp dụng cho batch mới, retry giữ rule cũ, không tự phân loại lại lịch sử đã ghi. Không áp khoảng hiệu lực hashtag cho topic. CLI và kết quả nghiệm thu tại [processing/J](../processing/README.md#j-dictionary-topic-và-br1). Nhánh tương tác/L4 vẫn chưa triển khai.
+**Topic runtime cho post:** dictionary ở PostgreSQL gồm ID/tên, keywords, hashtag rule và enabled. Khớp OR giữa các rule, Unicode NFC/chữ thường, biên từ/cụm từ (không substring tùy ý), hashtag exact; mỗi ID xuất hiện một lần. Topic luôn dùng `_content` đầy đủ trước lọc hashtag theo dõi. Snapshot topic bền theo batch, sửa/bật/tắt áp dụng cho batch mới, retry giữ rule cũ, không tự phân loại lại lịch sử đã ghi. Không áp khoảng hiệu lực hashtag cho topic. CLI và kết quả nghiệm thu tại [processing/J](../processing/README.md#j-dictionary-topic-và-br1). Nhánh tương tác/L4 đã triển khai qua worker riêng ở [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4).
 
-**Phục vụ BR4 theo topic:** `post_changes.topic_ids` kết hợp `lang` cho nhánh bài mới; `interaction_changes.subject_topic_ids` kết hợp `subject_lang` cho nhánh tương tác. Topic/ngôn ngữ của bài reply/quote nguồn không thay topic/ngôn ngữ của bài đích. 04/E mở từng topic đã loại trùng để tổng hợp; không cần thêm field Silver hoặc lọc bỏ bài không khớp topic. Dictionary cho post đã triển khai; enrichment và gắn topic cho tương tác vẫn cần triển khai.
+**Phục vụ BR4 theo topic:** `post_changes.topic_ids` kết hợp `lang` cho nhánh bài mới; `interaction_changes.subject_topic_ids` kết hợp `subject_lang` cho nhánh tương tác. Topic/ngôn ngữ của bài reply/quote nguồn không thay topic/ngôn ngữ của bài đích. 04/E mở từng topic đã loại trùng để tổng hợp; không cần thêm field Silver hoặc lọc bỏ bài không khớp topic. Dictionary post và enrichment/gắn topic cho tương tác đã triển khai; rollup BR4 vẫn cần triển khai.
 
-**Tính nhất quán metadata:** dùng một snapshot chuẩn hóa nhất quán cho cùng URI giữa L1 và các tương tác đã bổ sung; tận dụng snapshot đầu tiên đã có, không tự đổi ngôn ngữ/hashtag/topic giữa các đợt chỉ vì gọi lại API. Chuyển nhãn hoặc thay rule cho dữ liệu cũ cần xây lại rollup; không cộng phiên bản phân loại mới chồng lên bản cũ. Danh mục topic được lưu ở Database ứng dụng; cách cache snapshot bài và quản lý phiên bản rule chưa chốt chi tiết, không yêu cầu một bảng ánh xạ cho từng like.
+**Tính nhất quán metadata:** dùng một snapshot chuẩn hóa nhất quán cho cùng URI giữa L1 và các tương tác đã bổ sung; tận dụng snapshot đầu tiên đã có, không tự đổi ngôn ngữ/hashtag/topic giữa các đợt chỉ vì gọi lại API. Chuyển nhãn hoặc thay rule cho dữ liệu cũ cần xây lại rollup; không cộng phiên bản phân loại mới chồng lên bản cũ. Danh mục topic được lưu ở Database ứng dụng; runtime giữ snapshot đầy đủ đầu tiên theo URI trong state SQLite dưới data/enrichment, dùng chung cho L1/L4 và giữ qua restart; chưa có TTL/state phân tán. Không lưu một bản metadata riêng cho từng like.
 
 “Đủ metadata” là điều kiện nạp của bảng chuẩn hóa, không phải cam kết AppView luôn lấy được mọi bài. URI chưa bổ sung được vẫn nằm trong raw/nhóm chờ; cần báo số record đang chờ để người đọc biết độ phủ. Không thêm record thiếu metadata vào bảng phục vụ rồi coi đó là bài `unknown`.
 
@@ -407,32 +408,45 @@ Không kiểm tra lại khi bài update/delete và không phát record rút ment
 
 ## D. L4 → Gom một phút, bổ sung trước khi nạp
 
-L4 là bước bổ sung bài đích **trước** khi ghi record tương tác vào bảng thấp. Một đợt gom kéo dài một phút; giữ nguyên thời gian của từng event. Chỉ các URI chưa có snapshot đủ field mới cần HTTP.
+**Ranh giới đã chốt:** L4 thuộc module processing. Worker enrichment gọi `getPosts`, lưu request/response và `fetched_at` trực tiếp vào Bronze L4 rồi chuẩn hóa và insert tương tác vào ClickHouse. Collector chỉ thu thập Jetstream/backfill; không gọi L4 và không có topic Kafka L4 trong luồng này.
+
+L4 là bước bổ sung bài đích **trước** khi ghi record tương tác vào bảng thấp. Một đợt gom chờ tối đa một phút hoặc đủ 25 URI khác nhau còn thiếu metadata thì gửi sớm; giữ nguyên thời gian của từng event. Mốc chờ tính từ URI lâu nhất, không đặt lại khi có event mới. Mỗi HTTP request tối đa 25 URI, không đồng nghĩa 25 request/giây. Chỉ các URI chưa có snapshot đủ field mới cần HTTP.
+
+**Runtime:** stream lưu raw Jetstream rồi seed metadata L1 và chuyển quan hệ vào nhóm chờ bền. Worker `enrich-pending` đọc nhóm chờ độc lập với Kafka, chia request tuần tự; mặc định cách lần bắt đầu gọi ít nhất một giây, giữ Retry-After khi 429. Mỗi lượt tối đa 250 URI/10000 tương tác, phần dư tiếp tục ở lượt sau. URI thiếu/lỗi thử lại sau ít nhất 60 giây; metadata đã có vẫn được xử lý. Các giá trị là giới hạn demo cấu hình được, không phải quota AppView cam kết. Một phút là độ chờ gom, không phải SLA hoàn tất khi backlog/lỗi API. State, cache đầu tiên theo URI, outbox và hướng dẫn chạy ở [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4).
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
 ```mermaid
 sequenceDiagram
-    box rgb(192,229,232) Đợt một phút
-        participant Pending as Các tương tác đang chờ
+    box rgb(192,229,232) Processing
+        participant Pending as Nhóm chờ và cache metadata
+        participant Worker as Worker enrichment
     end
-    box rgb(218,244,239) Bổ sung bài
-        participant Collector as Collector
-        participant AppView as getPosts
+    box rgb(218,244,239) Nguồn bổ sung
+        participant AppView as AppView getPosts
     end
-    box rgb(192,229,232) Chuẩn hóa và nạp
-        participant Spark as Spark
+    box rgb(192,229,232) Lưu trữ
+        participant Bronze as Bronze raw L4
         participant ClickHouse as interaction_changes
     end
-    Pending->>Collector: URI post đích duy nhất còn thiếu
-    loop Nhóm tối đa 25 URI
-        Collector->>AppView: HTTP GET getPosts
-        AppView-->>Collector: Post truy xuất được
-        Collector->>Spark: Raw response và URI đã yêu cầu
+    Worker->>Pending: Đọc URI chờ và snapshot đã có
+    Pending-->>Worker: URI duy nhất và metadata cache
+    opt Đủ 25 URI thiếu hoặc chờ tối đa một phút
+        loop Mỗi request tối đa 25 URI
+            Worker->>AppView: HTTP GET getPosts
+            AppView-->>Worker: Response bài truy xuất được
+            Worker->>Bronze: Lưu request, response và fetched_at
+            Worker->>Pending: Giữ snapshot đầy đủ đầu tiên theo URI
+        end
     end
-    Spark->>Spark: Ghép metadata theo URI và chuẩn hóa
-    Spark->>ClickHouse: Chỉ record đã đủ metadata
-    Spark->>Pending: Giữ các URI chưa bổ sung được
+    Worker->>Worker: Ghép theo URI, gắn topic rồi lọc hashtag
+    alt Đủ metadata bài đích
+        Worker->>ClickHouse: Insert tương tác giữ event_time nguồn
+        ClickHouse-->>Worker: Xác nhận insert
+        Worker->>Pending: Xác nhận chunk và bỏ record đã hoàn tất
+    else Chưa đủ metadata hoặc lỗi API
+        Worker->>Pending: Giữ tương tác và lên lịch retry
+    end
 ```
 
 </div>
@@ -452,7 +466,7 @@ Ví dụ một phút có 100 like, 30 repost và 5 reply tới P, 10 quote tới
 }
 ```
 
-Giữ response gốc, request và `fetched_at` trong raw L4; ghép bằng `posts[].uri`, không ghép theo thứ tự trả về. Record đủ metadata đi tiếp theo B; phần thiếu giữ chờ và retry theo URI, không gọi lại cho mỗi event. Một đợt có lỗi không bắt buộc chặn toàn bộ đợt: các URI đã đủ dữ liệu vẫn được nạp. Chưa chốt lịch retry, số request song song hay thời gian giữ chờ.
+Giữ response gốc, request và `fetched_at` trong raw L4; ghép bằng `posts[].uri`, không ghép theo thứ tự trả về. Record đủ metadata đi tiếp theo B; phần thiếu giữ chờ và retry theo URI, không gọi lại cho mỗi event. Một đợt có lỗi không bắt buộc chặn toàn bộ đợt: các URI đã đủ dữ liệu vẫn được nạp. Runtime gọi tuần tự, retry theo chu kỳ tối đa-chờ 60 giây (hoặc Retry-After), luân phiên URI; chưa tự hết hạn/xóa nhóm chờ.
 
 `getProfiles` vẫn là nhánh theo nhu cầu để bổ sung handle/tên hiển thị. `getPosts.author.did` đã đủ để nhận diện tác giả và kiểm tra self-engagement; không bắt mọi tương tác phải chờ `getProfiles`.
 

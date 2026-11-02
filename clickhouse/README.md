@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — ClickHouse runtime
 
-**Phiên bản:** 1.3.0
+**Phiên bản:** 1.4.0
 
 **Ngày cập nhật:** 2026-11-02
 
@@ -14,11 +14,13 @@
 - [C. Rollup hashtag BR1](#c-rollup-hashtag-br1)
 - [D. Rollup topic BR1](#d-rollup-topic-br1)
 - [E. Watchlist BR2](#e-watchlist-br2)
+- [F. Tương tác đã enrichment](#f-tương-tác-đã-enrichment)
 
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
+| 1.4.0 | 2026-11-02 | Migration 005 nhận tương tác đủ metadata từ worker enrichment, retry theo outbox token. |
 | 1.3.0 | 2026-11-02 | Thêm post_watchlist_checks và rollup mention mới BR2, migration 004. |
 | 1.2.0 | 2026-11-02 | Thêm topic_minute/hour và hai MV BR1, init chạy migration 003. |
 | 1.1.0 | 2026-11-02 | Thêm rollup hashtag BR1 phút/giờ từ Silver đã lọc theo dõi; init chạy cả 001/002. |
@@ -28,7 +30,7 @@
 
 [001_normalized_tables.sql](migrations/001_normalized_tables.sql) tạo `post_changes` bằng MergeTree, khóa sắp xếp `(record_uri, event_time)`. Schema giữ field nghiệp vụ theo [thiết kế phục vụ](../docs/04_serving_vi.md) và metadata source/sequence/Kafka/tiếp nhận để truy vết về raw Bronze. Các mốc thời gian dùng `DateTime64(6, 'UTC')`, giữ microsecond.
 
-Spark chuẩn hóa Kafka micro-batch trong bộ nhớ rồi insert synchronous `JSONEachRow`; không đọc/ghi Silver Parquet. `non_replicated_deduplication_window=10000` cho phép nhận diện lại token của run/batch/chunk khi retry; không phải unique constraint hay dedup sự kiện nghiệp vụ vô hạn. `002_tag_rollups.sql` thêm `tag_minute/hour` và hai MV BR1. Rollup `tag_minute/hour` cũng giữ cửa sổ dedup 10000; writer bật dedup MV để retry không tăng state. Nhánh topic BR1 đã có tại D; BR2 đã có ở E; BR3–BR6 và `interaction_changes` chưa triển khai. `post_changes.hashtags` mới chỉ giữ hashtag theo dõi đã lọc trong processing, không phải toàn bộ nhãn nguồn; Bronze vẫn giữ nguyên. Chỉ tạo MV không tự tổng hợp Silver đã tồn tại trước đó.
+Spark chuẩn hóa Kafka micro-batch trong bộ nhớ rồi insert synchronous `JSONEachRow`; không đọc/ghi Silver Parquet. `non_replicated_deduplication_window=10000` cho phép nhận diện lại token của run/batch/chunk khi retry; không phải unique constraint hay dedup sự kiện nghiệp vụ vô hạn. `002_tag_rollups.sql` thêm `tag_minute/hour` và hai MV BR1. Rollup `tag_minute/hour` cũng giữ cửa sổ dedup 10000; writer bật dedup MV để retry không tăng state. Nhánh topic BR1 đã có tại D; BR2 đã có ở E; interaction_changes đã có ở F; rollup BR3–BR6 chưa triển khai. `post_changes.hashtags` mới chỉ giữ hashtag theo dõi đã lọc trong processing, không phải toàn bộ nhãn nguồn; Bronze vẫn giữ nguyên. Chỉ tạo MV không tự tổng hợp Silver đã tồn tại trước đó.
 
 ## B. Khởi tạo
 
@@ -82,3 +84,22 @@ ORDER BY topic_id, bucket_time;
 MergeTree ORDER BY (record_uri,event_time) phục vụ đọc cùng bài; không phải unique constraint. Chưa có partition/TTL/index phụ cho bảng checks, tương ứng thiết kế 04/A. Hai bảng watchlist_minute/hour dùng AggregatingMergeTree theo (watchlist_id,bucket_time), partition ngày UTC; chưa có TTL/index phụ. Field mention_count_state là AggregateFunction(sum, UInt64); MV mở matches một lần để đếm mỗi bài/watchlist một mention, không mở từng keyword.
 
 Cả Silver checks và hai bảng rollup có non_replicated_deduplication_window=10000; writer dùng token ổn định và bật dependent MV dedup. Các insert post/checks riêng biệt, không transaction chung; retry có giới hạn cửa sổ, không thay thế dedup nghiệp vụ cross-run. Init không tự tính lại lịch sử. SQL query ở [processing/K](../processing/README.md#k-watchlist-và-mention-mới-br2); chưa có baseline hoặc cảnh báo BR2.
+
+
+## F. Tương tác đã enrichment
+
+[005_interaction_changes.sql](migrations/005_interaction_changes.sql) tạo MergeTree nhận dữ liệu đủ metadata từ worker, không ghi URI thiếu bài đích vào bảng này. event_time giữ record.createdAt của like/repost hoặc post chứa reply/quote, subject_created_at là giờ tạo bài đích. Hai timestamp DateTime64(6, UTC).
+
+| Field | Kiểu | Ý nghĩa |
+|---|---|---|
+| source_record_uri | String | URI record tạo tương tác. |
+| operation / interaction_type | LowCardinality(String) | create; like/repost/reply/quote. |
+| actor_did / subject_uri | String | Người tương tác và URI bài đích. |
+| event_time | DateTime64(6, UTC) | Giờ tạo hoạt động nguồn. |
+| subject_author_did / subject_text | String | Tác giả/text bài đích từ snapshot chuẩn. |
+| subject_created_at | DateTime64(6, UTC) | Giờ tạo bài đích, không thay event_time. |
+| subject_lang | LowCardinality(String) | Ngôn ngữ chuẩn hóa, có thể unknown. |
+| subject_hashtags / subject_topic_ids | Array(String) | Nhãn theo dõi tại event_time và topic từ metadata đầy đủ trước lọc. |
+| kafka_topic / kafka_partition / kafka_offset | String / Int32 / Int64 | Tham chiếu hoạt động nguồn trong Bronze Jetstream. |
+
+ORDER BY (source_record_uri,interaction_type,event_time) phục vụ đọc cùng nguồn/quan hệ, không phải unique constraint; chưa partition/TTL/index phụ. Dedup window 10000 hỗ trợ token chunk bền từ outbox, không dedup nghiệp vụ vô hạn. Ghi Silver và ack outbox không cùng transaction; retry giữ đúng token/nội dung sau mất phản hồi. Chưa có MV/rollup BR3–BR6. Hướng dẫn worker và trạng thái pending tại [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4).

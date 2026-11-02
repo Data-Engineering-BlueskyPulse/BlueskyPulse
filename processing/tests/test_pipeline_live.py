@@ -22,7 +22,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch):
+def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch, appview_server):
     import psycopg
     from psycopg import sql
     from psycopg.conninfo import make_conninfo
@@ -31,13 +31,17 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
     suffix = uuid4().hex[:12]
     topic = f"bsky.acceptance.direct.{suffix}"
     database = f"acceptance_{suffix}"
+    from bluesky_processing.enrichment import enrich_once
+    from bluesky_processing.enrichment_state import EnrichmentState
+
     base = Settings()
     pg_admin = psycopg.connect(base.postgres_dsn.get_secret_value(), autocommit=True)
     pg_admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
     ClickHouseClient(base).execute(f"CREATE DATABASE {database}")
     settings = Settings(_env_file=None, kafka_topic=topic, clickhouse_database=database,
                         postgres_dsn=make_conninfo(base.postgres_dsn.get_secret_value(), dbname=database),
-                        data_dir=tmp_path / "data", checkpoint_dir=tmp_path / "checkpoints")
+                        data_dir=tmp_path / "data", checkpoint_dir=tmp_path / "checkpoints",
+                        appview_url=appview_server.url)
     client = ClickHouseClient(settings)
     spark = producer = admin = query = None
     topic_created = False
@@ -102,6 +106,14 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
                                "createdAt": instant.isoformat()},
                 }},
             }
+            source_record = envelope["message"]["payload"]["record"]
+            target = "at://did:plc:acceptance/app.bsky.feed.post/record-1"
+            if collection in {"like", "repost"}:
+                source_record["subject"] = {"uri": target}
+            if number == 3:
+                source_record["reply"] = {"parent": {"uri": target}, "root": {"uri": target}}
+                source_record["embed"] = {"$type": "app.bsky.embed.recordWithMedia", "record": {
+                    "$type": "app.bsky.embed.record", "record": {"uri": "at://did:plc:remote/app.bsky.feed.post/q"}}}
             record = jvm.org.apache.kafka.clients.producer.ProducerRecord(topic, json.dumps(envelope))
             metadata = producer.send(record).get()
             assert metadata.offset() == number
@@ -164,6 +176,21 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
         send(2, "like", first_created)
         query.processAllAvailable()
         verify_posts_and_rollups({1: ["spark"]})
+        real_insert = ClickHouseClient.insert_interaction_rows
+
+        def lost_interaction_ack(self, rows, token):
+            real_insert(self, rows, token)
+            raise RuntimeError("simulated interaction acknowledgement loss")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(ClickHouseClient, "insert_interaction_rows", lost_interaction_ack)
+            with pytest.raises(RuntimeError, match="acknowledgement loss"):
+                enrich_once(settings)
+        report = enrich_once(settings, state=EnrichmentState(settings))
+        assert report["submitted_interactions"] == 1
+        assert int(client.execute("SELECT count() FROM interaction_changes")) == 1
+        assert report["pending_interactions"] == 0
+        assert appview_server.requests == []  # L1 seeded full metadata, no HTTP for the like.
         source_id = str(query.id)
 
         monkeypatch.setattr("sys.argv", ["bluesky-processing", "disable-topic", "--topic-id", "tag_only"])
@@ -183,6 +210,10 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
         send(4, created=activation - timedelta(microseconds=1))  # Late, before either activation.
         query.processAllAvailable()
         verify_posts_and_rollups({1: ["spark"], 3: ["kafka"], 4: []})
+        report = enrich_once(settings)
+        assert report["submitted_interactions"] == 1  # Reply is ready even though quote is missing.
+        assert report["pending_interactions"] == report["pending_uris"] == 1
+        assert appview_server.requests == [["at://did:plc:remote/app.bsky.feed.post/q"]]
         query.stop()
         topics.upsert("tech", "Technology", ["Spark"], ["Kafka"])
         monkeypatch.setattr("sys.argv", ["bluesky-processing", "enable-watchlist", "--watchlist-id", "second"])
@@ -195,6 +226,27 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
         query = start_processing(spark, settings, resumed, available_now=True)
         assert str(query.id) == source_id
         assert query.awaitTermination(60)
+        remote_uri = "at://did:plc:remote/app.bsky.feed.post/q"
+        appview_server.posts[remote_uri] = {"uri": remote_uri, "author": {"did": "did:plc:remote"},
+            "record": {"text": "Remote target", "createdAt": "2020-01-01T00:00:00Z", "langs": ["en-US"],
+                       "tags": ["Kafka", "fullonly"]}, "likeCount": 90000}
+        topics.upsert("remote", "Full metadata topic", hashtags=["fullonly"])
+        # Retry with a reopened state, independent of new Kafka input.
+        report = enrich_once(settings, state=EnrichmentState(settings))
+        assert report["submitted_interactions"] == 1 and report["pending_interactions"] == 0
+        interactions = list(map(json.loads, client.execute(
+            "SELECT interaction_type, actor_did, subject_author_did, subject_text, subject_lang, "
+            "subject_hashtags, subject_topic_ids, toUnixTimestamp64Micro(event_time) AS micros "
+            "FROM interaction_changes ORDER BY interaction_type FORMAT JSONEachRow").splitlines()))
+        assert [row["interaction_type"] for row in interactions] == ["like", "quote", "reply"]
+        like, quote, reply = interactions
+        assert like["subject_hashtags"] == ["spark"]
+        assert reply["subject_hashtags"] == ["kafka"]
+        assert like["subject_topic_ids"] == reply["subject_topic_ids"] == ["tag_only", "tech"]
+        assert like["actor_did"] == like["subject_author_did"]  # Keep self-engagement.
+        assert quote["subject_text"] == "Remote target" and quote["subject_lang"] == "en"
+        assert quote["subject_topic_ids"] == ["remote", "tech"] and quote["subject_hashtags"] == ["kafka"]
+        assert int(like["micros"]) % 1000000 == 123456
         expected = {1: ["spark"], 3: ["kafka"], 4: [], 5: ["kafka"]}
         verify_posts_and_rollups(expected)
         raw = spark.read.option("recursiveFileLookup", "true").parquet(settings.bronze_raw_dir.as_uri())
@@ -233,6 +285,8 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
         ).load()
         process_batch(replay, retry_id, settings, first)
         verify_posts_and_rollups(expected)
+        enrich_once(settings)
+        assert int(client.execute("SELECT count() FROM interaction_changes")) == 3
         assert snapshot_for_batch(store, first.checkpoint, retry_id) == snapshot
         assert topic_snapshot_for_batch(topics, first.checkpoint, retry_id) == topic_snapshot
 
@@ -250,8 +304,19 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
         expected_topics[7] = ["tech"]
         expected_watches[7] = [("second", ["spark"])]
         verify_posts_and_rollups(expected)
+        send(8, "repost")
+        query.processAllAvailable()
+        report = enrich_once(settings)
+        assert report["submitted_interactions"] == 1 and report["pending_interactions"] == 0
+        assert int(client.execute("SELECT count() FROM interaction_changes")) == 4
+        repost = json.loads(client.execute(
+            "SELECT interaction_type, subject_topic_ids, subject_hashtags, subject_text "
+            "FROM interaction_changes WHERE kafka_offset=8 FORMAT JSONEachRow"))
+        assert repost == {"interaction_type": "repost", "subject_topic_ids": ["tag_only", "tech"],
+                          "subject_hashtags": ["kafka"], "subject_text": "HỌC Spark"}
+        verify_posts_and_rollups(expected)
         raw = spark.read.option("recursiveFileLookup", "true").parquet(settings.bronze_raw_dir.as_uri())
-        assert sorted(row.kafka_offset for row in raw.select("kafka_offset").collect()) == [1, 2, 3, 4, 5, 7]
+        assert sorted(row.kafka_offset for row in raw.select("kafka_offset").collect()) == [1, 2, 3, 4, 5, 7, 8]
         assert (first.checkpoint / "offsets").is_dir()
         assert (fresh.checkpoint / "offsets").is_dir()
         print("ACCEPTANCE Kafka/PostgreSQL/Bronze/Silver/rollups: config changes, late event, "
