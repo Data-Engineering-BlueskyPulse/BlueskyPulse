@@ -13,7 +13,7 @@ def isolated_environment(monkeypatch):
     import os
 
     for name in list(os.environ):
-        if name.startswith(("PROCESSING_", "KAFKA_", "CLICKHOUSE_")):
+        if name.startswith(("PROCESSING_", "KAFKA_", "CLICKHOUSE_", "POSTGRES_")):
             monkeypatch.delenv(name)
 
 
@@ -89,3 +89,10 @@ def test_password_is_not_exposed_in_configuration_output():
 def test_url_cannot_embed_credentials():
     with pytest.raises(ValidationError, match="separate ClickHouse credentials"):
         Settings(_env_file=None, clickhouse_url="http://user:password@localhost:8123")
+
+
+def test_postgres_dsn_is_secret_and_can_be_configured():
+    settings = Settings(_env_file=None, postgres_dsn="postgresql://user:private-test@localhost/config")
+    assert "private-test" not in repr(settings)
+    assert "private-test" not in json.dumps(settings.model_dump(mode="json"))
+    assert settings.postgres_dsn.get_secret_value().endswith("/config")

@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 3.8.0
+**Phiên bản:** 3.11.0
 
 **Ngày cập nhật:** 2026-11-02
 
@@ -28,6 +28,9 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 3.11.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận Silver checks và rollup watchlist BR2 migration 004 đã kiểm thử; baseline/cảnh báo vẫn chưa có. |
+| 3.10.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận runtime dictionary post và rollup topic BR1 qua migration 003; chưa hiện thực rollup các BR khác. |
+| 3.9.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận runtime lọc hashtag trước Silver và migration rollup hashtag BR1; topic vẫn dùng hashtag đầy đủ trước lọc. |
 | 3.8.0 | 2026-11-02 | Nhóm BlueskyPulse | BR4 thêm rollup topic–ngôn ngữ, ba MV và query theo một topic; định nghĩa API/UI và giới hạn Top hashtag. |
 | 3.7.0 | 2026-11-02 | Nhóm BlueskyPulse | Đồng bộ create-only với 03; BR2 đếm mention mới bằng state UInt64 và query cửa sổ, bỏ thêm/rút và số dư hiện hành. |
 | 3.6.2 | 2026-10-31 | Nhóm BlueskyPulse | Silver được insert trực tiếp từ Kafka/Spark vào ClickHouse; chỉ archive raw Bronze, tham chiếu migration runtime của post_changes. |
@@ -87,7 +90,7 @@ sequenceDiagram
 
 **Schema bảng chuẩn hóa**
 
-Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime](../clickhouse/migrations/001_normalized_tables.sql) hiện triển khai `post_changes` và bổ sung metadata nguồn/Kafka để truy vết cùng cửa sổ dedup cho retry insert. Hai bảng tương tác/watchlist và rollup chưa có implementation.
+Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime](../clickhouse/migrations/001_normalized_tables.sql) hiện triển khai `post_changes` và bổ sung metadata nguồn/Kafka để truy vết cùng cửa sổ dedup cho retry insert. Bảng tương tác chưa có implementation; bảng checks và rollup watchlist BR2 đã có tại [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup BR3–BR6 vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
 
 ```sql
 CREATE TABLE post_changes
@@ -177,6 +180,8 @@ Ví dụ P khớp `wl_spark` và `wl_technology`:
 MV mở `matches`, mỗi phần tử đóng góp một mention mới cho watchlist tương ứng; không mở tiếp `matched_keywords`. P đóng góp một mention cho từng watchlist. Không rút đóng góp nếu P được sửa hoặc xóa sau đó.
 
 `ORDER BY` là khóa sắp xếp/index để đọc lịch sử cùng đối tượng, không phải unique constraint và không tự dedup. Chưa chốt partition, TTL hoặc index phụ. Retention cần giữ đủ dữ liệu để đối soát và xử lý lại khoảng lịch sử được hỗ trợ.
+
+**Phạm vi hashtag trong Silver:** `post_changes.hashtags` và `interaction_changes.subject_hashtags` mang nhãn theo dõi, không phải full hashtag nguồn. Processing khớp topic bằng metadata đầy đủ trước khi giao danh sách PostgreSQL theo event_time; chỉ nhánh post đã triển khai. Bronze giữ raw, không backfill khi thêm hashtag mới. Các MV hashtag BR1/BR3/BR4 mở mảng đã lọc này; BR5 dùng lại rollup. Không làm mất post hoặc thay thống kê topic/ngôn ngữ khi hashtag không khớp. Ví dụ nhãn trong tài liệu giả định đã bật theo dõi tại thời điểm sự kiện.
 
 **Cách đọc các phần B–G**
 
@@ -1055,7 +1060,7 @@ ORDER BY bucket_time, lang;
 | Top hashtag | Toàn tập đọc `language_hashtag_*`. Khi chọn topic, trả `top_hashtags=null`, `top_hashtags_status=unsupported_for_topic`; UI ẩn chart và hiện “Top hashtag theo topic chưa hỗ trợ”. Không dùng danh sách toàn tập hoặc mảng rỗng để giả lập kết quả theo topic. |
 | Cấu hình | Chọn một topic chỉ query kết quả đã phân loại; không tự tạo topic, đổi rule hay xử lý lại lịch sử. |
 
-Tạo bảng và ba MV mới trước khi nạp dữ liệu cần kiểm chứng. Lịch sử đã có cần xây lại nhánh topic có kiểm soát, không cộng trùng live/backfill. Processing phải hiện thực dictionary theo 03; field hiện vẫn rỗng trong runtime. Các bảng/MV/query ở đây là thiết kế, chưa có migration hoặc kiểm thử ClickHouse cho nhánh BR4 topic. Nếu cần Top hashtag theo topic sau này phải thêm nguồn topic–ngôn ngữ–hashtag, chưa thuộc phạm vi này.
+Tạo bảng và ba MV mới trước khi nạp dữ liệu cần kiểm chứng. Lịch sử đã có cần xây lại nhánh topic có kiểm soát, không cộng trùng live/backfill. Processing đã hiện thực dictionary cho post theo 03; nhánh tương tác/enrichment vẫn chưa triển khai. Các bảng/MV/query ở đây là thiết kế, chưa có migration hoặc kiểm thử ClickHouse cho nhánh BR4 topic. Nếu cần Top hashtag theo topic sau này phải thêm nguồn topic–ngôn ngữ–hashtag, chưa thuộc phạm vi này.
 
 **Các điểm để tính tiếp**
 
@@ -1446,4 +1451,4 @@ BR1–BR4 và BR6 dùng incremental MV, bảng đích `AggregatingMergeTree`, pa
 - Một bài có thể thuộc nhiều topic/hashtag: không cộng các nhóm nhãn để suy tổng toàn tập. Giữ metadata/nhãn nhất quán theo 03; đổi rule hoặc phân loại lại dữ liệu cũ cần xây lại rollup liên quan.
 - Giờ có đủ dữ liệu nhưng không có hoạt động là 0; khoảng gián đoạn hoặc còn thiếu metadata phải báo partial. Độ phủ lấy từ collector/quá trình xử lý, không suy từ số dòng rollup.
 
-Các MV không bảo đảm cập nhật đồng thời như một transaction; query đang nạp có thể thấy các nhánh ở tiến độ khác nhau. Chưa chốt TTL, index phụ, cấu hình máy hoặc giao thức retry. SQL trong tài liệu chưa chạy trên ClickHouse; Mermaid mới kiểm tra cú pháp, chưa preview trực quan.
+Các MV không bảo đảm cập nhật đồng thời như một transaction; query đang nạp có thể thấy các nhánh ở tiến độ khác nhau. Chưa chốt TTL, index phụ, cấu hình máy hoặc giao thức retry. Hai nhánh hashtag/topic BR1 và checks/rollup watchlist BR2 đã được kiểm thử qua migration runtime trên ClickHouse 26.8.36.3; các SQL thiết kế còn lại chưa chạy. Xem [nghiệm thu processing/K](../processing/README.md#k-watchlist-và-mention-mới-br2). Mermaid mới kiểm tra cú pháp, chưa preview trực quan.

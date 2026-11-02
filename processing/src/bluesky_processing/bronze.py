@@ -28,4 +28,5 @@ def archive_batch(records: "DataFrame", output: Path) -> None:
     """Reuse completed raw batches; overwrite only this run's incomplete batch."""
     if (output / "_SUCCESS").is_file():
         return
-    records.write.mode("overwrite").partitionBy("ingest_date").parquet(output.as_uri())
+    # Hadoop's local Path must receive literal '=' segments, not Path.as_uri()'s %3D.
+    records.write.mode("overwrite").partitionBy("ingest_date").parquet(str(output))

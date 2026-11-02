@@ -8,6 +8,7 @@ import pytest
 
 from bluesky_processing.bronze import to_bronze
 from bluesky_processing.config import Settings
+from bluesky_processing.hashtags import HashtagSnapshot
 from bluesky_processing.normalize import parse_envelopes, to_post_changes
 from bluesky_processing.spark import create_session
 
@@ -67,7 +68,8 @@ def test_parse_post_like_repost_retains_distinct_clocks(spark):
 
 def test_post_route_preserves_business_fields_and_raw_reference(spark):
     events = parse_envelopes(bronze_records(spark, ["app.bsky.feed.post", "app.bsky.feed.like"]))
-    posts = to_post_changes(events).collect()
+    bounds = HashtagSnapshot("2026-10-31T00:00:00Z", (("spark", "2026-10-01T00:00:00Z", None),)).bounds()
+    posts = to_post_changes(events, bounds).collect()
     assert len(posts) == 1
     post = posts[0]
     assert post.record_uri == "at://did:plc:test/app.bsky.feed.post/record-0"
@@ -92,3 +94,51 @@ def test_reply_and_quote_remain_posts_with_the_source_creation_time(spark, relat
     posts = to_post_changes(events).collect()
     assert len(posts) == 1
     assert posts[0].event_time == datetime(2026, 10, 30, 16, 59, 59, 123456)
+
+
+def test_silver_filters_tags_without_dropping_posts_or_mutating_raw(spark):
+    bronze = bronze_records(spark, ["app.bsky.feed.post"], {"tags": ["SPARK", "Kafka", "random"]})
+    events = parse_envelopes(bronze)
+    snapshot = HashtagSnapshot("2026-10-31T00:00:00Z", (
+        ("kafka", "2026-10-01T00:00:00Z", None),
+        ("spark", "2026-10-31T00:00:00Z", None),
+    ))
+    post = to_post_changes(events, snapshot.bounds()).first()
+    assert post.hashtags == ["kafka"]
+    assert post.text_match == "học spark"
+    assert json.loads(events.first().record_json)["tags"] == ["SPARK", "Kafka", "random"]
+    assert to_post_changes(events, {}).count() == 1
+    assert to_post_changes(events, {}).first().hashtags == []
+
+
+def test_topic_uses_complete_hashtags_before_tracking_filter(spark):
+    from bluesky_processing.topics import TopicRule, compile_topics
+
+    events = parse_envelopes(bronze_records(spark, ["app.bsky.feed.post"], {
+        "text": "No keyword here", "tags": ["Untracked", "SPARK", "spark"]}))
+    rules = compile_topics((TopicRule("tag_only", "Tag only", (), ("untracked",)),))
+    post = to_post_changes(events, {}, rules).first()
+    assert post.topic_ids == ["tag_only"]
+    assert post.hashtags == []
+    assert post.text_raw == "No keyword here"
+    assert json.loads(events.first().record_json)["tags"] == ["Untracked", "SPARK", "spark"]
+    assert to_post_changes(events, {}, []).first().topic_ids == []
+
+
+def test_watchlists_route_posts_and_keep_all_keyword_matches_once(spark):
+    from bluesky_processing.normalize import to_watchlist_checks
+    from bluesky_processing.watchlists import WatchlistRule, compile_watchlists
+
+    events = parse_envelopes(bronze_records(spark, ["app.bsky.feed.post", "app.bsky.feed.like"], {
+        "text": "Apache Spark spark", "tags": ["untracked"]}))
+    posts = to_post_changes(events, {})
+    checks = to_watchlist_checks(posts, compile_watchlists((
+        WatchlistRule("spark", "Spark", ("spark", "apache spark")),
+        WatchlistRule("other", "Other", ("absent",)),
+    ))).collect()
+    assert len(checks) == 1
+    assert checks[0].matches[0].asDict() == {
+        "watchlist_id": "spark", "matched_keywords": ["apache spark", "spark"]}
+    assert checks[0].event_time == datetime(2026, 10, 30, 16, 59, 59, 123456)
+    assert posts.first().hashtags == []
+    assert to_watchlist_checks(posts, []).count() == 0

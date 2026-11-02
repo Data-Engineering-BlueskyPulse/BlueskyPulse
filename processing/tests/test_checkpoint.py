@@ -42,6 +42,7 @@ def test_custom_checkpoint_is_separate_from_default(tmp_path):
 @pytest.mark.parametrize("change", [
     {"kafka_topic": "other-topic"}, {"kafka_bootstrap": "other:9092"},
     {"clickhouse_database": "other"}, {"clickhouse_batch_rows": 5},
+    {"postgres_dsn": "postgresql://other:other@localhost/other"},
 ])
 def test_resume_rejects_incompatible_source_or_target(tmp_path, change):
     prepare_run(settings_at(tmp_path))
@@ -72,3 +73,15 @@ def test_resume_rejects_legacy_checkpoint_and_bronze_path(tmp_path):
         prepare_run(settings, resume=True, checkpoint=legacy)
     with pytest.raises(RuntimeError, match="must not overlap"):
         prepare_run(settings, resume=True, checkpoint=settings.bronze_raw_dir)
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+def test_resume_rejects_old_unfiltered_pipeline_checkpoint(tmp_path, version):
+    settings = settings_at(tmp_path)
+    run = prepare_run(settings)
+    manifest = run.checkpoint / "blueskypulse-source.json"
+    saved = json.loads(manifest.read_text())
+    saved["pipeline_version"] = version
+    manifest.write_text(json.dumps(saved))
+    with pytest.raises(RuntimeError, match="different source, target or pipeline version"):
+        prepare_run(settings, resume=True)

@@ -56,11 +56,12 @@ def test_completed_bronze_batch_is_not_rewritten_on_retry(spark, tmp_path):
                0 AS partition, 42L AS offset, TIMESTAMP '2026-10-31 00:00:00' AS timestamp,
                0 AS timestampType, CAST(array() AS ARRAY<STRUCT<key:STRING,value:BINARY>>) AS headers
     """)
-    output = tmp_path / "batch"
+    output = tmp_path / "run_id=regression" / "batch_id=00000000000000000001"
     archive_batch(to_bronze(source), output)
+    assert (output / "_SUCCESS").is_file()
     original_files = sorted(output.rglob("*.parquet"))
     archive_batch(to_bronze(source), output)
     assert sorted(output.rglob("*.parquet")) == original_files
-    row = spark.read.parquet(output.as_uri()).first()
+    row = spark.read.parquet(str(output)).first()
     assert row.kafka_offset == 42
     assert bytes(row.raw_value) == b"\xff{"

@@ -1,129 +1,272 @@
-"""Opt-in checks against local Kafka and ClickHouse, with isolated test data."""
+"""Opt-in Kafka -> Bronze -> tracked Silver -> rollup acceptance in isolated stores."""
 
 import json
 import os
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
 
 from bluesky_processing.clickhouse import ClickHouseClient
-from bluesky_processing.config import MODULE_ROOT, Settings
+from bluesky_processing.config import Settings
+from bluesky_processing.hashtags import HashtagStore, snapshot_for_batch
+from bluesky_processing.watchlists import WatchlistStore, watchlist_snapshot_for_batch
+from bluesky_processing.topics import TopicStore, topic_snapshot_for_batch
 from bluesky_processing.pipeline import prepare_run, process_batch, start_processing
 from bluesky_processing.spark import create_session
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("PROCESSING_LIVE_TESTS") != "1",
-    reason="Set PROCESSING_LIVE_TESTS=1 with local Kafka and ClickHouse available",
+    reason="Set PROCESSING_LIVE_TESTS=1 with Kafka, PostgreSQL and ClickHouse available",
 )
 
 
-def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path):
+def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch):
+    import psycopg
+    from psycopg import sql
+    from psycopg.conninfo import make_conninfo
+    from bluesky_processing import __main__ as cli
+
     suffix = uuid4().hex[:12]
     topic = f"bsky.acceptance.direct.{suffix}"
     database = f"acceptance_{suffix}"
+    base = Settings()
+    pg_admin = psycopg.connect(base.postgres_dsn.get_secret_value(), autocommit=True)
+    pg_admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database)))
+    ClickHouseClient(base).execute(f"CREATE DATABASE {database}")
     settings = Settings(_env_file=None, kafka_topic=topic, clickhouse_database=database,
+                        postgres_dsn=make_conninfo(base.postgres_dsn.get_secret_value(), dbname=database),
                         data_dir=tmp_path / "data", checkpoint_dir=tmp_path / "checkpoints")
-    ClickHouseClient(Settings()).execute(f"CREATE DATABASE {database}")
     client = ClickHouseClient(settings)
-    migration = MODULE_ROOT.parent / "clickhouse" / "migrations" / "001_normalized_tables.sql"
-    client.execute(migration.read_text(encoding="utf-8"))
-    spark = create_session(settings, with_kafka=True)
-    spark.sparkContext.setLogLevel("ERROR")
-    jvm = spark._jvm
-    props = jvm.java.util.Properties()
-    props.setProperty("bootstrap.servers", settings.kafka_bootstrap)
-    admin = jvm.org.apache.kafka.clients.admin.AdminClient.create(props)
-    new_topic = jvm.org.apache.kafka.clients.admin.NewTopic(topic, 1, 1)
-    config = jvm.java.util.HashMap()
-    config.put("retention.ms", "3600000")
-    new_topic.configs(config)
-    admin.createTopics(jvm.java.util.Collections.singletonList(new_topic)).all().get()
-    props.setProperty("key.serializer", "org.apache.kafka.common.serialization.StringSerializer")
-    props.setProperty("value.serializer", "org.apache.kafka.common.serialization.StringSerializer")
-    producer = jvm.org.apache.kafka.clients.producer.KafkaProducer(props)
-    query = None
-
-    def send(number, collection="post"):
-        envelope = {
-            "schema_version": 1,
-            "ingest": {"source": "jetstream", "mode": "realtime", "job_id": 0,
-                       "ingest_time": "2026-10-31T03:00:00.654321Z"},
-            "message": {"payload": {
-                "seq": number, "did": "did:plc:acceptance", "collection": f"app.bsky.feed.{collection}",
-                "rkey": f"record-{number}", "operation": "create",
-                "time": "2026-10-31T02:00:00.222222Z",
-                "record": {"text": "HỌC Spark", "langs": ["vi-VN"], "tags": ["SPARK", "Spark"],
-                           "createdAt": "2026-10-30T23:59:59.123456+07:00"},
-            }},
-        }
-        record = jvm.org.apache.kafka.clients.producer.ProducerRecord(topic, json.dumps(envelope))
-        producer.send(record).get()
-
-    def count():
-        return int(client.execute("SELECT count() FROM post_changes").strip())
-
+    spark = producer = admin = query = None
+    topic_created = False
+    created_at = {}
     try:
-        send(0)  # Existing backlog must not be consumed by a new default run.
+        monkeypatch.setattr(cli, "Settings", lambda: settings)
+        for command in ("init-postgres", "init-clickhouse"):
+            monkeypatch.setattr("sys.argv", ["bluesky-processing", command])
+            cli.main()
+        store = HashtagStore(settings)
+        topics = TopicStore(settings)
+        watchlists = WatchlistStore(settings)
+        for args in [
+            ["set-watchlist", "--watchlist-id", "brand", "--name", "Brand", "--keyword", "Spark",
+             "--keyword", "SPARK", "--keyword", "học spark"],
+            ["set-watchlist", "--watchlist-id", "second", "--name", "Second", "--keyword", "spark"],
+        ]:
+            monkeypatch.setattr("sys.argv", ["bluesky-processing", *args])
+            cli.main()
+        assert watchlists.snapshot().watchlists[0].keywords == ("học spark", "spark")
+        expected_watches = {1: [("brand", ["học spark", "spark"]), ("second", ["spark"])]}
+        for args in [
+            ["set-topic", "--topic-id", "tech", "--name", "Technology", "--keyword", "Spark",
+             "--keyword", "SPARK", "--topic-hashtag", "#Kafka"],
+            ["set-topic", "--topic-id", "tag_only", "--name", "Untracked hashtag topic", "--topic-hashtag", "other"],
+        ]:
+            monkeypatch.setattr("sys.argv", ["bluesky-processing", *args])
+            cli.main()
+        assert topics.snapshot().topics[1].keywords == ("spark",)
+        expected_topics = {1: ["tag_only", "tech"]}
+        store.set_enabled("#SPARK", True)
+        activation = datetime.fromisoformat(store.snapshot().intervals[0][1])
+        first_created = (activation + timedelta(seconds=1)).astimezone(timezone.utc).replace(microsecond=123456)
+        spark = create_session(settings, with_kafka=True)
+        spark.sparkContext.setLogLevel("ERROR")
+        jvm = spark._jvm
+        props = jvm.java.util.Properties()
+        props.setProperty("bootstrap.servers", settings.kafka_bootstrap)
+        admin = jvm.org.apache.kafka.clients.admin.AdminClient.create(props)
+        new_topic = jvm.org.apache.kafka.clients.admin.NewTopic(topic, 1, 1)
+        config = jvm.java.util.HashMap()
+        config.put("retention.ms", "3600000")
+        new_topic.configs(config)
+        admin.createTopics(jvm.java.util.Collections.singletonList(new_topic)).all().get()
+        topic_created = True
+        props.setProperty("key.serializer", "org.apache.kafka.common.serialization.StringSerializer")
+        props.setProperty("value.serializer", "org.apache.kafka.common.serialization.StringSerializer")
+        producer = jvm.org.apache.kafka.clients.producer.KafkaProducer(props)
+
+        def send(number, collection="post", created=None):
+            instant = created or datetime.now(timezone.utc)
+            envelope = {
+                "schema_version": 1,
+                "ingest": {"source": "jetstream", "mode": "realtime", "job_id": 0,
+                           "ingest_time": "2026-01-01T03:00:00.654321Z"},
+                "message": {"payload": {
+                    "seq": number, "did": "did:plc:acceptance", "collection": f"app.bsky.feed.{collection}",
+                    "rkey": f"record-{number}", "operation": "create",
+                    "time": "2026-01-01T02:00:00.222222Z",
+                    "record": {"text": "HỌC Spark", "langs": ["vi-VN"],
+                               "tags": ["SPARK", "Spark", "Kafka", "other"],
+                               "createdAt": instant.isoformat()},
+                }},
+            }
+            record = jvm.org.apache.kafka.clients.producer.ProducerRecord(topic, json.dumps(envelope))
+            metadata = producer.send(record).get()
+            assert metadata.offset() == number
+            created_at[number] = instant
+
+        def count():
+            return int(client.execute("SELECT count() FROM post_changes").strip())
+
+        def rollup(table):
+            result = client.execute(f"SELECT tag, bucket_time, sumMerge(post_count_state) AS n "
+                                    f"FROM {table} GROUP BY tag, bucket_time FORMAT JSONEachRow")
+            return {(r["tag"], r["bucket_time"]): int(r["n"]) for r in map(json.loads, result.splitlines())}
+
+        def verify_posts_and_rollups(expected_tags):
+            result = client.execute("SELECT record_uri, matches FROM post_watchlist_checks "
+                                    "ORDER BY record_uri FORMAT JSONEachRow")
+            checks = list(map(json.loads, result.splitlines()))
+            actual = {int(row["record_uri"].rsplit("-", 1)[1]):
+                      [(m["watchlist_id"], m["matched_keywords"]) for m in row["matches"]] for row in checks}
+            assert actual == expected_watches
+            for table, time_format in [("watchlist_minute", "%Y-%m-%d %H:%M:00"),
+                                       ("watchlist_hour", "%Y-%m-%d %H:00:00")]:
+                values = client.execute(f"SELECT watchlist_id, bucket_time, sumMerge(mention_count_state) AS n "
+                                        f"FROM {table} GROUP BY watchlist_id, bucket_time FORMAT JSONEachRow")
+                actual_rollup = {(r["watchlist_id"], r["bucket_time"]): int(r["n"])
+                                 for r in map(json.loads, values.splitlines())}
+                expected_rollup = Counter()
+                for offset, matches in expected_watches.items():
+                    for watchlist_id, keywords in matches:
+                        expected_rollup[(watchlist_id, created_at[offset].astimezone(timezone.utc).strftime(time_format))] += 1
+                assert actual_rollup == expected_rollup
+            result = client.execute("SELECT kafka_offset, hashtags, topic_ids, text_match, lang FROM post_changes "
+                                    "ORDER BY kafka_offset FORMAT JSONEachRow")
+            posts = list(map(json.loads, result.splitlines()))
+            assert {int(row["kafka_offset"]): row["hashtags"] for row in posts} == expected_tags
+            assert {int(row["kafka_offset"]): row["topic_ids"] for row in posts} == expected_topics
+            for table, time_format in [("topic_minute", "%Y-%m-%d %H:%M:00"), ("topic_hour", "%Y-%m-%d %H:00:00")]:
+                result = client.execute(f"SELECT topic_id, bucket_time, sumMerge(post_count_state) AS n "
+                                        f"FROM {table} GROUP BY topic_id, bucket_time FORMAT JSONEachRow")
+                actual = {(r["topic_id"], r["bucket_time"]): int(r["n"]) for r in map(json.loads, result.splitlines())}
+                expected = Counter()
+                for offset, topic_ids in expected_topics.items():
+                    for topic_id in topic_ids:
+                        expected[(topic_id, created_at[offset].astimezone(timezone.utc).strftime(time_format))] += 1
+                assert actual == expected
+            assert all(row["text_match"] == "học spark" and row["lang"] == "vi" for row in posts)
+            for table, time_format in [("tag_minute", "%Y-%m-%d %H:%M:00"), ("tag_hour", "%Y-%m-%d %H:00:00")]:
+                expected = Counter()
+                for offset, tags in expected_tags.items():
+                    for tag in tags:
+                        expected[(tag, created_at[offset].astimezone(timezone.utc).strftime(time_format))] += 1
+                assert rollup(table) == expected
+
+        send(0, created=first_created)  # New queries must skip pre-existing backlog.
         first = prepare_run(settings)
         query = start_processing(spark, settings, first)
         query.processAllAvailable()
         assert count() == 0
-        send(1)
-        send(2, "like")
+        send(1, created=first_created)
+        send(2, "like", first_created)
         query.processAllAvailable()
-        assert count() == 1
+        verify_posts_and_rollups({1: ["spark"]})
         source_id = str(query.id)
+
+        monkeypatch.setattr("sys.argv", ["bluesky-processing", "disable-topic", "--topic-id", "tag_only"])
+        cli.main()
+        topics.upsert("tag_only", "Disabled remains disabled after edit", hashtags=["other"])
+        assert topics.snapshot().topics[0].enabled is False
+        topics.upsert("tech", "Technology changed", ["never matches"], ["absent"])
+        monkeypatch.setattr("sys.argv", ["bluesky-processing", "disable-watchlist", "--watchlist-id", "second"])
+        cli.main()
+        watchlists.upsert("second", "Edited but stays disabled", ["spark"])
+        assert watchlists.snapshot().watchlists[1].enabled is False
+        watchlists.upsert("brand", "Changed", ["absent"])
+        expected_topics.update({3: [], 4: []})
+        store.set_enabled("spark", False)
+        store.set_enabled("kafka", True)
+        send(3)
+        send(4, created=activation - timedelta(microseconds=1))  # Late, before either activation.
+        query.processAllAvailable()
+        verify_posts_and_rollups({1: ["spark"], 3: ["kafka"], 4: []})
         query.stop()
-        send(3)  # Published while the first query is stopped.
+        topics.upsert("tech", "Technology", ["Spark"], ["Kafka"])
+        monkeypatch.setattr("sys.argv", ["bluesky-processing", "enable-watchlist", "--watchlist-id", "second"])
+        cli.main()
+        expected_watches[5] = [("second", ["spark"])]
+        expected_topics[5] = ["tech"]
+        send(5)  # Published while stopped; resume must catch up.
         resumed = prepare_run(settings, resume=True)
         assert resumed == first
         query = start_processing(spark, settings, resumed, available_now=True)
         assert str(query.id) == source_id
         assert query.awaitTermination(60)
-        assert count() == 2
+        expected = {1: ["spark"], 3: ["kafka"], 4: [], 5: ["kafka"]}
+        verify_posts_and_rollups(expected)
         raw = spark.read.option("recursiveFileLookup", "true").parquet(settings.bronze_raw_dir.as_uri())
-        assert raw.count() == 3  # post + like + resumed post, excluding backlog.
+        assert raw.count() == 5  # Includes the like, excludes the initial backlog.
+        original = json.loads(raw.where("kafka_offset = 1").first().raw_json)
+        assert original["message"]["payload"]["record"]["tags"] == ["SPARK", "Spark", "Kafka", "other"]
         assert not (settings.data_dir / "silver").exists()
         business = json.loads(client.execute(
             "SELECT formatDateTime(event_time, '%Y-%m-%d %H:%i:%S', 'UTC') AS utc, "
             "toUnixTimestamp64Micro(event_time) AS micros, "
-            "toUnixTimestamp64Micro(source_time) AS source_micros, text_match, hashtags "
-            "FROM post_changes LIMIT 1 FORMAT JSONEachRow"
+            "toUnixTimestamp64Micro(source_time) AS source_micros "
+            "FROM post_changes WHERE kafka_offset = 1 FORMAT JSONEachRow"
         ))
-        assert business["utc"] == "2026-10-30 16:59:59"
+        assert business["utc"] == first_created.strftime("%Y-%m-%d %H:%M:%S")
         assert int(business["micros"]) % 1000000 == 123456
         assert business["micros"] != business["source_micros"]
-        assert business["text_match"] == "học spark"
-        assert business["hashtags"] == ["spark"]
-        # Retry an already completed batch: reuse raw and ClickHouse insert tokens.
+
+        # Replay the exact original Kafka batch with its original run/batch tokens.
+        outputs = settings.bronze_raw_dir / f"run_id={first.run_id}"
+        for batch_path in sorted(outputs.glob("batch_id=*")):
+            batch = spark.read.option("recursiveFileLookup", "true").parquet(str(batch_path))
+            offsets = [row.kafka_offset for row in batch.select("kafka_offset").collect()]
+            if 1 in offsets:
+                retry_id = int(batch_path.name.split("=")[1])
+                break
+        else:
+            pytest.fail("Original post batch was not archived")
+        snapshot = snapshot_for_batch(store, first.checkpoint, retry_id)
+        topic_snapshot = topic_snapshot_for_batch(topics, first.checkpoint, retry_id)
+        watch_snapshot = watchlist_snapshot_for_batch(watchlists, first.checkpoint, retry_id)
         replay = spark.read.format("kafka").options(
             **{key: value for key, value in settings.kafka_options().items()
                if key not in {"startingOffsets", "maxOffsetsPerTrigger"}},
-            startingOffsets=json.dumps({topic: {"0": 1}}),
-            endingOffsets=json.dumps({topic: {"0": 3}}),
+            startingOffsets=json.dumps({topic: {"0": min(offsets)}}),
+            endingOffsets=json.dumps({topic: {"0": max(offsets) + 1}}),
         ).load()
-        before_retry = count()
-        process_batch(replay, 999, settings, first)
-        after_first_insert = count()
-        process_batch(replay, 999, settings, first)
-        assert count() == after_first_insert
-        assert after_first_insert == before_retry + 1
-        send(4)
+        process_batch(replay, retry_id, settings, first)
+        verify_posts_and_rollups(expected)
+        assert snapshot_for_batch(store, first.checkpoint, retry_id) == snapshot
+        assert topic_snapshot_for_batch(topics, first.checkpoint, retry_id) == topic_snapshot
+
+        assert watchlist_snapshot_for_batch(watchlists, first.checkpoint, retry_id) == watch_snapshot
+
+        send(6)  # A fresh run skips this backlog, unlike resume.
         fresh = prepare_run(settings)
         assert fresh != first
-        before_fresh = count()
         query = start_processing(spark, settings, fresh)
         query.processAllAvailable()
-        assert count() == before_fresh  # Backlog from the stopped interval is skipped.
-        send(5)
+        verify_posts_and_rollups(expected)
+        send(7)
         query.processAllAvailable()
-        assert count() == before_fresh + 1
+        expected[7] = ["kafka"]
+        expected_topics[7] = ["tech"]
+        expected_watches[7] = [("second", ["spark"])]
+        verify_posts_and_rollups(expected)
+        raw = spark.read.option("recursiveFileLookup", "true").parquet(settings.bronze_raw_dir.as_uri())
+        assert sorted(row.kafka_offset for row in raw.select("kafka_offset").collect()) == [1, 2, 3, 4, 5, 7]
         assert (first.checkpoint / "offsets").is_dir()
         assert (fresh.checkpoint / "offsets").is_dir()
-        print(f"ACCEPTANCE database={database}, topic={topic}; direct insert, UTC, latest, resume and token retry passed")
+        print("ACCEPTANCE Kafka/PostgreSQL/Bronze/Silver/rollups: config changes, late event, "
+              "topic rules/full hashtags/topic rollups, UTC microseconds, latest, resume and exact-batch retry passed")
     finally:
         if query is not None and query.isActive:
             query.stop()
-        producer.close()
-        admin.close()
-        spark.stop()
+        if producer is not None:
+            producer.close()
+        if admin is not None:
+            if topic_created:
+                admin.deleteTopics(spark._jvm.java.util.Collections.singletonList(topic)).all().get()
+            admin.close()
+        if spark is not None:
+            spark.stop()
+        client.execute(f"DROP DATABASE {database}")
+        pg_admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(database)))
+        pg_admin.close()

@@ -51,23 +51,33 @@ class ClickHouseClient:
     def check_target(self) -> None:
         self.execute(f"SELECT {', '.join(POST_COLUMNS)} FROM post_changes LIMIT 0")
 
+        self.execute("SELECT record_uri, operation, event_time, matches FROM post_watchlist_checks LIMIT 0")
+
     def insert_posts(self, posts: "DataFrame", run_id: str, batch_id: int) -> int:
+        return self._insert(posts, "post_changes", POST_COLUMNS, run_id, batch_id)
+
+    def insert_watchlist_checks(self, checks: "DataFrame", run_id: str, batch_id: int) -> int:
+        return self._insert(checks, "post_watchlist_checks",
+                            ("record_uri", "operation", "event_time", "matches"), run_id, batch_id)
+
+    def _insert(self, posts: "DataFrame", table: str, columns: tuple, run_id: str, batch_id: int) -> int:
         from pyspark.sql import functions as F
 
         # Stable row order and chunk boundaries give a retried batch the same tokens.
         ordered = posts.orderBy("kafka_topic", "kafka_partition", "kafka_offset").select(*[
             F.date_format(name, "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'").alias(name)
-            if name in TIME_COLUMNS else F.col(name) for name in POST_COLUMNS
+            if name in TIME_COLUMNS else F.col(name) for name in columns
         ])
         iterator = iter(ordered.toLocalIterator())
         total = 0
         chunk_id = 0
         while chunk := list(islice(iterator, self.settings.clickhouse_batch_rows)):
-            payload = "\n".join(json.dumps(row.asDict(), ensure_ascii=False) for row in chunk) + "\n"
+            payload = "\n".join(json.dumps(row.asDict(recursive=True), ensure_ascii=False) for row in chunk) + "\n"
             self.execute(
-                f"INSERT INTO post_changes ({', '.join(POST_COLUMNS)}) FORMAT JSONEachRow",
+                f"INSERT INTO {table} ({', '.join(columns)}) FORMAT JSONEachRow",
                 payload.encode("utf-8"),
                 async_insert="0", deduplicate_insert="enable",
+                deduplicate_blocks_in_dependent_materialized_views="1",
                 insert_deduplication_token=f"{run_id}:{batch_id}:{chunk_id}",
                 date_time_input_format="best_effort", session_timezone="UTC",
                 input_format_null_as_default="0",

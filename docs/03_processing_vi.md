@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Record chuẩn hóa và cách gọi L4
 
-**Phiên bản:** 4.9.0
+**Phiên bản:** 4.12.0
 
 **Ngày cập nhật:** 2026-11-02
 
@@ -43,6 +43,9 @@ Ví dụ post tạo lúc 09:00 UTC, like tạo lúc 10:00 UTC, collector nhận 
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 4.12.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận watchlist PostgreSQL/CLI, snapshot batch và Silver checks BR2 đã triển khai. |
+| 4.11.0 | 2026-11-02 | Nhóm BlueskyPulse | Triển khai topic_dictionary và phân loại post từ snapshot batch; text/hashtag đầy đủ trước lọc, không đổi schema Silver. |
+| 4.10.0 | 2026-11-02 | Nhóm BlueskyPulse | Hashtag Silver chỉ giữ nhãn theo dõi; xét topic bằng hashtag đầy đủ trước lọc, snapshot theo batch và không backfill nhãn mới. |
 | 4.9.0 | 2026-11-02 | Nhóm BlueskyPulse | Làm rõ metadata topic/ngôn ngữ dùng cho nhánh BR4 theo topic; không thêm lọc nguồn hoặc đổi schema Silver. |
 | 4.8.0 | 2026-11-02 | Nhóm BlueskyPulse | Đồng bộ toàn bộ luồng và ví dụ create-only; BR2 đếm mention mới, bỏ nhánh update/delete và đối chiếu trạng thái còn hiệu lực. |
 | 4.7.0 | 2026-10-31 | Nhóm BlueskyPulse | Chỉ lưu Bronze Parquet, chuẩn hóa từ Kafka micro-batch rồi insert Silver trực tiếp vào ClickHouse. |
@@ -122,7 +125,7 @@ sequenceDiagram
 | `did`, `operation`, `record.createdAt` | Giữ tác giả, operation=create; parse giờ tạo record nguồn sang UTC | `author_did`, `operation`: String; `event_time`: DateTime64(6, UTC). |
 | `record.text` | Giữ text gốc; tạo bản Unicode NFC/chữ thường, giữ dấu tiếng Việt | `text_raw`, `text_match`: Nullable(String). |
 | `record.langs` | Lấy mã ngôn ngữ đầu tiên và phần chính; thiếu/sai → `unknown` | `lang`: Nullable(String); `vi-VN` → `vi`. |
-| Facet loại hashtag và `record.tags` | Lấy hashtag, chữ thường/NFC, gộp nhãn lặp trong một bài | `hashtags`: Array(String). |
+| Facet loại hashtag và `record.tags` | Trích đầy đủ, chữ thường/NFC, loại trùng; dùng tập đầy đủ để xét topic rồi giao danh sách theo dõi hợp lệ theo event_time trước khi ghi Silver | `hashtags`: Array(String). |
 | `record.createdAt` | Parse UTC, giữ giờ tạo do bài khai báo | `post_created_at`: Nullable(DateTime64(6, UTC)); giữ kiểu nullable theo schema, post-create hợp lệ phải có giờ tạo. |
 | Text/hashtag của bài và `topic_dictionary` đọc từ Database ứng dụng | Khớp chủ đề theo cùng quy tắc B, loại nhãn trùng | `topic_ids`: Array(String); không khớp thì mảng rỗng. |
 | `reply.parent.uri`, embed quote post | Tách đích reply/quote sang bước B; không lưu URI quan hệ trong post_changes | `subject_uri` của từng record tương tác, không gán root thành reply thứ hai. |
@@ -292,16 +295,22 @@ Cùng metadata P được gắn vào repost tới P hoặc reply tới P, nhưng
 | `event_time` | Giờ tạo tương tác từ `record.createdAt` của record nguồn. Gom/chờ API không được thay mốc này bằng `payload.time`, giờ nhận, giờ xử lý hoặc giờ gọi API. |
 | `subject_created_at` | `record.createdAt` của bài đích, UTC; dùng chọn tập bài tạo trong khoảng phân tích. Không phải `event_time` hay `fetched_at`. |
 | `subject_text`, `subject_lang` | Nội dung để hiển thị, ngôn ngữ để lọc và so sánh. |
-| `subject_hashtags` | Hashtag lấy từ record bài đích L1/getPosts rồi chuẩn hóa, không lấy từ danh mục cấu hình. |
+| `subject_hashtags` | Hashtag lấy từ metadata đầy đủ bài đích L1/getPosts, chuẩn hóa rồi giao danh sách theo dõi theo event_time tương tác; không tự gán nhãn không có trong bài. Topic phải khớp trước lọc. |
 | `subject_topic_ids` | Processing khớp bài với `topic_dictionary` đọc từ Database; các phần tử là `topic_id` của những mục cấu hình khớp, không phải nhãn do Bluesky trả về. |
 
-**Phục vụ BR4 theo topic:** `post_changes.topic_ids` kết hợp `lang` cho nhánh bài mới; `interaction_changes.subject_topic_ids` kết hợp `subject_lang` cho nhánh tương tác. Topic/ngôn ngữ của bài reply/quote nguồn không thay topic/ngôn ngữ của bài đích. 04/E mở từng topic đã loại trùng để tổng hợp; không cần thêm field Silver hoặc lọc bỏ bài không khớp topic. Dictionary và enrichment vẫn là phần runtime cần triển khai.
+**Hashtag theo dõi:** Bronze giữ raw nguyên bản; processing đọc khoảng hiệu lực từ PostgreSQL và lưu snapshot trong checkpoint theo batch. `hashtags`/`subject_hashtags` Silver chỉ chứa nhãn được theo dõi tại event_time tương ứng. Topic luôn khớp text và hashtag đầy đủ trước bước lọc, không dùng mảng Silver đã lọc. Hashtag mới tính từ mốc bật, không xử lý lại lịch sử. Nhánh post đã triển khai tại [processing/I](../processing/README.md#i-hashtag-theo-dõi-và-rollup-br1); nhánh tương tác cần dùng metadata đầy đủ trước lọc khi triển khai. Các ví dụ Spark/DataEngineering trong tài liệu giả định nhãn trong output đã được theo dõi từ trước event_time.
+
+**Topic runtime cho post:** dictionary ở PostgreSQL gồm ID/tên, keywords, hashtag rule và enabled. Khớp OR giữa các rule, Unicode NFC/chữ thường, biên từ/cụm từ (không substring tùy ý), hashtag exact; mỗi ID xuất hiện một lần. Topic luôn dùng `_content` đầy đủ trước lọc hashtag theo dõi. Snapshot topic bền theo batch, sửa/bật/tắt áp dụng cho batch mới, retry giữ rule cũ, không tự phân loại lại lịch sử đã ghi. Không áp khoảng hiệu lực hashtag cho topic. CLI và kết quả nghiệm thu tại [processing/J](../processing/README.md#j-dictionary-topic-và-br1). Nhánh tương tác/L4 vẫn chưa triển khai.
+
+**Phục vụ BR4 theo topic:** `post_changes.topic_ids` kết hợp `lang` cho nhánh bài mới; `interaction_changes.subject_topic_ids` kết hợp `subject_lang` cho nhánh tương tác. Topic/ngôn ngữ của bài reply/quote nguồn không thay topic/ngôn ngữ của bài đích. 04/E mở từng topic đã loại trùng để tổng hợp; không cần thêm field Silver hoặc lọc bỏ bài không khớp topic. Dictionary cho post đã triển khai; enrichment và gắn topic cho tương tác vẫn cần triển khai.
 
 **Tính nhất quán metadata:** dùng một snapshot chuẩn hóa nhất quán cho cùng URI giữa L1 và các tương tác đã bổ sung; tận dụng snapshot đầu tiên đã có, không tự đổi ngôn ngữ/hashtag/topic giữa các đợt chỉ vì gọi lại API. Chuyển nhãn hoặc thay rule cho dữ liệu cũ cần xây lại rollup; không cộng phiên bản phân loại mới chồng lên bản cũ. Danh mục topic được lưu ở Database ứng dụng; cách cache snapshot bài và quản lý phiên bản rule chưa chốt chi tiết, không yêu cầu một bảng ánh xạ cho từng like.
 
 “Đủ metadata” là điều kiện nạp của bảng chuẩn hóa, không phải cam kết AppView luôn lấy được mọi bài. URI chưa bổ sung được vẫn nằm trong raw/nhóm chờ; cần báo số record đang chờ để người đọc biết độ phủ. Không thêm record thiếu metadata vào bảng phục vụ rồi coi đó là bài `unknown`.
 
 ## C. Nội dung bài và Database → Record kiểm tra watchlist
+
+**Runtime:** đã có `watchlist_dictionary` PostgreSQL, CLI tạo/sửa/bật/tắt/list, snapshot bền theo batch và `post_watchlist_checks` trực tiếp ClickHouse. Khớp OR từ/cụm từ literal theo biên từ Unicode trên text_match; mỗi bài/watchlist một phần tử matches chứa keyword khớp đã loại trùng. Sửa cấu hình áp dụng batch mới, retry giữ snapshot cũ, không tự tính lại lịch sử. Chi tiết và nghiệm thu Docker tại [processing/K](../processing/README.md#k-watchlist-và-mention-mới-br2); chưa có baseline/cảnh báo hoặc API/UI.
 
 Nhóm hoặc người dùng tạo/sửa watchlist qua ứng dụng; backend lưu `watchlist_id`, từ khóa/thương hiệu và ngưỡng cảnh báo trong Database ứng dụng của nhóm. Ở bước này, ứng dụng đọc ID/từ khóa đang áp dụng từ Database và cung cấp cho lô xử lý; ngưỡng dành cho bước đánh giá cảnh báo, không phải field trong post Bluesky. Spark đối chiếu nội dung bài đã chuẩn hóa, **chỉ sinh record `post_watchlist_checks` khi bài khớp ít nhất một watchlist**. Không khớp thì bỏ qua record kiểm tra này để tránh lưu kết quả rỗng. Record có kết quả được nạp vào bảng riêng `post_watchlist_checks`; phần đếm mention/cảnh báo nằm ở 04.
 

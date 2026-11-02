@@ -14,13 +14,36 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=[
         "config", "check-spark", "prepare-kafka", "init-clickhouse", "stream", "inspect-bronze",
+        "init-postgres", "track-hashtag", "untrack-hashtag", "list-hashtags",
+        "set-topic", "enable-topic", "disable-topic", "list-topics",
+        "set-watchlist", "enable-watchlist", "disable-watchlist", "list-watchlists",
     ])
+    parser.add_argument("--hashtag", help="Label to enable or disable, optionally prefixed with #")
+    parser.add_argument("--watchlist-id", help="Stable watchlist identifier")
+    parser.add_argument("--topic-id", help="Stable topic identifier")
+    parser.add_argument("--name", help="Topic or watchlist display name")
+    parser.add_argument("--keyword", action="append", default=[], help="Topic or watchlist word/phrase; repeat for more rules")
+    parser.add_argument("--topic-hashtag", action="append", default=[], help="Topic hashtag rule, independent of tracked labels")
     parser.add_argument("--available-now", action="store_true", help="Process available input, then exit")
     parser.add_argument(
         "--checkpoint", nargs="?", const="", default=None, metavar="PATH",
         help="Resume the latest run in the default checkpoint directory, or override its directory",
     )
     args = parser.parse_args()
+    if (args.command in {"track-hashtag", "untrack-hashtag"}) != (args.hashtag is not None):
+        parser.error("--hashtag is required only for track-hashtag and untrack-hashtag")
+    if (args.command in {"set-topic", "enable-topic", "disable-topic"}) != (args.topic_id is not None):
+        parser.error("--topic-id is required only for set-topic, enable-topic and disable-topic")
+    if (args.command in {"set-watchlist", "enable-watchlist", "disable-watchlist"}) != (args.watchlist_id is not None):
+        parser.error("--watchlist-id is required only for set-watchlist, enable-watchlist and disable-watchlist")
+    if args.command == "set-watchlist":
+        if not args.name or not args.keyword or args.topic_hashtag:
+            parser.error("set-watchlist requires --name and --keyword; --topic-hashtag is not supported")
+    elif args.command == "set-topic":
+        if not args.name or not (args.keyword or args.topic_hashtag):
+            parser.error("set-topic requires --name and at least one --keyword or --topic-hashtag")
+    elif args.name is not None or args.keyword or args.topic_hashtag:
+        parser.error("--name, --keyword and --topic-hashtag are only supported with set-topic or set-watchlist")
     if args.command != "stream" and (args.available_now or args.checkpoint is not None):
         parser.error("--available-now and --checkpoint are only supported with stream")
     try:
@@ -29,20 +52,83 @@ def main() -> None:
         parser.exit(2, json.dumps(exc.errors(include_input=False, include_url=False), default=str) + "\n")
 
     if args.command == "config":
-        print(json.dumps(settings.model_dump(mode="json", exclude={"clickhouse_password"}), indent=2))
+        print(json.dumps(settings.model_dump(mode="json", exclude={"clickhouse_password", "postgres_dsn"}), indent=2))
+        return
+
+    if args.command in {"set-watchlist", "enable-watchlist", "disable-watchlist", "list-watchlists"}:
+        from bluesky_processing.watchlists import WatchlistStore
+
+        store = WatchlistStore(settings)
+        try:
+            if args.command == "list-watchlists":
+                print(json.dumps(store.snapshot().as_dict(), ensure_ascii=False, indent=2))
+            elif args.command == "set-watchlist":
+                store.upsert(args.watchlist_id, args.name, args.keyword)
+                print(json.dumps({"watchlist_id": args.watchlist_id, "status": "saved"}))
+            else:
+                store.set_enabled(args.watchlist_id, args.command == "enable-watchlist")
+                print(json.dumps({"watchlist_id": args.watchlist_id, "enabled": args.command == "enable-watchlist"}))
+        except (RuntimeError, ValueError) as exc:
+            parser.exit(2, f"{exc}\n")
+        return
+
+    if args.command in {"set-topic", "enable-topic", "disable-topic", "list-topics"}:
+        from bluesky_processing.topics import TopicStore
+
+        store = TopicStore(settings)
+        try:
+            if args.command == "list-topics":
+                print(json.dumps(store.snapshot().as_dict(), ensure_ascii=False, indent=2))
+            elif args.command == "set-topic":
+                store.upsert(args.topic_id, args.name, args.keyword, args.topic_hashtag)
+                print(json.dumps({"topic_id": args.topic_id, "status": "saved"}))
+            else:
+                store.set_enabled(args.topic_id, args.command == "enable-topic")
+                print(json.dumps({"topic_id": args.topic_id, "enabled": args.command == "enable-topic"}))
+        except (RuntimeError, ValueError) as exc:
+            parser.exit(2, f"{exc}\n")
+        return
+
+    if args.command in {"init-postgres", "track-hashtag", "untrack-hashtag", "list-hashtags"}:
+        from bluesky_processing.hashtags import HashtagStore
+
+        store = HashtagStore(settings)
+        try:
+            if args.command == "init-postgres":
+                from bluesky_processing.topics import TopicStore
+
+                store.initialize()
+                TopicStore(settings).initialize()
+                from bluesky_processing.watchlists import WatchlistStore
+
+                WatchlistStore(settings).initialize()
+                print(json.dumps({"tables": ["tracked_hashtag_intervals", "topic_dictionary", "watchlist_dictionary"]}))
+            elif args.command == "list-hashtags":
+                print(json.dumps(store.snapshot().as_dict(), ensure_ascii=False, indent=2))
+            else:
+                tag = store.set_enabled(args.hashtag, args.command == "track-hashtag")
+                print(json.dumps({"hashtag": tag, "enabled": args.command == "track-hashtag"}))
+        except (RuntimeError, ValueError) as exc:
+            parser.exit(2, f"{exc}\n")
         return
 
     if args.command == "init-clickhouse":
         from bluesky_processing.clickhouse import ClickHouseClient
 
-        migration = MODULE_ROOT.parent / "clickhouse" / "migrations" / "001_normalized_tables.sql"
-        if not migration.is_file():
+        directory = MODULE_ROOT.parent / "clickhouse" / "migrations"
+        migrations = [directory / name for name in ("001_normalized_tables.sql", "002_tag_rollups.sql", "003_topic_rollups.sql", "004_watchlist_rollups.sql")]
+        if not all(path.is_file() for path in migrations):
             parser.exit(2, "ClickHouse migration is missing; use the Compose migration mount\n")
         try:
-            ClickHouseClient(settings).execute(migration.read_text(encoding="utf-8"))
+            for migration in migrations:
+                for statement in migration.read_text(encoding="utf-8").split(";"):
+                    if statement.strip():
+                        ClickHouseClient(settings).execute(statement)
         except RuntimeError as exc:
             parser.exit(2, f"{exc}\n")
-        print(json.dumps({"database": settings.clickhouse_database, "table": "post_changes"}))
+        print(json.dumps({"database": settings.clickhouse_database,
+                          "tables": ["post_changes", "tag_minute", "tag_hour", "topic_minute", "topic_hour",
+                                     "post_watchlist_checks", "watchlist_minute", "watchlist_hour"]}))
         return
 
     if args.command == "prepare-kafka":

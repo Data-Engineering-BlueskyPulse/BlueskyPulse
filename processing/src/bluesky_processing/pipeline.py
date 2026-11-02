@@ -1,5 +1,6 @@
 """Read Kafka once; archive raw batches and insert normalized posts directly."""
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,7 +10,10 @@ from uuid import UUID, uuid4
 from bluesky_processing.bronze import archive_batch, to_bronze
 from bluesky_processing.clickhouse import ClickHouseClient
 from bluesky_processing.config import MODULE_ROOT, Settings
-from bluesky_processing.normalize import parse_envelopes, to_post_changes
+from bluesky_processing.normalize import parse_envelopes, to_post_changes, to_watchlist_checks
+from bluesky_processing.hashtags import HashtagStore, snapshot_for_batch
+from bluesky_processing.watchlists import WatchlistStore, watchlist_snapshot_for_batch
+from bluesky_processing.topics import TopicStore, topic_snapshot_for_batch
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame, SparkSession
@@ -39,7 +43,7 @@ def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | 
             raise RuntimeError("Invalid latest processing checkpoint reference") from None
     path = root / run_id
     binding = {
-        "pipeline_version": 1,
+        "pipeline_version": 4,
         "event_time_source": "message.payload.record.createdAt",
         "kafka_bootstrap": settings.kafka_bootstrap,
         "kafka_topic": settings.kafka_topic,
@@ -47,6 +51,9 @@ def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | 
         "clickhouse_url": str(settings.clickhouse_url),
         "clickhouse_database": settings.clickhouse_database,
         "clickhouse_batch_rows": settings.clickhouse_batch_rows,
+        "hashtag_config_source": hashlib.sha256(
+            settings.postgres_dsn.get_secret_value().encode()
+        ).hexdigest(),
     }
     manifest = path / "blueskypulse-source.json"
     if manifest.is_file():
@@ -83,9 +90,25 @@ def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: 
             return
         output = settings.bronze_raw_dir / f"run_id={run.run_id}" / f"batch_id={batch_id:020d}"
         archive_batch(bronze, output)
+        snapshot = snapshot_for_batch(HashtagStore(settings), run.checkpoint, batch_id)
+        topics = topic_snapshot_for_batch(TopicStore(settings), run.checkpoint, batch_id)
+        watchlists = watchlist_snapshot_for_batch(WatchlistStore(settings), run.checkpoint, batch_id)
         # Normalize the in-memory batch; Bronze is never read on this path.
-        count = ClickHouseClient(settings).insert_posts(to_post_changes(parse_envelopes(bronze)), run.run_id, batch_id)
-        print(json.dumps({"batch_id": batch_id, "run_id": run.run_id, "submitted_posts": count}), flush=True)
+        posts = to_post_changes(parse_envelopes(bronze), snapshot.bounds(), topics.compile())
+        posts = posts.persist()
+        try:
+            client = ClickHouseClient(settings)
+            count = client.insert_posts(posts, run.run_id, batch_id)
+            check_count = client.insert_watchlist_checks(
+                to_watchlist_checks(posts, watchlists.compile()), run.run_id, batch_id)
+        finally:
+            posts.unpersist()
+        print(json.dumps({"batch_id": batch_id, "run_id": run.run_id, "submitted_posts": count, "submitted_watchlist_checks": check_count,
+                          "watchlist_snapshot": watchlists.fingerprint,
+                          "watchlist_snapshot_at": watchlists.captured_at,
+                          "hashtag_snapshot": snapshot.fingerprint,
+                          "hashtag_snapshot_at": snapshot.captured_at,
+                          "topic_snapshot": topics.fingerprint, "topic_snapshot_at": topics.captured_at}), flush=True)
     finally:
         bronze.unpersist()
 

@@ -24,6 +24,10 @@ class Settings(BaseSettings):
         default="bsky.raw.jetstream.live", pattern=r"^[A-Za-z0-9._-]+$", validation_alias="KAFKA_TOPIC_LIVE"
     )
     kafka_max_offsets_per_trigger: int = Field(default=10000, gt=0)
+    postgres_dsn: SecretStr = Field(
+        default="postgresql://bluesky:bluesky@localhost:5432/bluesky",
+        validation_alias="POSTGRES_DSN",
+    )
 
     data_dir: Path = Path("data")
     checkpoint_dir: Path = Path("data/checkpoints")

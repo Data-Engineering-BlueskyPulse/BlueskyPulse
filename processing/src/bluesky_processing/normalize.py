@@ -61,8 +61,10 @@ def parse_envelopes(bronze: "DataFrame") -> "DataFrame":
     )
 
 
-def to_post_changes(events: "DataFrame") -> "DataFrame":
+def to_post_changes(events: "DataFrame", tracked_bounds: dict | None = None, topic_rules: list | None = None) -> "DataFrame":
     from pyspark.sql import functions as F
+    from bluesky_processing.hashtags import filter_hashtags
+    from bluesky_processing.topics import match_topics
 
     content = F.udf(
         normalize_post_content,
@@ -73,16 +75,36 @@ def to_post_changes(events: "DataFrame") -> "DataFrame":
     posts = events.where(F.col("collection") == "app.bsky.feed.post").withColumn(
         "_content", content("record_json")
     )
+    # Topic classification uses the complete content, independently of hashtag tracking.
+    topics = F.udf(lambda text, tags: match_topics(text, tags, topic_rules or []),
+                   "array<string>", useArrow=False)
+    posts = posts.withColumn("topic_ids", topics("_content.text_match", "_content.hashtags"))
+    tracked = F.udf(lambda tags, micros: filter_hashtags(tags, micros, tracked_bounds or {}),
+                    "array<string>", useArrow=False)
     return posts.select(
         F.concat(F.lit("at://"), F.col("did"), F.lit("/"), F.col("collection"), F.lit("/"), F.col("rkey")).alias("record_uri"),
         "operation",
         F.col("did").alias("author_did"),
         "event_time",
         F.col("event_time").alias("post_created_at"),
-        "_content.*",
-        F.array().cast("array<string>").alias("topic_ids"),
+        "_content.text_raw", "_content.text_match", "_content.lang",
+        tracked(F.col("_content.hashtags"), F.unix_micros("event_time")).alias("hashtags"),
+        "topic_ids",
         "source", "ingest_mode", "job_id", "source_seq", "source_time", "source_witnessed_at",
         "collector_ingest_time", "kafka_topic", "kafka_partition", "kafka_offset",
         "kafka_timestamp", "ingested_at",
         F.to_date("event_time").alias("event_date"),
+    )
+
+
+def to_watchlist_checks(posts: "DataFrame", rules: list) -> "DataFrame":
+    """Retain Kafka ordering metadata for deterministic insert chunking."""
+    from pyspark.sql import functions as F
+    from bluesky_processing.watchlists import match_watchlists
+
+    match = F.udf(lambda text: match_watchlists(text, rules),
+                  "array<struct<watchlist_id:string,matched_keywords:array<string>>>", useArrow=False)
+    return posts.withColumn("matches", match("text_match")).where(F.size("matches") > 0).select(
+        "record_uri", "operation", "event_time", "matches",
+        "kafka_topic", "kafka_partition", "kafka_offset",
     )
