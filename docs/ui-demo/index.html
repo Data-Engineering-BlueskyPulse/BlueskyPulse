@@ -1,0 +1,1334 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<title>BlueskyPulse Prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: navy sidebar + airy cool-grey plane; white chart cards carry the colour. */
+:root{
+  --bg:#F4F6F9; --surface:#FFFFFF; --surface-2:#F8FAFC; --line:#E3E8EF; --grid:#E6EAF0; --axis:#C3C9D2;
+  --ink:#0F1B2D; --ink-2:#44505F; --muted:#5E6A79; --accent:#1F5FD6; --accent-hover:#184FB3; --accent-soft:#E8EFFC; --on-accent:#FFFFFF;
+  --side:#0F1B2D; --side-ink:#E8EEF7; --side-muted:#A9B6C8; --side-active:#1C2B44;
+  --s1:#2a78d6; --s2:#eb6834; --s3:#1baf7a; --s4:#eda100; --s5:#e87ba4;
+  --pos:#2a78d6; --neg:#e34948; --hatch:#E9ECF1; --hatch-line:#CDD3DC;
+  --seq-lo:#cde2fb; --seq-hi:#0d366b;
+  --good:#0ca30c; --good-ink:#006300; --warn:#fab219; --warn-ink:#7a5200; --serious:#ec835a; --crit:#d03b3b;
+  --shadow:0 12px 32px rgba(15,27,45,.16);
+  --f-ui:'Be Vietnam Pro',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --f-display:'Bricolage Grotesque','Be Vietnam Pro',system-ui,sans-serif;
+  --f-mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0B1220; --surface:#121A2A; --surface-2:#172033; --line:#26314A; --grid:#1E2840; --axis:#3A465E;
+  --ink:#E8EEF7; --ink-2:#C2CCDA; --muted:#98A4B7; --accent:#6E9BF2; --accent-hover:#8EB1F5; --accent-soft:#1A2A4A; --on-accent:#0B1220;
+  --side:#070C17; --side-ink:#E8EEF7; --side-muted:#98A4B7; --side-active:#1A2438;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181;
+  --pos:#3987e5; --neg:#e66767; --hatch:#1A2234; --hatch-line:#33405A; --seq-lo:#16263f; --seq-hi:#9ec5f4;
+  --good-ink:#3ccf3c; --warn-ink:#fab219; --shadow:0 12px 32px rgba(0,0,0,.5); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0B1220; --surface:#121A2A; --surface-2:#172033; --line:#26314A; --grid:#1E2840; --axis:#3A465E;
+  --ink:#E8EEF7; --ink-2:#C2CCDA; --muted:#98A4B7; --accent:#6E9BF2; --accent-hover:#8EB1F5; --accent-soft:#1A2A4A; --on-accent:#0B1220;
+  --side:#070C17; --side-ink:#E8EEF7; --side-muted:#98A4B7; --side-active:#1A2438;
+  --s1:#3987e5; --s2:#d95926; --s3:#199e70; --s4:#c98500; --s5:#d55181;
+  --pos:#3987e5; --neg:#e66767; --hatch:#1A2234; --hatch-line:#33405A; --seq-lo:#16263f; --seq-hi:#9ec5f4;
+  --good-ink:#3ccf3c; --warn-ink:#fab219; --shadow:0 12px 32px rgba(0,0,0,.5); color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--f-ui)}
+*{box-sizing:border-box}
+button,input,select{font:inherit;color:inherit}
+h1,h2,h3{margin:0;text-wrap:balance}
+p{margin:0}
+.mono{font-family:var(--f-mono);font-size:.86em}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.gen li,.gen .go{opacity:1!important}}
+
+/* buttons */
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid transparent;background:var(--accent);color:var(--on-accent);font-weight:600;cursor:pointer}
+.btn:hover{background:var(--accent-hover)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
+.btn-sec{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.btn-sec:hover{background:var(--surface-2)}
+.btn-ghost{background:none;border:1px solid transparent;color:var(--accent);font-weight:600;cursor:pointer;border-radius:8px;padding:6px 10px;min-height:36px}
+.btn-ghost:hover{background:var(--accent-soft)}
+.sm{font-size:13px}
+.link{background:none;border:0;padding:0;color:var(--accent);font-weight:600;cursor:pointer;text-align:left}
+.link:hover{text-decoration:underline}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:2px;gap:2px}
+.seg button{border:0;background:none;padding:6px 12px;min-height:36px;border-radius:6px;cursor:pointer;color:var(--ink-2);font-size:14px}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.seg button[disabled]{opacity:.4;cursor:not-allowed}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 12px;min-height:32px;font-size:13px;cursor:pointer;color:var(--ink-2)}
+.chip[aria-pressed="true"]{border-color:var(--accent);color:var(--ink);background:var(--accent-soft)}
+.chip[disabled]{opacity:.45;cursor:not-allowed}
+.dot{width:10px;height:10px;border-radius:3px;flex:none;display:inline-block}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 10px;border-radius:999px;background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2);white-space:nowrap}
+.pill svg{flex:none}
+.pill.warn{border-color:color-mix(in oklab,var(--warn) 55%,var(--line));color:var(--warn-ink)}
+.pill.gap{border-color:var(--hatch-line)}
+.pill.good{color:var(--good-ink)}
+.pill.prop{border-style:dashed;color:var(--muted)}
+.tag-demo{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--warn-ink);border:1px solid color-mix(in oklab,var(--warn) 55%,var(--line));border-radius:6px;padding:2px 8px;white-space:nowrap}
+input[type=text],input[type=email],input[type=password],input[type=search],input[type=number],select{width:100%;min-height:44px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:0 12px}
+label.lbl{display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:var(--ink-2)}
+.hatch{background:repeating-linear-gradient(45deg,var(--hatch) 0 5px,var(--hatch-line) 5px 6px)}
+
+/* auth */
+/* auth is one black canvas in every theme; both columns centre on the y-axis */
+body.auth-mode{background:#05070C}
+body.auth-mode #app{min-height:100%;display:flex;flex-direction:column}
+.auth{flex:1 0 auto;width:100%;max-width:1280px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;padding-left:max(0px,env(safe-area-inset-left,0px));padding-right:max(0px,env(safe-area-inset-right,0px));
+  --bg:#05070C; --surface:#0D1119; --surface-2:#141A25; --line:#252D3B; --ink:#E8EEF7; --ink-2:#C2CCDA; --muted:#98A4B7;
+  --accent:#6E9BF2; --accent-hover:#8EB1F5; --accent-soft:#16233D; --on-accent:#05070C; --side-ink:#E8EEF7; --side-muted:#A3AFC2; --crit:#F07A7A;
+  background:var(--bg);color:var(--ink);color-scheme:dark}
+.auth-art{color:var(--side-ink);padding:48px 40px;display:flex;flex-direction:column;gap:32px;position:relative}
+.auth-art h1{font-family:var(--f-display);font-size:clamp(34px,4vw,52px);line-height:1.05;font-weight:800;max-width:14ch}
+.auth-art p{color:var(--side-muted);max-width:46ch}
+.auth-form{display:flex;align-items:center;justify-content:center;padding:40px 24px}
+.auth-box{width:100%;max-width:400px;display:flex;flex-direction:column;gap:18px}
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--surface)}
+.auth-tabs button{border:0;background:none;min-height:40px;border-radius:7px;cursor:pointer;font-weight:600;color:var(--muted)}
+.auth-tabs button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent)}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--f-display);font-weight:800;font-size:20px}
+.note{font-size:13px;color:var(--muted);display:flex;gap:8px;align-items:flex-start}
+@media (max-width:820px){.auth{grid-template-columns:1fr;align-content:center}.auth-art{padding:32px 20px}}
+
+/* onboarding */
+.ob{max-width:1080px;margin:0 auto;padding:28px max(16px,env(safe-area-inset-right,0px)) 120px max(16px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:24px}
+.ob-top{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.steps{display:flex;gap:6px;list-style:none;margin:0;padding:0;flex-wrap:wrap}
+.steps li{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);padding:6px 12px 6px 6px;border-radius:999px;border:1px solid var(--line);background:var(--surface)}
+.steps li b{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--surface-2);border:1px solid var(--line);font-size:12px}
+.steps li.on{color:var(--ink);border-color:var(--accent)}
+.steps li.on b{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.steps li.done b{background:var(--accent-soft);color:var(--accent)}
+.ob h2{font-family:var(--f-display);font-size:clamp(26px,3vw,36px);font-weight:700;line-height:1.15}
+.lead{color:var(--ink-2);max-width:70ch}
+.persona-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px}
+.pcard{text-align:left;border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:20px;cursor:pointer;display:flex;flex-direction:column;gap:10px;min-height:44px}
+.pcard[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.pcard h3{font-size:17px}
+.pcard .order{font-size:13px;color:var(--muted)}
+.tray{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 14px;border:1px solid var(--line);background:var(--surface);border-radius:12px}
+.tchip{display:inline-flex;align-items:center;gap:8px;padding:4px 6px 4px 10px;border-radius:999px;border:1px solid var(--line);font-size:13px;font-weight:600;background:var(--surface-2)}
+.tchip button{border:0;background:none;cursor:pointer;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:var(--muted)}
+.tchip button:hover{background:var(--line)}
+.grp h3{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:10px}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(230px,100%),1fr));gap:12px}
+.tcard{position:relative;text-align:left;border:1.5px solid var(--line);background:var(--surface);border-radius:12px;padding:14px;cursor:pointer;display:flex;flex-direction:column;gap:8px}
+.tcard:hover{border-color:var(--axis)}
+.tcard[aria-pressed="true"]{border-color:var(--slot)}
+.tcard[disabled]{opacity:.5;cursor:not-allowed}
+.tcard .nm{font-weight:600;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.slotno{display:inline-grid;place-items:center;min-width:24px;height:24px;border-radius:6px;background:var(--slot);color:#fff;font-size:12px;font-weight:700}
+.terms{display:flex;flex-wrap:wrap;gap:4px}
+.term{font-family:var(--f-mono);font-size:11.5px;padding:1px 6px;border-radius:4px;background:var(--surface-2);border:1px solid var(--line);color:var(--ink-2)}
+.tmeta{font-size:12px;color:var(--muted)}
+.callout{border:1px solid var(--line);background:var(--surface-2);border-radius:10px;padding:12px 14px;font-size:14px;color:var(--ink-2);display:flex;gap:10px;align-items:flex-start}
+.panel{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:20px;display:flex;flex-direction:column;gap:14px}
+.formgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:14px}
+.ob-foot{position:fixed;left:0;right:0;bottom:0;background:color-mix(in oklab,var(--surface) 92%,transparent);backdrop-filter:blur(8px);border-top:1px solid var(--line);padding:12px max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));z-index:20}
+.ob-foot-in{max-width:1080px;margin:0 auto;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.review{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+.rrow{display:grid;grid-template-columns:minmax(150px,220px) minmax(0,1fr) auto;gap:14px;padding:14px 16px;border-top:1px solid var(--line);align-items:center}
+.rrow:first-child{border-top:0}
+@media (max-width:640px){.rrow{grid-template-columns:1fr}}
+.gen{max-width:560px;margin:10vh auto 0;display:flex;flex-direction:column;gap:18px;padding:0 16px}
+.gen li{display:flex;gap:10px;align-items:center;opacity:0;animation:pop .4s forwards}
+.gen li:nth-child(2){animation-delay:.6s}.gen li:nth-child(3){animation-delay:1.2s}
+.gen .go{opacity:0;animation:pop .4s 1.7s forwards}
+@keyframes pop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+/* shell */
+.shell{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100%}
+.side{background:var(--side);color:var(--side-ink);padding:20px 14px 20px max(14px,env(safe-area-inset-left,0px));display:flex;flex-direction:column;gap:20px;position:sticky;top:0;height:100vh;overflow:auto}
+.side .brand{color:var(--side-ink);padding:4px 8px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{display:flex;align-items:center;gap:10px;border:0;background:none;color:var(--side-muted);text-align:left;padding:9px 10px;border-radius:8px;cursor:pointer;min-height:40px;font-size:14px}
+.nav button:hover{color:var(--side-ink);background:color-mix(in oklab,var(--side-active) 60%,transparent)}
+.nav button[aria-current="page"]{background:var(--side-active);color:var(--side-ink);font-weight:600}
+.nav .br{margin-left:auto;font-size:11px;font-family:var(--f-mono);opacity:.75}
+.side-foot{margin-top:auto;font-size:12px;color:var(--side-muted);line-height:1.45}
+.main{min-width:0;display:flex;flex-direction:column}
+.topbar{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding:12px max(16px,env(safe-area-inset-right,0px)) 12px 28px;border-bottom:1px solid var(--line);background:var(--surface)}
+.topbar .spacer{flex:1}
+.user{position:relative}
+.user>button{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:4px 12px 4px 4px;cursor:pointer;min-height:40px}
+.avatar{width:30px;height:30px;border-radius:50%;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;font-weight:700;font-size:13px}
+.menu{position:absolute;right:0;top:calc(100% + 6px);background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:6px;min-width:220px;z-index:30;display:flex;flex-direction:column}
+.menu button{border:0;background:none;text-align:left;padding:10px 12px;border-radius:6px;cursor:pointer}
+.menu button:hover{background:var(--surface-2)}
+.content{padding:24px max(16px,env(safe-area-inset-right,0px)) 48px 28px;display:flex;flex-direction:column;gap:20px;max-width:1320px;width:100%}
+.ph{display:flex;flex-direction:column;gap:6px}
+.ph h1{font-family:var(--f-display);font-size:clamp(26px,2.6vw,34px);font-weight:700;line-height:1.1}
+.ph .q{color:var(--ink-2)}
+.applied{font-size:13px;color:var(--muted)}
+.applied b{color:var(--ink-2);font-weight:600}
+.fbar{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-end;padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.fgrp{display:flex;flex-direction:column;gap:6px;min-width:0}
+.fgrp>span{font-size:12px;font-weight:600;color:var(--muted)}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr));gap:20px}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:20px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+.card-h{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.card-h h3{font-size:16px;font-weight:600}
+.card-h .sub{font-size:13px;color:var(--muted)}
+.card-act{display:flex;gap:4px;flex-wrap:wrap}
+.pills{display:flex;gap:6px;flex-wrap:wrap}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--ink-2)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.chart{width:100%;min-height:120px;position:relative}
+.chart svg{display:block;overflow:visible}
+.chart text{font-family:var(--f-ui);font-size:11px;fill:var(--muted)}
+.foot{font-size:12.5px;color:var(--muted);border-top:1px dashed var(--line);padding-top:10px}
+.hit{cursor:pointer}
+.hit .xh{opacity:0}
+.hit:hover .xh,.hit:focus .xh{opacity:1}
+.hit:focus{outline:none}
+.hit:focus .hitr{stroke:var(--accent);stroke-width:2}
+.tbl-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th,td{padding:8px 12px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}
+th{font-size:12px;color:var(--muted);font-weight:600;background:var(--surface-2)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tr:last-child td{border-bottom:0}
+tbody tr.clk{cursor:pointer}
+tbody tr.clk:hover{background:var(--surface-2)}
+.bars{display:flex;flex-direction:column;gap:6px}
+.bar-row{display:grid;grid-template-columns:minmax(110px,30%) minmax(0,1fr) auto;gap:10px;align-items:center;border:0;background:none;padding:4px 6px;border-radius:6px;text-align:left;cursor:pointer;width:100%}
+.bar-row:hover{background:var(--surface-2)}
+.bar-row .lab{font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar-track{height:14px;position:relative}
+.bar-fill{height:100%;border-radius:0 4px 4px 0;background:var(--s1);min-width:2px}
+.bar-row .val{font-size:13px;font-variant-numeric:tabular-nums;color:var(--ink-2);min-width:56px;text-align:right}
+.bar-row[aria-pressed="true"]{background:var(--accent-soft)}
+.stack{display:flex;gap:2px;height:14px}
+.stack i{display:block;height:100%}
+.stack i:last-child{border-radius:0 4px 4px 0}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr));gap:12px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;text-align:left;cursor:pointer;min-width:0}
+.kpi:hover{border-color:var(--axis)}
+.kpi .k-l{font-size:13px;font-weight:600;display:flex;align-items:center;gap:8px;min-width:0}
+.kpi .k-l span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kpi .k-v{font-family:var(--f-display);font-size:30px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+.kpi .k-s{font-size:12px;color:var(--muted)}
+.heat{display:grid;grid-template-columns:44px repeat(24,minmax(0,1fr));gap:2px;min-width:560px}
+.heat .hc{aspect-ratio:1/1;border-radius:3px;border:0;padding:0;cursor:pointer;min-height:14px}
+.heat .hc[aria-pressed="true"]{outline:2px solid var(--ink);outline-offset:1px}
+.heat .hl{font-size:11px;color:var(--muted);display:flex;align-items:center}
+.heat .hx{font-size:10px;color:var(--muted);text-align:center}
+.ramp{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);flex-wrap:wrap}
+.ramp i{display:block;width:140px;height:10px;border-radius:3px;background:linear-gradient(90deg,var(--seq-lo),var(--seq-hi))}
+.ramp b{display:inline-block;width:18px;height:10px;border-radius:2px}
+.posts{display:flex;flex-direction:column;gap:10px}
+.post{border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px;background:var(--surface)}
+.post .who{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;font-size:13px}
+.post .who b{font-size:14px}
+.post .txt{font-size:14.5px;overflow-wrap:anywhere}
+.post .cnt{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--ink-2)}
+.post .why{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted)}
+mark{background:color-mix(in oklab,var(--s4) 35%,transparent);color:inherit;border-radius:3px;padding:0 2px}
+.empty{border:1px dashed var(--axis);border-radius:10px;padding:18px;color:var(--ink-2);display:flex;flex-direction:column;gap:8px;align-items:flex-start;background:var(--surface-2)}
+.weights{display:grid;grid-template-columns:repeat(4,minmax(70px,1fr));gap:8px}
+.weights input{min-height:38px}
+.split{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px}
+@media (max-width:1100px){.split{grid-template-columns:1fr}}
+.foot-disc{font-size:12px;color:var(--muted);border-top:1px solid var(--line);padding-top:16px}
+.sec-t{font-size:13px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+
+/* drawer, tooltip, toast */
+.scrim{position:fixed;inset:0;background:rgba(8,13,24,.35);z-index:40}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(460px,100%);background:var(--surface);border-left:1px solid var(--line);box-shadow:var(--shadow);z-index:41;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);padding-right:env(safe-area-inset-right,0px)}
+.drawer-h{padding:18px 20px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.drawer-b{padding:16px 20px 28px;overflow:auto;display:flex;flex-direction:column;gap:14px}
+.decomp{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:13.5px;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.decomp dt{color:var(--muted)}.decomp dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.iconbtn{width:40px;height:40px;border-radius:8px;border:1px solid var(--line);background:var(--surface);display:grid;place-items:center;cursor:pointer;flex:none}
+#tip{position:fixed;z-index:60;pointer-events:none;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow);padding:8px 10px;font-size:12.5px;max-width:300px;line-height:1.45}
+#tip .tt{font-weight:600;margin-bottom:4px}
+#tip .tr{display:flex;gap:8px;align-items:center;justify-content:space-between}
+#tip .tr span:first-child{display:flex;gap:6px;align-items:center}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:8px;font-size:14px;z-index:70;max-width:calc(100% - 32px)}
+
+@media (max-width:860px){
+  .shell{grid-template-columns:1fr}
+  .side{position:static;height:auto;padding:12px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px));gap:10px}
+  .side .nav{flex-direction:row;overflow-x:auto;gap:4px;padding-bottom:4px}
+  .side .nav button{white-space:nowrap}
+  .side .nav .br{display:none}
+  .side-foot{display:none}
+  .topbar,.content{padding-left:max(16px,env(safe-area-inset-left,0px))}
+}
+</style>
+
+</head>
+<body>
+<div id="app"></div>
+<div id="tip" role="tooltip" hidden></div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+
+<script>
+'use strict';
+/* =========================================================
+   1. Formatting (vi-VN, manual so every engine agrees)
+   ========================================================= */
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmtInt = n => n == null || !isFinite(n) ? '–' : (n < 0 ? '−' : '') + Math.round(Math.abs(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const fmtDec = (n, d = 1) => n == null || !isFinite(n) ? '–' : (n < 0 ? '−' : '') + Math.abs(n).toFixed(d).replace('.', ',');
+const fmtPct = (x, d = 0) => x == null || !isFinite(x) ? '–' : fmtDec(x * 100, d) + '%';
+const signed = n => n > 0 ? '+' + fmtInt(n) : n < 0 ? fmtInt(n) : '0';
+const HOUR = 3600e3, DAY = 24 * HOUR;
+const TZ = { 'Asia/Ho_Chi_Minh': { off: 7, label: 'GMT+7' }, 'UTC': { off: 0, label: 'UTC' }, 'Asia/Tokyo': { off: 9, label: 'GMT+9' } };
+const pad = n => String(n).padStart(2, '0');
+const loc = (t, tz) => new Date(t + TZ[tz].off * HOUR);
+const fTime = (t, tz) => { const d = loc(t, tz); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
+const fDate = (t, tz) => { const d = loc(t, tz); return pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1) + '/' + d.getUTCFullYear(); };
+const fDM = (t, tz) => { const d = loc(t, tz); return pad(d.getUTCDate()) + '/' + pad(d.getUTCMonth() + 1); };
+const WD = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ nhật'];
+const WDS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+
+/* =========================================================
+   2. Demo data kernel — deterministic, fixed NOW
+   ========================================================= */
+const NOW = Date.UTC(2026, 10, 1, 7, 30);           // 01/11/2026 14:30 GMT+7
+const NH = 672;                                       // 28 days of hourly buckets
+const H0 = Date.UTC(2026, 10, 1, 7);                  // start of the current (unfinished) hour
+const hs = i => H0 - (NH - 1 - i) * HOUR;
+const GAP = [Date.UTC(2026, 9, 29, 2), Date.UTC(2026, 9, 29, 4)]; // collector outage
+function h01(s) { let h = 2166136261 >>> 0; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } h ^= h >>> 15; h = Math.imul(h, 2246822507); h ^= h >>> 13; h = Math.imul(h, 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
+
+const TOPICS = [
+  { id: 'ai', name: 'AI & Machine Learning', g: 'Công nghệ', kw: ['ai', 'llm', 'machine learning', 'mô hình ngôn ngữ'], tags: ['ai', 'machinelearning', 'llm'], since: '2026-09-15', base: 420, peak: 15, wk: .8, ir: 7.4, spike: [30, 1.8], langs: 'en,en,en,ja,vi,pt,de,es' },
+  { id: 'dataeng', name: 'Data Engineering', g: 'Công nghệ', kw: ['spark', 'kafka', 'data pipeline', 'dbt'], tags: ['dataengineering', 'apachespark', 'kafka'], since: '2026-09-15', base: 38, peak: 14, wk: .6, ir: 6.1, langs: 'en,en,vi,vi,en,de,pt,ja' },
+  { id: 'programming', name: 'Lập trình', g: 'Công nghệ', kw: ['python', 'rust', 'javascript', 'lập trình'], tags: ['programming', 'python', 'rustlang'], since: '2026-09-15', base: 260, peak: 14, wk: .75, ir: 6.8, langs: 'en,en,ja,en,vi,de,pt,es' },
+  { id: 'security', name: 'An ninh mạng', g: 'Công nghệ', kw: ['cybersecurity', 'lỗ hổng', 'ransomware', 'cve'], tags: ['infosec', 'cybersecurity'], since: '2026-09-20', base: 95, peak: 15, wk: .7, ir: 5.9, langs: 'en,en,de,en,fr,vi,ja,en' },
+  { id: 'football', name: 'Bóng đá', g: 'Thể thao', kw: ['football', 'premier league', 'bóng đá', 'soccer'], tags: ['football', 'premierleague', 'bongda'], since: '2026-09-15', base: 310, peak: 19, wk: 1.6, ir: 8.2, spike: [22, 2.2], langs: 'en,pt,es,en,vi,de,fr,en' },
+  { id: 'f1', name: 'Đua xe F1', g: 'Thể thao', kw: ['formula 1', 'grand prix', 'f1'], tags: ['f1', 'formula1'], since: '2026-10-27', base: 70, peak: 20, wk: 2, ir: 9.1, langs: 'en,en,es,de,ja,pt,fr,en' },
+  { id: 'anime', name: 'Anime & Manga', g: 'Giải trí & sáng tạo', kw: ['anime', 'manga', 'アニメ'], tags: ['anime', 'manga'], since: '2026-09-15', base: 380, peak: 12, wk: 1.2, ir: 9.6, langs: 'ja,ja,ja,en,en,ko,pt,es' },
+  { id: 'gaming', name: 'Game', g: 'Giải trí & sáng tạo', kw: ['game', 'gaming', 'esports', 'ゲーム'], tags: ['gaming', 'videogames'], since: '2026-09-15', base: 340, peak: 13, wk: 1.3, ir: 7.9, langs: 'en,ja,ja,en,ko,pt,es,de' },
+  { id: 'music', name: 'Âm nhạc', g: 'Giải trí & sáng tạo', kw: ['album', 'concert', 'âm nhạc', 'music'], tags: ['music', 'nowplaying'], since: '2026-09-15', base: 290, peak: 18, wk: 1.2, ir: 6.5, langs: 'en,en,pt,es,ja,ko,vi,fr' },
+  { id: 'art', name: 'Nghệ thuật & minh họa', g: 'Giải trí & sáng tạo', kw: ['illustration', 'fanart', 'vẽ'], tags: ['art', 'illustration', 'artsky'], since: '2026-09-15', base: 520, peak: 12, wk: 1.25, ir: 11.2, langs: 'ja,ja,en,en,en,ko,pt,es' },
+  { id: 'books', name: 'Sách & đọc', g: 'Giải trí & sáng tạo', kw: ['book', 'reading', 'đọc sách'], tags: ['booksky', 'books'], since: '2026-09-15', base: 150, peak: 16, wk: 1.3, ir: 6.2, langs: 'en,en,en,de,fr,pt,vi,es' },
+  { id: 'climate', name: 'Khí hậu & môi trường', g: 'Khoa học & xã hội', kw: ['climate', 'khí hậu', 'renewable'], tags: ['climate', 'climatechange'], since: '2026-09-15', base: 120, peak: 15, wk: .8, ir: 5.4, langs: 'en,en,de,fr,es,vi,pt,en' },
+  { id: 'space', name: 'Thiên văn & vũ trụ', g: 'Khoa học & xã hội', kw: ['nasa', 'rocket', 'thiên văn', 'telescope'], tags: ['space', 'astronomy'], since: '2026-09-15', base: 85, peak: 16, wk: 1, ir: 8.8, spike: [60, 2.5], langs: 'en,en,ja,en,es,de,vi,pt' },
+  { id: 'news', name: 'Tin tức & thời sự', g: 'Khoa học & xã hội', kw: ['breaking', 'tin tức', 'báo cáo'], tags: ['news'], since: '2026-09-15', base: 600, peak: 14, wk: .85, ir: 5.1, langs: 'en,en,en,de,pt,es,fr,ja' },
+  { id: 'vietnam', name: 'Việt Nam', g: 'Cộng đồng', kw: ['việt nam', 'vietnam', 'hà nội', 'sài gòn'], tags: ['vietnam', 'vietnamese'], since: '2026-09-15', base: 22, peak: 13, wk: 1.1, ir: 5.8, langs: 'vi,vi,vi,en,vi,en,ja,vi' },
+  { id: 'bluesky', name: 'Bluesky & ATProto', g: 'Cộng đồng', kw: ['bluesky', 'atproto', 'feed', 'starter pack'], tags: ['bluesky', 'atproto'], since: '2026-09-15', base: 140, peak: 16, wk: .9, ir: 7.0, langs: 'en,en,ja,pt,de,en,es,vi' },
+];
+const GROUPS = ['Công nghệ', 'Thể thao', 'Giải trí & sáng tạo', 'Khoa học & xã hội', 'Cộng đồng'];
+const TAGS = (() => { const m = new Map(); for (const t of TOPICS) t.tags.forEach((g, k) => { if (!m.has(g)) m.set(g, { id: g, topic: t.id, base: t.base * [.42, .2, .1][k], peak: t.peak, wk: t.wk, ir: t.ir * 1.1 }); }); return [...m.values()]; })();
+const LANGS = [
+  { id: 'en', label: 'en · Tiếng Anh', share: .41, peak: 16, ipa: 2.6, rr: .31, af: .64 },
+  { id: 'ja', label: 'ja · Tiếng Nhật', share: .27, peak: 12, ipa: 3.2, rr: .24, af: .58 },
+  { id: 'pt', label: 'pt · Tiếng Bồ Đào Nha', share: .07, peak: 22, ipa: 2.1, rr: .29, af: .66 },
+  { id: 'de', label: 'de · Tiếng Đức', share: .04, peak: 18, ipa: 1.9, rr: .27, af: .7 },
+  { id: 'es', label: 'es · Tiếng Tây Ban Nha', share: .04, peak: 21, ipa: 2.0, rr: .3, af: .68 },
+  { id: 'fr', label: 'fr · Tiếng Pháp', share: .035, peak: 18, ipa: 1.8, rr: .26, af: .7 },
+  { id: 'ko', label: 'ko · Tiếng Hàn', share: .03, peak: 11, ipa: 2.7, rr: .21, af: .6 },
+  { id: 'vi', label: 'vi · Tiếng Việt', share: .012, peak: 13, ipa: 2.2, rr: .34, af: .72 },
+  { id: 'other', label: 'Khác', share: .03, peak: 15, ipa: 1.7, rr: .22, af: .71 },
+  { id: 'unknown', label: 'unknown · Không khai báo', share: .063, peak: 15, ipa: .9, rr: .12, af: .8 },
+];
+const WATCH = {
+  'wl-spark': { id: 'wl-spark', name: 'Spark', keywords: ['spark', 'pyspark', 'apache spark'], effectiveFrom: '2026-10-01T00:00:00Z', version: 1, base: 3.2, opening: 1184, confirmed: true },
+  'wl-kafka': { id: 'wl-kafka', name: 'Kafka', keywords: ['kafka', 'kafka connect'], effectiveFrom: '2026-10-25T03:00:00Z', version: 2, base: 1.7, confirmed: false },
+};
+const DEMO = {
+  persona: 'content', topics: ['ai', 'dataeng', 'football', 'anime'], customTopics: [],
+  hashtags: ['ai', 'dataengineering', 'football'],
+  watchlists: [{ id: 'wl-spark', name: 'Spark', keywords: ['spark', 'pyspark', 'apache spark'], effectiveFrom: '2026-10-01T00:00:00Z', version: 1 }],
+  languages: ['en', 'ja', 'pt', 'de', 'vi', 'unknown'], timezone: 'Asia/Ho_Chi_Minh', user: { name: 'Minh Anh', email: 'minhanh@example.com' },
+};
+const ALL = { key: 'all', base: 4200, peak: 14, wk: .95, ir: 7.2 };
+let CUSTOM = {};
+const topic = id => TOPICS.find(t => t.id === id) || CUSTOM[id];
+const tName = id => topic(id) ? topic(id).name : id;
+
+function ent(e) {
+  if (e.type === 'all') return ALL;
+  if (e.type === 'topic') { const t = topic(e.id); if (!t) return { key: 'x', base: 0, peak: 14, wk: 1, ir: 1 };
+    return { key: 't:' + t.id + (t.custom ? ':' + t.effectiveFrom : ''), base: t.base, peak: t.peak, wk: t.wk, ir: t.ir, spike: t.spike, since: t.custom ? Date.parse(t.effectiveFrom) : Date.parse(t.since + 'T00:00:00+07:00') }; }
+  if (e.type === 'tag') { const g = TAGS.find(x => x.id === e.id) || { id: e.id, base: 4, peak: 14, wk: 1, ir: 6 }; return { key: 'g:' + g.id, base: g.base, peak: g.peak, wk: g.wk, ir: g.ir }; }
+  const L = LANGS.find(l => l.id === e.id); return { key: 'l:' + L.id, base: ALL.base * L.share, peak: L.peak, wk: 1, ir: L.ipa * 1.55 };
+}
+const CACHE = {};
+function hourly(e, metric) {
+  const p = ent(e), k = p.key + '|' + metric;
+  if (CACHE[k]) return CACHE[k];
+  const arr = new Array(NH);
+  for (let i = 0; i < NH; i++) {
+    const t = hs(i);
+    if (t >= GAP[0] && t < GAP[1]) { arr[i] = { t, v: null, st: 'gap' }; continue; }
+    if (p.since && t + HOUR <= p.since) { arr[i] = { t, v: null, st: 'notyet' }; continue; }
+    const hu = new Date(t).getUTCHours(); let d = Math.abs(hu - p.peak); d = Math.min(d, 24 - d);
+    const wd = loc(t, 'Asia/Ho_Chi_Minh').getUTCDay();
+    let v = p.base * (.3 + 1.15 * Math.exp(-d * d / 35)) * (wd === 0 || wd === 6 ? p.wk : 1) * (.82 + .36 * h01(p.key + i));
+    if (p.spike) { const ago = (H0 - t) / HOUR; v *= 1 + (p.spike[1] - 1) * Math.exp(-((ago - p.spike[0]) ** 2) / 18); }
+    if (metric === 'inter') v *= p.ir * (.85 + .3 * h01(p.key + 'i' + i));
+    if (p.since && t < p.since) v *= (t + HOUR - p.since) / HOUR;
+    let st = 'ok';
+    if (i === NH - 1) { v *= .5; st = 'partial'; }
+    arr[i] = { t, v: Math.round(v), st };
+  }
+  return (CACHE[k] = arr);
+}
+const WIN = { '1h': { h: 1, l: '1 giờ qua' }, '24h': { h: 24, l: '24 giờ qua' }, '7d': { h: 168, l: '7 ngày qua' } };
+function series(e, metric, win, bucket) {
+  const arr = hourly(e, metric), h = WIN[win].h;
+  if (bucket === 'hour') return arr.slice(NH - h).map(p => ({ ...p, dur: HOUR }));
+  const out = [], mins = h * 60, startT = NOW - mins * 60e3;
+  for (let m = 0; m < mins; m++) {
+    const t = startT + m * 60e3, i = NH - 1 - Math.floor((H0 - Math.floor(t / HOUR) * HOUR) / HOUR), p = arr[i];
+    if (!p || p.v == null) { out.push({ t, v: null, st: p ? p.st : 'gap', dur: 60e3 }); continue; }
+    const full = p.st === 'partial' ? p.v * 2 : p.v;
+    out.push({ t, v: Math.round(full / 60 * (.55 + .9 * h01(e.type + e.id + metric + t))), st: 'ok', dur: 60e3 });
+  }
+  return out;
+}
+const total = pts => pts.reduce((s, p) => s + (p.v || 0), 0);
+const winHasGap = win => { const from = NOW - WIN[win].h * HOUR; return from < GAP[1] && NOW > GAP[0]; };
+
+/* fictional authors and posts */
+const NAMES = { vi: ['Minh Anh', 'Quang Huy', 'Thu Trang', 'Gia Bảo', 'Ngọc Lan', 'Đức Thịnh', 'Bảo Ngọc', 'Hải Đăng'], en: ['Maya', 'Owen', 'Priya', 'Lucas', 'Elena', 'Noah', 'Iris', 'Theo'], ja: ['Haruka', 'Kenji', 'Yui', 'Sota', 'Mio', 'Ren'], pt: ['Beatriz', 'Rafael', 'Lívia'], de: ['Jonas', 'Lena', 'Mats'], es: ['Lucía', 'Mateo', 'Sofía'], fr: ['Camille', 'Hugo'], ko: ['Jiwoo', 'Minseo'] };
+const slug = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '');
+const did = s => 'did:plc:demo' + Math.floor(h01(s) * 1e15).toString(36).padStart(10, 'x').slice(0, 10);
+const ACACHE = {};
+function authorsOf(tid) {
+  if (ACACHE[tid]) return ACACHE[tid];
+  const t = topic(tid), langs = (t.langs || 'en,vi,en,ja').split(','), out = [];
+  for (let k = 0; k < 12; k++) {
+    const lang = langs[k % langs.length], pool = NAMES[lang] || NAMES.en, name = pool[Math.floor(h01(tid + k) * pool.length)];
+    const handle = slug(name) + '-' + slug(tid).slice(0, 6) + (k + 1) + '.example';
+    out.push({ did: did(tid + k), handle, name, lang, w: Math.exp(-k * .32) * (.7 + .6 * h01(tid + 'w' + k)) });
+  }
+  return (ACACHE[tid] = out);
+}
+const TPL = {
+  vi: ['Ghi chép nhanh về {kw}: ba điều mình rút ra trong tuần này. #{tag}', 'Có ai đang theo dõi {kw} không? Mình vừa tổng hợp vài nguồn đáng đọc. #{tag}', 'Cuối tuần thử nghiệm {kw}, kết quả khác dự đoán khá nhiều.'],
+  en: ['Short thread on {kw}: what changed this week and what I am watching next. #{tag}', 'Reading list for {kw}: five links I keep coming back to.', 'Question for people into {kw}: how do you keep up without burning out? #{tag}'],
+  ja: ['{kw}について今日のメモ。思ったより奥が深い。 #{tag}', '{kw}の話、もっと聞きたい。おすすめあれば教えてください。'],
+  pt: ['Alguém mais acompanhando {kw} hoje? #{tag}'], de: ['Kurze Zusammenfassung zu {kw} von heute. #{tag}'], es: ['Hilo corto sobre {kw}: lo que aprendí esta semana. #{tag}'],
+  fr: ['Petit résumé sur {kw} aujourd’hui. #{tag}'], ko: ['오늘 {kw} 관련 메모 #{tag}'],
+};
+const AGOS = [.3, .8, 1.6, 3, 5, 8, 11, 15, 20, 30, 52, 80, 130, 170];
+const PCACHE = {};
+function pool(tid) {
+  if (PCACHE[tid]) return PCACHE[tid];
+  const t = topic(tid), au = authorsOf(tid), out = [];
+  const n = t.custom ? 2 : 14;
+  for (let j = 0; j < n; j++) {
+    const a = au[j % 9], lang = j === 11 ? 'unknown' : a.lang, kw = t.kw[j % t.kw.length], tag = t.tags[j % t.tags.length] || slug(kw);
+    const tpls = TPL[lang] || TPL.en, txt = tpls[Math.floor(h01(tid + 'tx' + j) * tpls.length)].replace('{kw}', kw).replace('{tag}', tag);
+    const created = t.custom ? NOW - (j + 1) * 3 * 60e3 : NOW - AGOS[j] * HOUR * (.8 + .4 * h01(tid + 'c' + j));
+    const r = h01(tid + 'L' + j), L = Math.round((t.custom ? 6 : 40) + 2400 * r * r * (t.ir / 7));
+    const second = j === 3 && tid === 'ai' ? ['programming'] : j === 5 && tid === 'dataeng' ? ['programming'] : j === 2 && tid === 'anime' ? ['art'] : [];
+    out.push({ uri: 'at://' + a.did + '/app.bsky.feed.post/3kdemo' + slug(tid).slice(0, 4) + j, author: a, text: txt, lang, tags: txt.includes('#') ? [tag] : [], topics: [tid, ...second], kw, created, L, tau: (4 + 30 * h01(tid + 't' + j)) * HOUR,
+      mix: { like: .66 + .08 * h01(tid + 'm1' + j), repost: .14, reply: .08 + .05 * h01(tid + 'm3' + j), quote: .04 }, self: h01(tid + 's' + j) > .72 });
+  }
+  return (PCACHE[tid] = out);
+}
+function countIn(p, from, to) {
+  const F = x => x <= p.created ? 0 : 1 - Math.exp(-(x - p.created) / p.tau);
+  const n = p.L * (F(to) - F(from)), sm = p.mix.like + p.mix.repost + p.mix.reply + p.mix.quote;
+  const c = { like: Math.round(n * p.mix.like / sm), repost: Math.round(n * p.mix.repost / sm), reply: Math.round(n * p.mix.reply / sm), quote: Math.round(n * p.mix.quote / sm), self: 0 };
+  if (p.self && p.created >= from && p.created < to) { c.like += 1; c.self = 1; }
+  return c;
+}
+function allPosts(sel) { const m = new Map(); for (const t of [...TOPICS.map(t => t.id), ...sel.customTopics.map(c => c.id)]) for (const p of pool(t)) if (!m.has(p.uri)) m.set(p.uri, p); return [...m.values()]; }
+
+/* BR4 */
+function langAgg(id, win) {
+  const L = LANGS.find(l => l.id === id), posts = total(series({ type: 'lang', id }, 'posts', win, 'hour')), inter = total(series({ type: 'lang', id }, 'inter', win, 'hour'));
+  const active = Math.max(posts, Math.round(posts * (1.45 + .2 * h01(id + win)))), authors = Math.round(active * L.af), resp = Math.round(active * L.rr * (.9 + .2 * h01(id + 'r' + win)));
+  return { id, label: L.label, posts, active, authors, inter, resp, avg: active ? inter / active : null, rate: active ? resp / active : null };
+}
+function langTags(id, win) { const k = WIN[win].h / 24; return TAGS.map(g => ({ id: g.id, v: Math.round(g.base * 24 * k * .9 * (LANGS.find(l => l.id === id).share * 4) * (.2 + 1.6 * h01(id + g.id))) })).sort((a, b) => b.v - a.v); }
+
+/* BR5 */
+function heat(e, days, tz, metric) {
+  const arr = hourly(e, metric), end = NH - 1, start = Math.max(0, end - days * 24), cells = [];
+  for (let r = 0; r < 7; r++) { cells.push([]); for (let h = 0; h < 24; h++) cells[r].push({ r, h, sum: 0, cov: 0, days: [], excl: [] }); }
+  let coveredDays = new Set();
+  for (let i = start; i < end; i++) {
+    const p = arr[i], d = loc(p.t, tz), r = (d.getUTCDay() + 6) % 7, c = cells[r][d.getUTCHours()];
+    if (p.st === 'ok') { c.sum += p.v; c.cov++; c.days.push([fDate(p.t, tz), p.v]); coveredDays.add(fDate(p.t, tz)); }
+    else c.excl.push([fDate(p.t, tz), p.st === 'gap' ? 'Thiếu dữ liệu (collector gián đoạn)' : 'Chưa áp dụng quy tắc']);
+  }
+  let max = 0; for (const row of cells) for (const c of row) { c.avg = c.cov ? c.sum / c.cov : null; if (c.avg != null) max = Math.max(max, c.avg); }
+  return { cells, max, coveredDays: coveredDays.size, from: hs(start), to: hs(end) };
+}
+
+/* BR6 */
+function authorStats(tid, win) {
+  const tot = total(series({ type: 'topic', id: tid }, 'posts', win, 'hour')), inter = total(series({ type: 'topic', id: tid }, 'inter', win, 'hour'));
+  const au = authorsOf(tid), sw = au.reduce((s, a) => s + a.w, 0);
+  return au.map((a, k) => {
+    const sh = a.w / sw, posts = k === 3 ? 0 : Math.round(tot * sh * .045 * (.7 + .6 * h01(a.did + win)));
+    const ints = Math.round(inter * sh * .05 * (.6 + .8 * h01(a.did + 'i' + win))), eng = Math.round(ints * (.35 + .4 * h01(a.did + 'e')));
+    return { ...a, posts, inter: ints, engagers: Math.min(ints, eng), selfExcluded: Math.round(ints * .02 + (k % 4 === 0 ? 1 : 0)) };
+  });
+}
+
+/* BR2 */
+const WCACHE = {};
+function watchInfo(w) { return WATCH[w.id] || { ...w, base: .6, opening: 0, confirmed: true }; }
+function watchHourly(w) {
+  const info = watchInfo(w), k = info.id + info.effectiveFrom; if (WCACHE[k]) return WCACHE[k];
+  const eff = Date.parse(info.effectiveFrom), arr = [];
+  for (let i = 0; i < NH; i++) {
+    const t = hs(i);
+    if (t + HOUR <= eff) { arr.push({ t, v: null, st: 'notyet' }); continue; }
+    if (t >= GAP[0] && t < GAP[1]) { arr.push({ t, v: null, st: 'gap' }); continue; }
+    const hu = new Date(t).getUTCHours(); let d = Math.abs(hu - 14); d = Math.min(d, 24 - d);
+    const adds = info.base * (.35 + 1.2 * Math.exp(-d * d / 30)) * (.7 + .6 * h01(k + i));
+    const rem = adds * .14 + (h01(k + 'r' + i) > .9 ? adds * 1.8 + 1 : 0);
+    let v = Math.round(adds) - Math.round(rem); let st = 'ok';
+    if (i === NH - 1) { v = Math.round(v / 2); st = 'partial'; }
+    arr.push({ t, v, st });
+  }
+  return (WCACHE[k] = arr);
+}
+function watchBalance(w, startIdx) { const info = watchInfo(w); if (!info.confirmed) return null; return (info.opening || 0) + watchHourly(w).slice(0, startIdx).reduce((s, p) => s + (p.v || 0), 0); }
+
+/* data status */
+function status(win) {
+  const inter = total(series({ type: 'all' }, 'inter', win, 'hour')), likes = Math.round(inter * .78), pend = { '1h': .2, '24h': .046, '7d': .009 }[win];
+  return { likes, pending: Math.round(likes * pend), enriched: likes - Math.round(likes * pend) };
+}
+
+/* =========================================================
+   3. State
+   ========================================================= */
+const PERSONAS = {
+  content: { name: 'Phụ trách nội dung/cộng đồng', desc: 'Theo dõi chủ đề, tìm bài đáng đọc, xem khung giờ hoạt động.', order: ['posts', 'topics', 'hours', 'languages', 'authors', 'watchlist'] },
+  brand: { name: 'Theo dõi thương hiệu', desc: 'Quản lý từ khóa, xem biến động mention và mở bài liên quan.', order: ['watchlist', 'posts', 'topics', 'languages', 'authors', 'hours'] },
+  analyst: { name: 'Phân tích cộng đồng', desc: 'So sánh ngôn ngữ và tác giả trong một chủ đề.', order: ['languages', 'authors', 'topics', 'posts', 'hours', 'watchlist'] },
+};
+const PAGES = [
+  { id: 'overview', l: 'Tổng quan', ic: 'home' }, { id: 'topics', l: 'Chủ đề & hashtag', br: 'BR1', ic: 'trend' },
+  { id: 'watchlist', l: 'Watchlist', br: 'BR2', ic: 'eye' }, { id: 'posts', l: 'Bài nổi bật', br: 'BR3', ic: 'star' },
+  { id: 'languages', l: 'Ngôn ngữ', br: 'BR4', ic: 'globe' }, { id: 'hours', l: 'Khung giờ hoạt động', br: 'BR5', ic: 'grid' },
+  { id: 'authors', l: 'Tác giả theo chủ đề', br: 'BR6', ic: 'user' }, { id: 'manage', l: 'Quản lý chủ đề & watchlist', ic: 'sliders' },
+];
+const S = {
+  screen: 'auth', authMode: 'signup', step: 1, gen: false, q: '', custom: null, wlDraft: null, tagInput: '',
+  D: null, sel: null, page: 'overview', menu: false, tables: {}, drawer: null, editing: null,
+  f: {
+    topics: { mode: 'topic', labels: null, win: '24h', bucket: 'hour', topN: 10 },
+    watch: { id: null, win: '7d' },
+    posts: { scope: 'all', id: null, win: '24h', topN: 10, w: { like: 1, repost: 1, reply: 1, quote: 1 }, wErr: '', picked: null },
+    langs: { metric: 'posts', win: '24h', showUnknown: true, focus: 'en', topN: 10 },
+    hours: { type: 'all', id: null, days: 28, metric: 'posts', topN: 5, cell: null },
+    authors: { topic: null, win: '24h', topN: 10, metric: 'inter', picked: null },
+  },
+};
+const blankDraft = () => ({ persona: null, topics: [], customTopics: [], hashtags: [], watchlists: [], languages: ['en', 'ja', 'pt', 'de', 'vi', 'unknown'], timezone: 'Asia/Ho_Chi_Minh', user: { name: '', email: '' } });
+const clone = o => JSON.parse(JSON.stringify(o));
+function setSel(sel) { S.sel = sel; registerCustom(sel.customTopics); }
+function registerCustom(list) { CUSTOM = {}; for (const c of list) CUSTOM[c.id] = { ...c, custom: true, g: 'Chủ đề riêng', kw: c.keywords, tags: c.hashtags, base: 6, peak: 13, wk: 1, ir: 5, langs: 'vi,vi,en' }; }
+const SLOT = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
+const slotOf = (sel, id) => SLOT[Math.max(0, sel.topics.indexOf(id))];
+const tzOf = () => (S.sel || S.D || DEMO).timezone;
+const tzLabel = () => TZ[tzOf()].label;
+
+/* =========================================================
+   4. Icons and small components
+   ========================================================= */
+const I = (name, s = 18) => {
+  const p = {
+    home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/>',
+    eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>', star: '<path d="M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.2L12 17.4 6.5 20.3l1-6.2L3 9.7l6.2-.9z"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>', grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>', sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>', check: '<path d="M5 12l5 5 9-10"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    alert: '<path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h0"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5h0"/>', search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>', arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>', back: '<path d="M19 12H5M11 6l-6 6 6 6"/>', hatch: '<path d="M4 20L20 4M4 12l8-8M12 20l8-8"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/>',
+  }[name] || '';
+  return `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+};
+const LOGO = `<svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1F5FD6"/><path d="M5 17h5l3-7 4 13 3-8 2 2h5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const seg = (label, act, opts, cur) => `<div class="fgrp"><span id="sg-${act}">${label}</span><div class="seg" role="group" aria-labelledby="sg-${act}">${opts.map(o => `<button type="button" data-act="${act}" data-arg="${esc(o.v)}" aria-pressed="${String(o.v) === String(cur)}" ${o.dis ? `disabled title="${esc(o.dis)}"` : ''}>${esc(o.l)}</button>`).join('')}</div></div>`;
+const pillUpdated = () => `<span class="pill">${I('clock', 13)} Cập nhật lúc ${fTime(NOW, tzOf())} · ${tzLabel()}</span>`;
+const pillGap = win => winHasGap(win) ? `<span class="pill gap"><i class="hatch" style="width:12px;height:12px;border-radius:2px;display:inline-block"></i> Thiếu dữ liệu ${fDM(GAP[0], tzOf())} ${fTime(GAP[0], tzOf())}–${fTime(GAP[1], tzOf())}</span>` : '';
+const pillPartial = () => `<span class="pill">${I('clock', 13)} Khung cuối chưa kết thúc (đến ${fTime(NOW, tzOf())})</span>`;
+const pillPending = win => { const s = status(win); return `<span class="pill warn">${I('alert', 13)} Dữ liệu đang bổ sung: ${fmtInt(s.pending)} lượt like chờ thông tin bài</span>`; };
+const pillProp = t => `<span class="pill prop">${t}</span>`;
+const demoNote = '<span class="tag-demo">Dữ liệu demo</span>';
+
+let CH = {}, TIPS = {}, DRILL = {}, tipSeq = 0;
+const tip = html => { const id = 't' + (++tipSeq); TIPS[id] = html; return id; };
+const drill = obj => { const id = 'd' + (++tipSeq); DRILL[id] = obj; return id; };
+function card(o) {
+  const showT = !!S.tables[o.id];
+  return `<section class="card" aria-labelledby="h-${o.id}">
+    <header class="card-h"><div><h3 id="h-${o.id}">${o.title}</h3>${o.sub ? `<p class="sub">${o.sub}</p>` : ''}</div>
+      <div class="card-act">${o.table ? `<button type="button" class="btn-ghost sm" data-act="tbl" data-arg="${o.id}" aria-pressed="${showT}">${showT ? 'Xem biểu đồ' : 'Xem bảng'}</button>` : ''}${o.more || ''}</div></header>
+    ${o.pills === false ? '' : `<div class="pills">${pillUpdated()}${(o.pills || []).join('')}</div>`}
+    ${showT ? '' : (o.legend || '')}
+    ${showT ? `<div class="tbl-wrap">${o.table}</div>` : o.body}
+    ${o.foot ? `<p class="foot">${o.foot}</p>` : ''}
+  </section>`;
+}
+const chartDiv = (id, h, label, fn) => { CH[id] = fn; return `<div class="chart" data-chart="${id}" style="height:${h}px" role="img" aria-label="${esc(label)}"></div>`; };
+const legend = items => `<div class="legend">${items.map(i => `<span><i class="dot" style="background:${i.c}"></i>${esc(i.l)}</span>`).join('')}</div>`;
+const table = (cols, rows, clk) => `<table><thead><tr>${cols.map(c => `<th class="${c.n ? 'n' : ''}" scope="col">${c.l}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr ${r._d ? `class="clk" data-drill="${r._d}" tabindex="0"` : ''}>${cols.map(c => `<td class="${c.n ? 'n' : ''}">${r[c.k] ?? '–'}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const more = (page, params, label = 'Xem chi tiết') => `<button type="button" class="btn-ghost sm" data-act="nav" data-arg="${page}" data-params='${esc(JSON.stringify(params || {}))}'>${label} ${I('arrow', 14)}</button>`;
+
+/* =========================================================
+   5. Chart renderers (SVG, sized to the container)
+   ========================================================= */
+function nice(max) {
+  if (!(max > 0)) return { top: 1, ticks: [0, 1] };
+  const raw = max / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), m = [1, 2, 2.5, 5, 10].find(x => x * p >= raw) * p;
+  const top = Math.ceil(max / m) * m, ticks = []; for (let v = 0; v <= top + 1e-9; v += m) ticks.push(+v.toFixed(6));
+  return { top, ticks };
+}
+const fmtAxis = v => v >= 10000 ? fmtDec(v / 1000, v % 1000 ? 1 : 0) + 'k' : fmtInt(v);
+function bucketLabel(p, tz) { const end = p.t + p.dur; return p.dur >= HOUR ? `${fDM(p.t, tz)} ${fTime(p.t, tz)}–${fTime(end, tz)}` : `${fDM(p.t, tz)} ${fTime(p.t, tz)}`; }
+/* o: {series:[{key,label,color,pts}], unit, labels:bool, drill:(i)=>obj, xfmt} */
+function lineSVG(o, w, H) {
+  const tz = tzOf(), n = o.series[0].pts.length, padL = 46, padR = o.labels ? 128 : 14, padT = 10, padB = 26;
+  const iw = Math.max(40, w - padL - padR), ih = H - padT - padB;
+  let max = 0; for (const s of o.series) for (const p of s.pts) if (p.v != null) max = Math.max(max, p.v);
+  const { top, ticks } = nice(max), step = iw / Math.max(1, n - 1);
+  const X = i => padL + (n === 1 ? iw / 2 : i * step), Y = v => padT + ih - v / top * ih;
+  let g = '';
+  for (const t of ticks) g += `<line x1="${padL}" x2="${padL + iw}" y1="${Y(t)}" y2="${Y(t)}" style="stroke:var(--grid)"/><text x="${padL - 8}" y="${Y(t) + 4}" text-anchor="end">${fmtAxis(t)}</text>`;
+  g += `<line x1="${padL}" x2="${padL + iw}" y1="${Y(0)}" y2="${Y(0)}" style="stroke:var(--axis)"/>`;
+  // hatched bands where every series is missing
+  let i = 0;
+  while (i < n) {
+    const miss = o.series.every(s => s.pts[i].v == null);
+    if (!miss) { i++; continue; }
+    let j = i; while (j + 1 < n && o.series.every(s => s.pts[j + 1].v == null)) j++;
+    const st = o.series[0].pts[i].st, x0 = Math.max(padL, X(i) - step / 2), x1 = Math.min(padL + iw, X(j) + step / 2);
+    g += `<rect x="${x0}" y="${padT}" width="${Math.max(2, x1 - x0)}" height="${ih}" fill="url(#hp)"/>`;
+    if (x1 - x0 > 70) g += `<text x="${(x0 + x1) / 2}" y="${padT + 14}" text-anchor="middle" style="fill:var(--ink-2)">${st === 'notyet' ? 'Chưa áp dụng quy tắc' : 'Thiếu dữ liệu'}</text>`;
+    i = j + 1;
+  }
+  // x ticks
+  const want = Math.max(2, Math.floor(iw / 90)), every = Math.max(1, Math.ceil(n / want));
+  for (let k = 0; k < n; k += every) { const p = o.series[0].pts[k]; const lab = p.dur >= DAY || n > 100 && p.dur >= HOUR ? fDM(p.t, tz) + ' ' + fTime(p.t, tz) : fTime(p.t, tz); g += `<text x="${X(k)}" y="${H - 6}" text-anchor="middle">${lab}</text>`; }
+  // lines
+  for (const s of o.series) {
+    let d = '', dash = '', prev = false;
+    s.pts.forEach((p, k) => {
+      if (p.v == null) { prev = false; return; }
+      const isLastPartial = k === n - 1 && p.st === 'partial';
+      if (isLastPartial && k > 0 && s.pts[k - 1].v != null) { dash = `M${X(k - 1)},${Y(s.pts[k - 1].v)}L${X(k)},${Y(p.v)}`; return; }
+      d += (prev ? 'L' : 'M') + X(k) + ',' + Y(p.v); prev = true;
+    });
+    g += `<path d="${d}" fill="none" style="stroke:${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (dash) g += `<path d="${dash}" fill="none" style="stroke:${s.color}" stroke-width="2" stroke-dasharray="4 4"/>`;
+    if (n === 1 && s.pts[0].v != null) g += `<circle cx="${X(0)}" cy="${Y(s.pts[0].v)}" r="4" style="fill:${s.color}"/>`;
+  }
+  // direct labels (≤4 series), de-collided
+  if (o.labels && o.series.length <= 4) {
+    const labs = o.series.map(s => { let k = n - 1; while (k >= 0 && s.pts[k].v == null) k--; return k < 0 ? null : { s, y: Y(s.pts[k].v), x: X(k) }; }).filter(Boolean).sort((a, b) => a.y - b.y);
+    for (let k = 1; k < labs.length; k++) if (labs[k].y - labs[k - 1].y < 14) labs[k].y = labs[k - 1].y + 14;
+    for (const l of labs) g += `<circle cx="${l.x}" cy="${l.y}" r="3" style="fill:${l.s.color}"/><text x="${padL + iw + 8}" y="${l.y + 4}" style="fill:var(--ink-2);font-weight:600">${esc(l.s.label.length > 18 ? l.s.label.slice(0, 17) + '…' : l.s.label)}</text>`;
+  }
+  // crosshair hit columns
+  for (let k = 0; k < n; k++) {
+    const p0 = o.series[0].pts[k];
+    const rows = o.series.map(s => { const p = s.pts[k]; const v = p.v == null ? (p.st === 'notyet' ? 'Chưa áp dụng quy tắc' : 'Thiếu dữ liệu') : fmtInt(p.v) + (p.st === 'partial' ? ' (chưa kết thúc)' : ''); return `<div class="tr"><span><i class="dot" style="background:${s.color}"></i>${esc(s.label)}</span><b class="num">${v}</b></div>`; }).join('');
+    const tid = tip(`<div class="tt">${bucketLabel(p0, tz)} · ${tzLabel()}</div>${rows}<div class="muted" style="margin-top:4px">${o.unit}${o.drill ? ' · Bấm để xem bài làm căn cứ' : ''}</div>`);
+    const did_ = o.drill ? drill(o.drill(k)) : '';
+    const x0 = n === 1 ? padL : X(k) - step / 2;
+    const dots = o.series.map(s => s.pts[k].v == null ? '' : `<circle class="xh" cx="${X(k)}" cy="${Y(s.pts[k].v)}" r="4.5" style="fill:${s.color};stroke:var(--surface)" stroke-width="2"/>`).join('');
+    g += `<g class="hit" tabindex="${k % Math.max(1, Math.ceil(n / 24)) === 0 ? 0 : -1}" data-tip="${tid}" ${did_ ? `data-drill="${did_}"` : ''} role="button" aria-label="${esc(bucketLabel(p0, tz))}"><rect class="hitr" x="${Math.max(padL, x0)}" y="${padT}" width="${n === 1 ? iw : Math.max(1, step)}" height="${ih}" fill="transparent"/><line class="xh" x1="${X(k)}" x2="${X(k)}" y1="${padT}" y2="${padT + ih}" style="stroke:var(--axis)"/>${dots}</g>`;
+  }
+  return `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}"><defs><pattern id="hp" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" style="fill:var(--hatch)"/><rect width="1.2" height="6" style="fill:var(--hatch-line)"/></pattern></defs>${g}</svg>`;
+}
+function sparkSVG(pts, color, w, H) {
+  const n = pts.length; let max = 0; pts.forEach(p => { if (p.v != null) max = Math.max(max, p.v); }); max = max || 1;
+  const X = i => 2 + i * (w - 6) / Math.max(1, n - 1), Y = v => H - 3 - v / max * (H - 8);
+  let d = '', a = '', prev = false, first = null, last = null;
+  pts.forEach((p, i) => { if (p.v == null) { prev = false; return; } d += (prev ? 'L' : 'M') + X(i) + ',' + Y(p.v); if (first == null) first = i; last = i; prev = true; });
+  if (first != null) a = d + `L${X(last)},${H - 3}L${X(first)},${H - 3}Z`;
+  const gaps = pts.map((p, i) => p.v == null ? `<rect x="${X(i) - (w / n) / 2}" y="0" width="${w / n}" height="${H}" fill="url(#hp)"/>` : '').join('');
+  return `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" aria-hidden="true"><defs><pattern id="hp" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" style="fill:var(--hatch)"/><rect width="1.2" height="6" style="fill:var(--hatch-line)"/></pattern></defs>${gaps}<path d="${a}" style="fill:${color};opacity:.12"/><path d="${d}" fill="none" style="stroke:${color}" stroke-width="1.8"/>${last != null ? `<circle cx="${X(last)}" cy="${Y(pts[last].v)}" r="2.8" style="fill:${color}"/>` : ''}</svg>`;
+}
+/* diverging columns around zero (BR2) */
+function divSVG(pts, w, H, drillFn) {
+  const tz = tzOf(), n = pts.length, padL = 46, padR = 12, padT = 10, padB = 26, iw = w - padL - padR, ih = H - padT - padB;
+  let mx = 1; pts.forEach(p => { if (p.v != null) mx = Math.max(mx, Math.abs(p.v)); });
+  const { top, ticks } = nice(mx), Y = v => padT + ih / 2 - v / top * ih / 2, bw = iw / n;
+  let g = '';
+  for (const t of ticks) for (const s of t === 0 ? [1] : [1, -1]) g += `<line x1="${padL}" x2="${padL + iw}" y1="${Y(t * s)}" y2="${Y(t * s)}" style="stroke:var(--grid)"/><text x="${padL - 8}" y="${Y(t * s) + 4}" text-anchor="end">${t === 0 ? '0' : (s > 0 ? '+' : '−') + fmtAxis(t)}</text>`;
+  pts.forEach((p, k) => {
+    const x = padL + k * bw, tid = tip(`<div class="tt">${bucketLabel(p, tz)} · ${tzLabel()}</div><div class="tr"><span>Biến động mention ròng</span><b class="num">${p.v == null ? (p.st === 'notyet' ? 'Chưa áp dụng quy tắc' : 'Thiếu dữ liệu') : signed(p.v)}</b></div>${p.st === 'partial' ? '<div class="muted">Giờ hiện tại chưa kết thúc</div>' : ''}<div class="muted">Nguồn chưa tách lượt thêm/rút</div>`);
+    if (p.v == null) g += `<rect x="${x}" y="${padT}" width="${bw}" height="${ih}" fill="url(#hp)"/>`;
+    else if (p.v !== 0) { const y0 = Y(0), y1 = Y(p.v); g += `<rect x="${x + Math.min(1, bw * .15)}" y="${Math.min(y0, y1)}" width="${Math.max(1, bw - Math.min(2, bw * .3))}" height="${Math.max(1, Math.abs(y1 - y0))}" rx="${bw > 6 ? 1.5 : 0}" style="fill:${p.v > 0 ? 'var(--pos)' : 'var(--neg)'};opacity:${p.st === 'partial' ? .5 : 1}"/>`; }
+    const dd = drillFn ? drill(drillFn(k)) : '';
+    g += `<rect class="hit" x="${x}" y="${padT}" width="${bw}" height="${ih}" fill="transparent" data-tip="${tid}" ${dd ? `data-drill="${dd}"` : ''}/>`;
+  });
+  g += `<line x1="${padL}" x2="${padL + iw}" y1="${Y(0)}" y2="${Y(0)}" style="stroke:var(--axis)"/>`;
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 90))));
+  for (let k = 0; k < n; k += every) g += `<text x="${padL + k * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${n > 30 ? fDM(pts[k].t, tz) + ' ' : ''}${fTime(pts[k].t, tz)}</text>`;
+  return `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}"><defs><pattern id="hp" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" style="fill:var(--hatch)"/><rect width="1.2" height="6" style="fill:var(--hatch-line)"/></pattern></defs>${g}</svg>`;
+}
+/* step line for balance (BR2) */
+function stepSVG(pts, w, H) {
+  const tz = tzOf(), n = pts.length, padL = 54, padR = 12, padT = 10, padB = 26, iw = w - padL - padR, ih = H - padT - padB;
+  const vals = pts.map(p => p.b).filter(v => v != null); let mn = Math.min(...vals), mx = Math.max(...vals);
+  const pad_ = Math.max(2, (mx - mn) * .15); mn = Math.max(0, Math.floor(mn - pad_)); mx = Math.ceil(mx + pad_);
+  const X = k => padL + k * iw / n, Y = v => padT + ih - (v - mn) / (mx - mn) * ih;
+  let g = '', d = '';
+  for (let t = 0; t <= 4; t++) { const v = mn + (mx - mn) * t / 4; g += `<line x1="${padL}" x2="${padL + iw}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--grid)"/><text x="${padL - 8}" y="${Y(v) + 4}" text-anchor="end">${fmtInt(v)}</text>`; }
+  pts.forEach((p, k) => { if (p.b == null) return; d += (d ? 'L' : 'M') + X(k) + ',' + Y(p.b) + 'L' + X(k + 1) + ',' + Y(p.b); });
+  g += `<path d="${d}" fill="none" style="stroke:var(--s1)" stroke-width="2"/>`;
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 90))));
+  for (let k = 0; k < n; k += every) g += `<text x="${X(k)}" y="${H - 6}" text-anchor="middle">${n > 30 ? fDM(pts[k].t, tz) + ' ' : ''}${fTime(pts[k].t, tz)}</text>`;
+  pts.forEach((p, k) => { const tid = tip(`<div class="tt">Cuối khung ${bucketLabel(p, tz)}</div><div class="tr"><span>Mention hiện hành</span><b class="num">${fmtInt(p.b)}</b></div><div class="muted">= số dư trước khoảng xem + lũy kế biến động ròng</div>`); g += `<rect class="hit" x="${X(k)}" y="${padT}" width="${iw / n}" height="${ih}" fill="transparent" data-tip="${tid}"/>`; });
+  return `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}">${g}</svg>`;
+}
+function bars(rows, o = {}) {
+  const mx = Math.max(1, ...rows.map(r => r.v || 0));
+  return `<div class="bars">${rows.map(r => {
+    const tid = tip(`<div class="tt">${esc(r.l)}</div><div class="tr"><span>${o.unit || ''}</span><b class="num">${r.vt ?? fmtInt(r.v)}</b></div>${r.tipx || ''}`);
+    return `<button type="button" class="bar-row" data-tip="${tid}" ${r.act ? `data-act="${r.act}" data-arg="${esc(r.arg)}"` : ''} ${r.d ? `data-drill="${r.d}"` : ''} aria-pressed="${!!r.on}"><span class="lab">${r.dot ? `<i class="dot" style="background:${r.dot};margin-right:6px"></i>` : ''}${esc(r.l)}</span><span class="bar-track"><span class="bar-fill" style="display:block;width:${(r.v || 0) / mx * 100}%;background:${o.color || 'var(--s1)'}"></span></span><span class="val">${r.vt ?? fmtInt(r.v)}</span></button>`;
+  }).join('')}</div>`;
+}
+
+/* =========================================================
+   6. Screens: auth, onboarding, generating
+   ========================================================= */
+function viewAuth() {
+  const up = S.authMode === 'signup';
+  return `<div class="auth">
+    <div class="auth-art">
+      <div class="brand" style="color:var(--side-ink)">${LOGO} BlueskyPulse</div>
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <h1>Theo dõi thảo luận trên Bluesky, có bài làm căn cứ.</h1>
+        <p>Chọn chủ đề bạn quan tâm. BlueskyPulse dựng biểu đồ bài mới, bài nổi bật, ngôn ngữ, khung giờ hoạt động và tác giả, mỗi con số mở được tới các bài phía sau.</p>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <div style="border:1px solid #2A3A55;border-radius:12px;padding:14px;max-width:420px">${sparkSVG(series({ type: 'topic', id: 'ai' }, 'posts', '24h', 'hour'), '#6E9BF2', 380, 56)}<p style="font-size:12.5px;margin-top:6px">AI & Machine Learning · bài mới mỗi giờ, 24 giờ qua · dữ liệu demo</p></div>
+        <p style="font-size:12px">BlueskyPulse phân tích dữ liệu công khai thu thập từ Bluesky; không phải sản phẩm chính thức của Bluesky.</p>
+      </div>
+    </div>
+    <div class="auth-form"><form class="auth-box" data-form="auth" novalidate>
+      <div class="auth-tabs" role="tablist" aria-label="Đăng nhập hoặc tạo tài khoản">
+        <button type="button" role="tab" aria-selected="${up}" data-act="authMode" data-arg="signup">Tạo tài khoản</button>
+        <button type="button" role="tab" aria-selected="${!up}" data-act="authMode" data-arg="signin">Đăng nhập</button>
+      </div>
+      <div><h2 style="font-family:var(--f-display);font-size:28px">${up ? 'Tạo tài khoản' : 'Chào mừng trở lại'}</h2><p class="muted" style="margin-top:4px">${up ? 'Sau bước này bạn chọn chủ đề để dựng dashboard.' : 'Mở dashboard với các chủ đề đã lưu.'}</p></div>
+      ${up ? `<div><label class="lbl" for="f-name">Tên hiển thị</label><input id="f-name" type="text" autocomplete="name" placeholder="Minh Anh"></div>` : ''}
+      <div><label class="lbl" for="f-email">Email</label><input id="f-email" type="email" autocomplete="email" placeholder="ban@congty.vn"></div>
+      <div><label class="lbl" for="f-pass">Mật khẩu</label><input id="f-pass" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" placeholder="${up ? 'Ít nhất 8 ký tự' : ''}"></div>
+      <p id="auth-err" class="note" style="color:var(--crit)" hidden></p>
+      <button type="submit" class="btn">${up ? 'Tạo tài khoản và chọn chủ đề' : 'Đăng nhập'}</button>
+      <button type="button" class="btn btn-sec" data-act="demoLogin">Dùng tài khoản demo</button>
+      <p class="note">${I('lock', 16)} Bản demo: thông tin không được gửi đi, mọi dữ liệu trên màn hình là dữ liệu minh họa.</p>
+    </form></div>
+  </div>`;
+}
+const STEP_NAMES = ['Mục tiêu sử dụng', 'Chọn chủ đề', 'Hashtag, watchlist & hiển thị', 'Xem lại & tạo dashboard'];
+function viewOnboarding() {
+  if (S.gen) return viewGenerating();
+  const D = S.D, st = S.step;
+  const steps = `<ol class="steps" aria-label="Tiến trình">${STEP_NAMES.map((n, k) => `<li class="${k + 1 === st ? 'on' : k + 1 < st ? 'done' : ''}" ${k + 1 === st ? 'aria-current="step"' : ''}><b>${k + 1 < st ? I('check', 13) : k + 1}</b>${n}</li>`).join('')}</ol>`;
+  let body = '', can = true, why = '';
+  if (st === 1) { body = obStep1(D); can = !!D.persona; why = 'Chọn một mục tiêu để tiếp tục'; }
+  if (st === 2) { body = obStep2(D); can = D.topics.length >= 1; why = 'Chọn ít nhất 1 chủ đề'; }
+  if (st === 3) body = obStep3(D);
+  if (st === 4) body = obStep4(D);
+  return `<div class="ob">
+    <div class="ob-top"><div class="brand">${LOGO} BlueskyPulse</div><button type="button" class="btn-ghost" data-act="obCancel">Hủy</button></div>
+    ${steps}
+    <p class="sec-t">Bước ${st}/4 · ${STEP_NAMES[st - 1]}</p>
+    ${body}
+  </div>
+  <div class="ob-foot"><div class="ob-foot-in">
+    <div>${st > 1 ? `<button type="button" class="btn btn-sec" data-act="obBack">${I('back', 16)} Quay lại</button>` : ''}</div>
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+      ${!can ? `<span class="muted" style="font-size:13px">${why}</span>` : ''}
+      ${st === 3 ? `<button type="button" class="btn btn-sec" data-act="obSkip">Bỏ qua</button>` : ''}
+      <button type="button" class="btn" data-act="obNext" ${can ? '' : 'disabled'}>${st === 4 ? 'Tạo dashboard' : 'Tiếp tục'} ${I('arrow', 16)}</button>
+    </div>
+  </div></div>`;
+}
+function obStep1(D) {
+  return `<div style="display:flex;flex-direction:column;gap:8px"><h2>Bạn dùng BlueskyPulse để làm gì?</h2><p class="lead">Chọn một mục tiêu để sắp xếp dashboard. Mọi biểu đồ vẫn có đủ; có thể đổi lại trong Quản lý chủ đề & watchlist.</p></div>
+  <div class="persona-grid">${Object.entries(PERSONAS).map(([k, p]) => `<button type="button" class="pcard" data-act="persona" data-arg="${k}" aria-pressed="${D.persona === k}">
+    <span style="display:flex;justify-content:space-between;align-items:center;width:100%"><span style="color:var(--accent)">${I(k === 'content' ? 'star' : k === 'brand' ? 'eye' : 'globe', 22)}</span>${D.persona === k ? `<span style="color:var(--accent)">${I('check', 20)}</span>` : ''}</span>
+    <h3>${p.name}</h3><span>${p.desc}</span>
+    <span class="order">Hiện trước: ${p.order.slice(0, 3).map(x => PAGES.find(pg => pg.id === x).l).join(' · ')}</span>
+    ${k === 'brand' ? `<span class="pill prop">Cảnh báo: Giai đoạn sau</span>` : ''}</button>`).join('')}</div>
+  <p class="note">${I('info', 16)} Ba nhóm người dùng này là giả định đề xuất trong bản rà soát nghiệp vụ, chưa qua phỏng vấn người dùng.</p>`;
+}
+function topicCard(t, D) {
+  const idx = D.topics.indexOf(t.id), on = idx >= 0, full = D.topics.length >= 5 && !on;
+  const pts = hourly({ type: 'topic', id: t.id }, 'posts').slice(NH - 169, NH - 1);
+  const days = []; for (let d = 0; d < 7; d++) { const sl = pts.slice(d * 24, d * 24 + 24); const miss = sl.every(p => p.v == null); days.push({ t: sl[0].t, v: miss ? null : sl.reduce((s, p) => s + (p.v || 0), 0) }); }
+  const sum = total(days), young = Date.parse(t.since + 'T00:00:00+07:00') > NOW - 7 * DAY, terms = [...t.kw.slice(0, 2), ...t.tags.slice(0, 1).map(x => '#' + x)];
+  const hasGap = days.some(d => d.v == null) || pts.some(p => p.st === 'gap');
+  return `<button type="button" class="tcard" data-act="toggleTopic" data-arg="${t.id}" aria-pressed="${on}" ${full ? 'disabled' : ''} style="--slot:${on ? SLOT[idx] : 'var(--accent)'}">
+    <span class="nm"><span>${esc(t.name)}</span>${on ? `<span class="slotno">${idx + 1}</span>` : ''}</span>
+    <span class="terms">${terms.map(x => `<span class="term">${esc(x)}</span>`).join('')}${t.kw.length + t.tags.length > 3 ? `<span class="term">+${t.kw.length + t.tags.length - 3}</span>` : ''}</span>
+    ${CH['sp-' + t.id] = (w => sparkSVG(days.map(d => ({ v: d.v })), on ? SLOT[idx] : 'var(--muted)', w, 34)), ''}<span class="chart" data-chart="sp-${t.id}" style="height:34px;min-height:34px"></span>
+    <span class="tmeta num">${fmtInt(sum)} bài mới · 7 ngày, trong dữ liệu đã thu thập</span>
+    <span class="tmeta">Có dữ liệu từ ${fDate(Date.parse(t.since + 'T00:00:00+07:00'), tzOf())}${hasGap ? ' · thiếu dữ liệu 29/10' : ''}</span>
+    ${young ? `<span class="tmeta" style="color:var(--warn-ink)">Khung giờ hoạt động cần ≥ 7 ngày</span>` : ''}
+  </button>`;
+}
+function obStep2(D) {
+  const q = S.q.trim().toLowerCase();
+  const match = t => !q || [t.name, ...t.kw, ...t.tags].some(x => x.toLowerCase().includes(q.replace(/^#/, '')));
+  const list = TOPICS.filter(match);
+  const tray = D.topics.length ? D.topics.map((id, k) => `<span class="tchip"><i class="dot" style="background:${SLOT[k]}"></i>${k + 1}. ${esc(tName(id))}<button type="button" data-act="toggleTopic" data-arg="${id}" aria-label="Bỏ ${esc(tName(id))}">${I('x', 14)}</button></span>`).join('') : '<span class="muted">Chưa chọn chủ đề nào</span>';
+  const full = D.topics.length >= 5;
+  return `<div style="display:flex;flex-direction:column;gap:8px"><h2>Chọn chủ đề bạn muốn theo dõi</h2><p class="lead">Chọn 1–5 chủ đề. Mỗi chủ đề là một bộ quy tắc từ khóa/hashtag dùng để phân loại bài đã thu thập; biểu đồ trên dashboard được dựng theo các chủ đề này.</p></div>
+  <div class="tray" aria-live="polite"><b class="num">Đã chọn ${D.topics.length}/5</b>${tray}</div>
+  ${full ? `<p class="callout">${I('info', 18)} <span>Đã đủ 5 chủ đề, bỏ bớt một chủ đề để chọn chủ đề khác. Biểu đồ so sánh hiển thị tối đa 5 đường để còn đọc được.</span></p>` : ''}
+  ${D.topics.length >= 2 ? `<p class="note">${I('info', 16)} Một bài có thể thuộc nhiều chủ đề; số liệu từng chủ đề không cộng thành tổng.</p>` : ''}
+  <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+    <div style="flex:1 1 280px"><label class="lbl" for="f-q">Tìm theo tên, từ khóa hoặc hashtag</label><input id="f-q" type="search" data-input="q" value="${esc(S.q)}" placeholder="ví dụ: kafka, #anime, bóng đá"></div>
+    <button type="button" class="btn btn-sec" data-act="customOpen" ${full ? 'disabled' : ''}>${I('plus', 16)} Tạo chủ đề riêng</button>
+  </div>
+  ${S.custom ? customPanel(D) : ''}
+  ${D.customTopics.length ? `<div class="grp"><h3>Chủ đề riêng của bạn</h3><div class="tgrid">${D.customTopics.map(c => { const k = D.topics.indexOf(c.id); return `<div class="tcard" style="--slot:${SLOT[Math.max(0, k)]};border-color:var(--slot)"><span class="nm"><span>${esc(c.name)}</span><span class="slotno">${k + 1}</span></span><span class="terms">${[...c.keywords, ...c.hashtags.map(h => '#' + h)].map(x => `<span class="term">${esc(x)}</span>`).join('')}</span><span class="tmeta">Bắt đầu đếm từ ${fTime(Date.parse(c.effectiveFrom), tzOf())} ${fDate(Date.parse(c.effectiveFrom), tzOf())} · quy tắc v${c.version}</span><button type="button" class="link sm" data-act="toggleTopic" data-arg="${c.id}">Bỏ chủ đề này</button></div>`; }).join('')}</div></div>` : ''}
+  ${list.length ? GROUPS.map(g => { const ts = list.filter(t => t.g === g); return ts.length ? `<section class="grp"><h3>${g}</h3><div class="tgrid">${ts.map(t => topicCard(t, D)).join('')}</div></section>` : ''; }).join('')
+    : `<div class="empty"><b>Không có chủ đề khớp “${esc(S.q)}”.</b><button type="button" class="btn btn-sec" data-act="customOpen" data-arg="${esc(S.q)}">Tạo chủ đề riêng với “${esc(S.q)}”</button></div>`}`;
+}
+function customPanel(D) {
+  const c = S.custom, test = (c.test || '').toLowerCase(), hits = [...c.keywords.filter(k => test && new RegExp('(^|[^\\p{L}\\p{N}])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\p{L}\\p{N}])', 'iu').test(test)), ...c.hashtags.filter(h => test.includes('#' + h))];
+  const eff = NOW;
+  return `<section class="panel" aria-labelledby="cp-h"><div style="display:flex;justify-content:space-between;gap:12px"><h3 id="cp-h" style="font-size:17px">Tạo chủ đề riêng</h3><button type="button" class="iconbtn" data-act="customClose" aria-label="Đóng">${I('x', 16)}</button></div>
+    <div class="formgrid">
+      <div><label class="lbl" for="c-name">Tên chủ đề (≤ 40 ký tự)</label><input id="c-name" type="text" maxlength="40" data-input="cname" value="${esc(c.name)}" placeholder="Xe điện"></div>
+      <div><label class="lbl" for="c-kw">Từ khóa / cụm từ (Enter để thêm)</label><input id="c-kw" type="text" data-key="ckw" placeholder="xe điện, electric vehicle"><div class="terms" style="margin-top:6px">${c.keywords.map((k, i) => `<span class="tchip" style="font-weight:500">${esc(k)}<button type="button" data-act="cDel" data-arg="kw:${i}" aria-label="Xóa ${esc(k)}">${I('x', 12)}</button></span>`).join('')}</div></div>
+      <div><label class="lbl" for="c-tag">Hashtag (Enter để thêm)</label><input id="c-tag" type="text" data-key="ctag" placeholder="#ev"><div class="terms" style="margin-top:6px">${c.hashtags.map((k, i) => `<span class="tchip" style="font-weight:500">#${esc(k)}<button type="button" data-act="cDel" data-arg="tag:${i}" aria-label="Xóa #${esc(k)}">${I('x', 12)}</button></span>`).join('')}</div></div>
+    </div>
+    <p class="note">${I('info', 16)} Khớp theo từ hoặc cụm từ trọn vẹn và theo hashtag, không phân biệt hoa thường. Từ khóa giữ dấu: “xe điện” không khớp “xe dien”, hãy thêm cả hai nếu cần. Từ ngắn hoặc nhiều nghĩa có thể khớp bài không liên quan.</p>
+    <p class="callout">${I('clock', 18)} <span><b>Chủ đề riêng bắt đầu đếm từ lúc lưu: ${fTime(eff, tzOf())} ${fDate(eff, tzOf())} (${tzLabel()}).</b> Bài trước thời điểm này không được xử lý lại; biểu đồ để trống phần trước đó, không hiện 0. Chưa có ước tính khối lượng vì cần chạy quy tắc trên lịch sử.</span></p>
+    <div><label class="lbl" for="c-test">Thử quy tắc với một câu mẫu</label><input id="c-test" type="text" data-input="ctest" value="${esc(c.test || '')}" placeholder="Hôm nay mình lái thử xe điện #ev"><p class="note" style="margin-top:6px">${!test ? 'Nhập câu để xem có khớp không.' : hits.length ? `<span style="color:var(--good-ink)">${I('check', 14)} Khớp: ${hits.map(esc).join(', ')}</span>` : 'Không khớp'}</p></div>
+    ${c.err ? `<p class="note" style="color:var(--crit)">${esc(c.err)}</p>` : ''}
+    <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn" data-act="customSave">Lưu và chọn chủ đề</button><button type="button" class="btn btn-sec" data-act="customClose">Hủy</button></div>
+  </section>`;
+}
+function obStep3(D) {
+  const sugg = [...new Set(D.topics.flatMap(id => (topic(id).tags || [])))].filter(x => !D.hashtags.includes(x)).slice(0, 8);
+  const w = S.wlDraft;
+  return `<div style="display:flex;flex-direction:column;gap:8px"><h2>Hashtag, watchlist và cách hiển thị</h2><p class="lead">Bước không bắt buộc. Bỏ qua sẽ giữ mặc định: không theo dõi hashtag, chưa có watchlist, 6 ngôn ngữ, ${TZ['Asia/Ho_Chi_Minh'].label}.</p></div>
+  <section class="panel"><h3 style="font-size:17px">Theo dõi hashtag <span class="muted num" style="font-weight:400">(${D.hashtags.length}/5)</span></h3>
+    <div class="terms">${D.hashtags.map(h => `<span class="tchip">#${esc(h)}<button type="button" data-act="tagDel" data-arg="${esc(h)}" aria-label="Bỏ #${esc(h)}">${I('x', 12)}</button></span>`).join('') || '<span class="muted">Chưa theo dõi hashtag nào</span>'}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:13px">Gợi ý từ chủ đề đã chọn:</span>${sugg.map(h => `<button type="button" class="chip" data-act="tagAdd" data-arg="${h}" ${D.hashtags.length >= 5 ? 'disabled' : ''}>#${h}</button>`).join('')}</div>
+    <div style="max-width:360px"><label class="lbl" for="f-tag">Thêm hashtag khác (Enter)</label><input id="f-tag" type="text" data-key="tag" placeholder="#DataEngineering" ${D.hashtags.length >= 5 ? 'disabled' : ''}><p class="note" style="margin-top:6px">Hashtag được chuẩn hóa chữ thường, ví dụ #DataEngineering → dataengineering. Hashtag lấy trực tiếp từ bài nên có số liệu từ khi dự án bắt đầu xử lý dữ liệu.</p></div>
+  </section>
+  <section class="panel"><h3 style="font-size:17px">Watchlist <span class="muted" style="font-weight:400">(không bắt buộc)</span></h3>
+    <p class="note">Một bài khớp nhiều từ khóa của cùng watchlist vẫn là một mention. Trang Watchlist hiện “Biến động mention ròng” mỗi giờ và “Mention hiện hành” tính từ khi watchlist có hiệu lực.</p>
+    <div class="terms">${D.watchlists.map(x => `<span class="tchip">${esc(x.name)} · ${x.keywords.map(esc).join(', ')}<button type="button" data-act="wlDel" data-arg="${x.id}" aria-label="Xóa watchlist ${esc(x.name)}">${I('x', 12)}</button></span>`).join('')}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="muted" style="font-size:13px">Mẫu có sẵn:</span>${Object.values(WATCH).map(x => `<button type="button" class="chip" data-act="wlAdd" data-arg="${x.id}" ${D.watchlists.some(y => y.id === x.id) ? 'disabled' : ''}>${x.name}</button>`).join('')}</div>
+    <div class="formgrid"><div><label class="lbl" for="w-name">Tên watchlist</label><input id="w-name" type="text" data-input="wname" value="${esc(w.name)}" placeholder="Thương hiệu của tôi"></div><div><label class="lbl" for="w-kw">Từ khóa (cách nhau bằng dấu phẩy)</label><input id="w-kw" type="text" data-input="wkw" value="${esc(w.kw)}" placeholder="tên thương hiệu, sản phẩm"></div></div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><button type="button" class="btn btn-sec" data-act="wlCreate">${I('plus', 16)} Thêm watchlist</button>
+      <label class="chip" style="cursor:not-allowed" title="Giai đoạn sau"><input type="checkbox" disabled> Cảnh báo khi biến động · Giai đoạn sau</label></div>
+    <p class="note">${I('clock', 16)} Watchlist mới bắt đầu đếm từ lúc lưu; cảnh báo cần chốt chỉ số kích hoạt, baseline, ngưỡng và khoảng nghỉ trước khi bật.</p>
+  </section>
+  <section class="panel"><h3 style="font-size:17px">Ngôn ngữ hiển thị ở trang Ngôn ngữ</h3>
+    <div class="terms">${LANGS.map(l => `<button type="button" class="chip" data-act="langT" data-arg="${l.id}" aria-pressed="${D.languages.includes(l.id)}">${D.languages.includes(l.id) ? I('check', 14) : ''}${esc(l.label)}</button>`).join('')}</div>
+    <p class="note">Mã ngôn ngữ lấy từ khai báo của bài, không phải nhận diện tự động, và không cho biết quốc gia. Dù ẩn unknown, trang vẫn báo tỷ lệ bài không khai báo ngôn ngữ.</p>
+  </section>
+  <section class="panel"><h3 style="font-size:17px">Múi giờ</h3>
+    <div class="seg" role="group" aria-label="Múi giờ">${Object.entries(TZ).map(([k, v]) => `<button type="button" data-act="tz" data-arg="${k}" aria-pressed="${D.timezone === k}">${k} (${v.label})${k === 'Asia/Ho_Chi_Minh' ? ' · mặc định' : ''}</button>`).join('')}<button type="button" disabled title="Chưa hỗ trợ">Asia/Kolkata (GMT+5:30)</button></div>
+    <p class="note">Múi giờ lệch 30/45 phút chưa hỗ trợ vì cần dữ liệu theo phút. Đổi múi giờ làm đổi ô thứ–giờ ở Khung giờ hoạt động.</p>
+  </section>`;
+}
+function obStep4(D) {
+  const chips = D.topics.map((id, k) => `<span class="tchip" style="padding-right:10px"><i class="dot" style="background:${SLOT[k]}"></i>${esc(tName(id))}</span>`).join(' ');
+  const young = D.topics.filter(id => { const t = topic(id); return t.custom || Date.parse(t.since + 'T00:00:00+07:00') > NOW - 7 * DAY; });
+  const rows = [
+    ['Chủ đề & hashtag (BR1)', `Bài mới theo giờ, ${D.topics.length} đường + Top chủ đề${D.hashtags.length ? ` · ${D.hashtags.length} hashtag` : ''}`, chips, 'Sẵn sàng', 2],
+    ['Watchlist (BR2)', D.watchlists.length ? D.watchlists.map(w => `${esc(w.name)} · có hiệu lực từ ${fDate(Date.parse(w.effectiveFrom), D.timezone)}`).join('; ') : 'Chưa có watchlist, có thể tạo sau', '', D.watchlists.length ? 'Sẵn sàng' : 'Chưa có', 3],
+    ['Bài nổi bật (BR3)', 'Toàn tập hoặc 1 chủ đề/hashtag, xếp theo tương tác trong khoảng xem', '', 'Dữ liệu đang bổ sung', 0],
+    ['Ngôn ngữ (BR4)', `${D.languages.length} ngôn ngữ${D.languages.includes('unknown') ? ', gồm unknown' : ''}`, '', 'Sẵn sàng', 3],
+    ['Khung giờ hoạt động (BR5)', young.length ? `Cần ≥ 7 ngày: ${young.map(id => esc(tName(id))).join(', ')} chưa đủ, các phạm vi khác sẵn sàng` : '28 ngày, theo ' + TZ[D.timezone].label, '', young.length ? 'Một phần' : 'Sẵn sàng', 3],
+    ['Tác giả theo chủ đề (BR6)', 'Xem từng chủ đề, xếp theo tương tác mới (đã loại tự tương tác)', '', 'Sẵn sàng', 2],
+  ];
+  return `<div style="display:flex;flex-direction:column;gap:8px"><h2>Xem lại trước khi tạo dashboard</h2><p class="lead">Dashboard dựng các biểu đồ dưới đây cho lựa chọn của bạn. Thứ tự hiển thị: <b>${PERSONAS[D.persona].name}</b>.</p></div>
+  <div class="review">${rows.map(r => `<div class="rrow"><b>${r[0]}</b><div style="display:flex;flex-direction:column;gap:6px">${r[1]}${r[2] ? `<div class="terms">${r[2]}</div>` : ''}</div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="pill ${r[3] === 'Sẵn sàng' ? 'good' : 'warn'}">${r[3] === 'Sẵn sàng' ? I('check', 13) : I('alert', 13)} ${r[3]}</span>${r[4] ? `<button type="button" class="btn-ghost sm" data-act="obGo" data-arg="${r[4]}">Sửa</button>` : ''}</div></div>`).join('')}</div>
+  <p class="note">${I('info', 16)} Không có bước xử lý lại lịch sử: chủ đề và watchlist có sẵn dùng dữ liệu đã thu thập, chủ đề riêng bắt đầu đếm từ lúc lưu.</p>`;
+}
+function viewGenerating() {
+  const D = S.D;
+  return `<div class="gen"><div class="brand">${LOGO} BlueskyPulse</div><h2 style="font-family:var(--f-display);font-size:32px">Đang tạo dashboard</h2>
+    <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px">
+      <li><span style="color:var(--good-ink)">${I('check', 20)}</span> Lưu lựa chọn: ${D.topics.length} chủ đề, ${D.hashtags.length} hashtag, ${D.watchlists.length} watchlist</li>
+      <li><span style="color:var(--good-ink)">${I('check', 20)}</span> Chuẩn bị biểu đồ cho ${D.topics.map(id => esc(tName(id))).join(', ')}</li>
+      <li><span style="color:var(--good-ink)">${I('check', 20)}</span> Sắp xếp theo mục tiêu: ${PERSONAS[D.persona].name}</li>
+    </ul>
+    <div class="go"><button type="button" class="btn" data-act="openDash">Mở dashboard ${I('arrow', 16)}</button></div></div>`;
+}
+
+/* =========================================================
+   7. App shell and pages
+   ========================================================= */
+function viewApp() {
+  const sel = S.sel, pg = PAGES.find(p => p.id === S.page);
+  let body = '';
+  ({ overview: pOverview, topics: pTopics, watchlist: pWatch, posts: pPosts, languages: pLangs, hours: pHours, authors: pAuthors, manage: pManage })[S.page]();
+  body = PAGE_HTML;
+  const st = status('24h');
+  return `<div class="shell">
+    <aside class="side" aria-label="Điều hướng"><div class="brand">${LOGO} BlueskyPulse</div>
+      <nav class="nav">${PAGES.map(p => `<button type="button" data-act="nav" data-arg="${p.id}" ${p.id === S.page ? 'aria-current="page"' : ''}>${I(p.ic, 18)}<span>${p.l}</span>${p.br ? `<span class="br">${p.br}</span>` : ''}</button>`).join('')}</nav>
+      <div class="side-foot">BlueskyPulse phân tích dữ liệu công khai thu thập từ Bluesky; không phải sản phẩm chính thức của Bluesky.</div></aside>
+    <div class="main">
+      <div class="topbar"><b>${pg.l}</b>${pg.br ? `<span class="pill">${pg.br}</span>` : ''}<span class="spacer"></span>
+        <span class="pill">${I('clock', 13)} Cập nhật lúc ${fTime(NOW, tzOf())} · ${tzLabel()}</span>
+        <span class="pill warn" title="Tương tác chờ thông tin bài đích chưa vào số liệu">${I('alert', 13)} Đang bổ sung thông tin bài: ${fmtInt(st.enriched)}/${fmtInt(st.likes)} lượt like (24 giờ)</span>
+        ${demoNote}
+        <div class="user"><button type="button" data-act="menu" aria-expanded="${S.menu}" aria-haspopup="true"><span class="avatar">${esc((sel.user.name || 'B')[0].toUpperCase())}</span><span style="font-size:14px">${esc(sel.user.name || 'Bạn')}</span></button>
+          ${S.menu ? `<div class="menu" role="menu"><button type="button" role="menuitem" data-act="reTopics">Chọn lại chủ đề</button><button type="button" role="menuitem" data-act="nav" data-arg="manage">Quản lý chủ đề & watchlist</button><button type="button" role="menuitem" data-act="logout">Đăng xuất</button></div>` : ''}</div>
+      </div>
+      <main class="content" id="main">${body}<p class="foot-disc">Mọi con số là dữ liệu demo sinh tự động để minh họa luồng màn hình, không phải số đo trên Bluesky. “Toàn tập” là toàn bộ dữ liệu dự án đã thu thập, không phải toàn mạng.</p></main>
+    </div></div>`;
+}
+let PAGE_HTML = '';
+const header = (title, q, applied, extra = '') => `<div class="ph"><h1>${title}</h1><p class="q">${q}</p>${applied ? `<p class="applied">Đang áp dụng: ${applied}</p>` : ''}${extra}</div>`;
+
+/* ---------- Overview ---------- */
+function pOverview() {
+  const sel = S.sel, tz = tzOf(), P = PERSONAS[sel.persona] || PERSONAS.content;
+  const tiles = sel.topics.map((id, k) => {
+    const t = topic(id), cur = series({ type: 'topic', id }, 'posts', '24h', 'hour'), all = hourly({ type: 'topic', id }, 'posts'), prev = all.slice(NH - 48, NH - 24);
+    const cv = total(cur), pv = total(prev), prevMissing = prev.some(p => p.st === 'notyet') || pv === 0;
+    const cmp = prevMissing ? 'Chưa có nền so sánh' : `${(cv - pv) / pv >= 0 ? '+' : '−'}${fmtDec(Math.abs((cv - pv) / pv) * 100, 0)}% so với 24 giờ trước`;
+    CH['kp-' + id] = w => sparkSVG(cur, SLOT[k], w, 40);
+    return `<button type="button" class="kpi" data-act="nav" data-arg="topics" data-params='${esc(JSON.stringify({ topic: id }))}'><span class="k-l"><i class="dot" style="background:${SLOT[k]}"></i><span>${esc(t.name)}</span></span>
+      <span class="k-v">${t.custom && cv === 0 ? '–' : fmtInt(cv)}</span><span class="k-s">Bài mới · 24 giờ${t.custom ? ` · đếm từ ${fTime(Date.parse(t.effectiveFrom), tz)}` : ''}</span>
+      <span class="chart" data-chart="kp-${id}" style="height:40px;min-height:40px"></span><span class="k-s">${cmp} ${prevMissing ? '' : '<span class="pill prop" style="font-size:11px;padding:0 6px">Đề xuất</span>'}</span></button>`;
+  }).join('');
+  const W = {};
+  // BR1
+  const ser = sel.topics.map((id, k) => ({ key: id, label: tName(id), color: SLOT[k], pts: series({ type: 'topic', id }, 'posts', '24h', 'hour') }));
+  W.topics = card({ id: 'ov-br1', title: 'Bài mới theo giờ', sub: `Bài mới / giờ · ${sel.topics.length} chủ đề · 24 giờ qua`, pills: [pillPartial()], legend: legend(ser.map(s => ({ c: s.color, l: s.label }))),
+    body: chartDiv('ov-br1', 240, 'Đường bài mới theo giờ của các chủ đề đã chọn', w => lineSVG({ series: ser, unit: 'Bài mới', labels: w > 520, drill: k => ({ kind: 'bucket', ent: { type: 'topic', id: sel.topics[0] }, t: ser[0].pts[k].t, dur: HOUR }) }, w, 240)),
+    table: table([{ k: 'b', l: 'Khung giờ' }, ...ser.map((s, i) => ({ k: 's' + i, l: esc(s.label), n: 1 }))], ser[0].pts.map((p, r) => ({ b: bucketLabel(p, tz), ...Object.fromEntries(ser.map((s, i) => ['s' + i, s.pts[r].v == null ? 'Thiếu dữ liệu' : fmtInt(s.pts[r].v)])) }))),
+    more: more('topics'), foot: 'Một bài thuộc nhiều chủ đề được tính một lần trong từng chủ đề; không cộng các đường thành tổng.' });
+  // BR3
+  const ps = rankPosts(allPosts(sel).filter(p => p.topics.some(t => sel.topics.includes(t))), NOW - DAY, NOW, { like: 1, repost: 1, reply: 1, quote: 1 }).slice(0, 3);
+  W.posts = card({ id: 'ov-br3', title: 'Bài nổi bật trong chủ đề của bạn', sub: 'Score = like + repost + reply + quote phát sinh trong 24 giờ qua', pills: [pillPending('24h')], body: `<div class="posts">${ps.map(p => postCard(p, { compact: 1 })).join('')}</div>`, more: more('posts', { topic: sel.topics[0] }) });
+  // BR4
+  const la = sel.languages.map(id => langAgg(id, '24h')).sort((a, b) => b.posts - a.posts);
+  const unk = langAgg('unknown', '24h').posts / LANGS.reduce((s, l) => s + langAgg(l.id, '24h').posts, 0);
+  W.languages = card({ id: 'ov-br4', title: 'Bài mới theo ngôn ngữ', sub: 'Bài mới · 24 giờ · toàn tập (trang này không lọc theo chủ đề)', body: bars(la.map(l => ({ l: l.label, v: l.posts })), { unit: 'Bài mới' }), more: more('languages'), foot: `Tỷ lệ bài không khai báo ngôn ngữ (unknown): ${fmtPct(unk, 1)}.` });
+  // BR5
+  const hid = sel.topics.find(id => { const t = topic(id); return !t.custom && Date.parse(t.since + 'T00:00:00+07:00') <= NOW - 7 * DAY; });
+  W.hours = hid ? card({ id: 'ov-br5', title: `Khung giờ hoạt động · ${tName(hid)}`, sub: 'Bài mới trung bình mỗi lần quan sát đủ · 28 ngày · ' + tzLabel(), body: heatGrid(heat({ type: 'topic', id: hid }, 28, tz, 'posts'), true), more: more('hours', { topic: hid }) })
+    : card({ id: 'ov-br5', title: 'Khung giờ hoạt động', pills: false, body: `<div class="empty"><b>Chưa đủ 7 ngày dữ liệu</b><span>Các chủ đề đã chọn chưa có đủ 7 ngày quan sát để tính khung giờ.</span></div>` });
+  // BR6
+  const aid = sel.topics[0], as = authorStats(aid, '24h').sort((a, b) => b.inter - a.inter || (a.did < b.did ? -1 : 1)).slice(0, 5);
+  W.authors = card({ id: 'ov-br6', title: `Tác giả nhận nhiều tương tác · ${tName(aid)}`, sub: 'Tương tác mới nhận được · 24 giờ · đã loại tự tương tác', body: bars(as.map(a => ({ l: a.name + ' @' + a.handle, v: a.inter })), { unit: 'Tương tác mới' }), more: more('authors', { topic: aid }) });
+  // BR2
+  if (sel.watchlists.length) {
+    const wl = sel.watchlists[0], pts = watchHourly(wl).slice(NH - 24).map(p => ({ ...p, dur: HOUR })), bal = watchBalance(wl, NH - 24);
+    W.watchlist = card({ id: 'ov-br2', title: `Watchlist ${esc(wl.name)}`, sub: 'Biến động mention ròng / giờ · 24 giờ qua', pills: [pillPartial()],
+      body: `<div style="display:flex;gap:16px;align-items:baseline;flex-wrap:wrap"><span class="kpi" style="border:0;padding:0;cursor:default"><span class="k-s">Mention hiện hành</span><span class="k-v">${bal == null ? '–' : fmtInt(bal + total(pts))}</span></span><span class="k-s muted">${bal == null ? 'Chưa xác nhận số dư đầu kỳ' : 'tính từ ' + fDate(Date.parse(wl.effectiveFrom), tz)}</span></div>${chartDiv('ov-br2', 160, 'Biến động mention ròng', w => divSVG(pts, w, 160))}`, more: more('watchlist', { watchlist: wl.id }) });
+  } else W.watchlist = card({ id: 'ov-br2', title: 'Watchlist', pills: false, body: `<div class="empty"><b>Chưa có watchlist</b><span>Theo dõi tên thương hiệu hoặc từ khóa để xem biến động mention.</span><button type="button" class="btn btn-sec" data-act="nav" data-arg="watchlist">Tạo watchlist</button></div>` });
+  PAGE_HTML = header(`Chào ${esc(sel.user.name || 'bạn')}`, 'Diễn biến các chủ đề bạn chọn, kèm bài và tác giả làm căn cứ.', `<b>${sel.topics.length} chủ đề</b> · 24 giờ qua · ${tzLabel()} · trong dữ liệu đã thu thập · thứ tự theo mục tiêu “${P.name}”`)
+    + `<div class="kpis">${tiles}</div>` + `<div class="grid2">${P.order.map(k => W[k]).join('')}</div>`;
+}
+
+/* ---------- BR1 ---------- */
+function pTopics() {
+  const f = S.f.topics, sel = S.sel, tz = tzOf();
+  if (!f.labels) f.labels = f.mode === 'topic' ? sel.topics.slice() : sel.hashtags.slice(0, 5);
+  const pool_ = f.mode === 'topic' ? [...TOPICS.map(t => t.id), ...sel.customTopics.map(c => c.id)] : TAGS.map(g => g.id);
+  const slotFor = id => { const base = f.mode === 'topic' ? sel.topics : sel.hashtags; const k = base.indexOf(id); return k >= 0 ? SLOT[k] : SLOT[(base.length + f.labels.filter(x => !base.includes(x)).indexOf(id)) % 5]; };
+  const E = id => f.mode === 'topic' ? { type: 'topic', id } : { type: 'tag', id };
+  const nm = id => f.mode === 'topic' ? tName(id) : '#' + id;
+  const bucket = f.win === '1h' ? 'minute' : f.bucket === 'minute' && f.win === '7d' ? 'hour' : f.bucket;
+  const ser = f.labels.map(id => ({ key: id, label: nm(id), color: slotFor(id), pts: series(E(id), 'posts', f.win, bucket) }));
+  const tops = pool_.map(id => ({ id, v: total(series(E(id), 'posts', f.win, 'hour')) })).sort((a, b) => b.v - a.v || (a.id < b.id ? -1 : 1)).slice(0, f.topN);
+  const fb = `<div class="fbar">${seg('Chế độ', 'tMode', [{ v: 'topic', l: 'Chủ đề' }, { v: 'tag', l: 'Hashtag' }], f.mode)}
+    ${seg('Thời gian', 'tWin', [{ v: '1h', l: '1 giờ' }, { v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }, { v: 'custom', l: 'Tùy chọn', dis: 'Bản demo chưa mở chọn ngày' }], f.win)}
+    ${seg('Độ chi tiết', 'tBucket', [{ v: 'minute', l: 'Phút', dis: f.win === '7d' ? 'Phút chỉ dùng cho khoảng ≤ 24 giờ' : '' }, { v: 'hour', l: 'Giờ', dis: f.win === '1h' ? 'Khoảng 1 giờ chỉ có 1 khung giờ' : '' }], bucket)}
+    ${seg('Top N', 'tTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }, { v: 20, l: '20' }], f.topN)}</div>`;
+  const chips = `<div class="fgrp"><span>${f.mode === 'topic' ? 'Chủ đề trên biểu đồ' : 'Hashtag trên biểu đồ'} (tối đa 5, bấm Top N để thêm)</span><div class="terms">${f.labels.map(id => `<span class="tchip"><i class="dot" style="background:${slotFor(id)}"></i>${esc(nm(id))}<button type="button" data-act="tLabelDel" data-arg="${esc(id)}" aria-label="Bỏ ${esc(nm(id))}">${I('x', 12)}</button></span>`).join('') || '<span class="muted">Chưa chọn nhãn nào; bấm một hàng ở Top N.</span>'}</div></div>`;
+  const kpis = `<div class="kpis">${ser.map(s => `<div class="kpi" style="cursor:default"><span class="k-l"><i class="dot" style="background:${s.color}"></i><span>${esc(s.label)}</span></span><span class="k-v">${fmtInt(total(s.pts))}</span><span class="k-s">Bài mới · ${WIN[f.win].l}</span></div>`).join('')}</div>`;
+  const line = card({ id: 'br1-line', title: 'Bài mới theo thời gian', sub: `Bài mới / ${bucket === 'hour' ? 'giờ' : 'phút'} · ${WIN[f.win].l} · ${tzLabel()}`, pills: [pillPartial(), pillGap(f.win)], legend: legend(ser.map(s => ({ c: s.color, l: s.label }))),
+    body: ser.length ? chartDiv('br1-line', 300, 'Đường bài mới theo thời gian', w => lineSVG({ series: ser, unit: 'Bài mới', labels: w > 560, drill: k => ({ kind: 'bucket', ent: E(f.labels[0]), label: nm(f.labels[0]), all: f.labels.map(id => ({ e: E(id), l: nm(id), v: ser.find(s => s.key === id).pts[k].v })), t: ser[0].pts[k].t, dur: ser[0].pts[k].dur }) }, w, 300)) : '<div class="empty">Chọn ít nhất một nhãn.</div>',
+    table: ser.length ? table([{ k: 'b', l: 'Khung' }, ...ser.map((s, i) => ({ k: 's' + i, l: esc(s.label), n: 1 }))], ser[0].pts.slice(-48).map((p, r0) => { const r = ser[0].pts.length - Math.min(48, ser[0].pts.length) + r0; return { b: bucketLabel(p, tz), ...Object.fromEntries(ser.map((s, i) => ['s' + i, s.pts[r].v == null ? (s.pts[r].st === 'notyet' ? 'Chưa áp dụng quy tắc' : 'Thiếu dữ liệu') : fmtInt(s.pts[r].v)])) }; })) : '',
+    foot: 'Đếm bài mới (post-create) theo thời điểm sự kiện; sửa/xóa bài không làm tăng/giảm số này. Đường thể hiện diễn biến lượng bài, chưa phải phát hiện xu hướng. Bấm một khung để xem bài làm căn cứ.' });
+  const bar = card({ id: 'br1-top', title: `Top ${f.topN} ${f.mode === 'topic' ? 'chủ đề' : 'hashtag'} theo số bài mới`, sub: `Tổng bài mới trong ${WIN[f.win].l}; bấm để thêm vào biểu đồ`,
+    body: bars(tops.map(r => ({ l: nm(r.id), v: r.v, act: 'tLabelAdd', arg: r.id, on: f.labels.includes(r.id), dot: f.labels.includes(r.id) ? slotFor(r.id) : '' })), { unit: 'Bài mới' }),
+    table: table([{ k: 'r', l: '#' }, { k: 'l', l: 'Nhãn' }, { k: 'v', l: 'Bài mới', n: 1 }], tops.map((r, i) => ({ r: i + 1, l: esc(nm(r.id)), v: fmtInt(r.v) }))),
+    foot: 'Không cộng các nhãn thành tổng toàn tập vì một bài có thể mang nhiều nhãn.' });
+  PAGE_HTML = header('Chủ đề & hashtag', 'Chủ đề/hashtag nào có nhiều bài mới, số bài thay đổi thế nào theo thời gian?', `<b>${f.mode === 'topic' ? 'Chủ đề' : 'Hashtag'}</b> · ${f.labels.map(esc).map(x => f.mode === 'tag' ? '#' + x : esc(tName(x))).join(', ') || 'chưa chọn'} · ${WIN[f.win].l} · theo ${bucket === 'hour' ? 'giờ' : 'phút'} · ${tzLabel()}`,
+    `<p class="applied">Trang này không lọc theo ngôn ngữ vì nguồn số liệu BR1 không giữ ngôn ngữ.</p>`)
+    + fb + chips + kpis + `<div class="split">${line}${bar}</div>`
+    + `<div class="grid3">${card({ id: 'br1-prop', title: 'Tăng trưởng và phát hiện xu hướng', pills: [pillProp('Đề xuất · chưa chốt công thức')], body: '<p class="muted">Công thức đề xuất: so với kỳ trước cùng độ dài, cùng phạm vi và độ phủ (ví dụ 10 → 15 = +50%). Kỳ trước bằng 0 hiện “Chưa có nền so sánh”. Số tác giả khác nhau cũng chưa có trong nguồn hiện tại.</p>' })}</div>`;
+}
+
+/* ---------- BR2 ---------- */
+function pWatch() {
+  const f = S.f.watch, sel = S.sel, tz = tzOf();
+  if (!sel.watchlists.length) {
+    PAGE_HTML = header('Watchlist', 'Số mention của watchlist đang tăng hay giảm, hiện còn bao nhiêu mention trong tập đã theo dõi?', '') + `<div class="empty"><b>Bạn chưa có watchlist</b><span>Thêm watchlist ở Quản lý chủ đề & watchlist, hoặc dùng mẫu có sẵn.</span><div style="display:flex;gap:8px;flex-wrap:wrap">${Object.values(WATCH).map(w => `<button type="button" class="btn btn-sec" data-act="wlQuick" data-arg="${w.id}">Thêm ${w.name}</button>`).join('')}</div></div>`;
+    return;
+  }
+  const wl = sel.watchlists.find(w => w.id === f.id) || sel.watchlists[0], info = watchInfo(wl), h = f.win === '7d' ? 168 : 24;
+  const pts = watchHourly(wl).slice(NH - h).map(p => ({ ...p, dur: HOUR })), bal0 = watchBalance(wl, NH - h);
+  let run = bal0; const stepPts = pts.map(p => { if (run != null && p.v != null) run += p.v; return { ...p, b: run }; });
+  const net = total(pts), neg = pts.filter(p => p.v < 0).length;
+  const matches = allPosts(sel).filter(p => info.keywords.some(k => p.text.toLowerCase().includes(k))).sort((a, b) => b.created - a.created).slice(0, 6);
+  const fb = `<div class="fbar">${seg('Watchlist', 'wSel', sel.watchlists.map(w => ({ v: w.id, l: w.name })), wl.id)}${seg('Thời gian', 'wWin', [{ v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }], f.win)}${seg('Độ chi tiết', 'wB', [{ v: 'hour', l: 'Giờ' }, { v: 'minute', l: 'Phút', dis: 'Bản demo chỉ dựng theo giờ' }], 'hour')}</div>`;
+  const kpi = `<div class="kpis">
+    <div class="kpi" style="cursor:default"><span class="k-l">Mention hiện hành</span><span class="k-v">${bal0 == null ? '–' : fmtInt(run)}</span><span class="k-s">${bal0 == null ? 'Chưa xác nhận số dư đầu kỳ (quy tắc v' + info.version + ' từ ' + fDate(Date.parse(info.effectiveFrom), tz) + ' không xử lý lại lịch sử); chỉ hiển thị biến động' : 'Tính từ khi watchlist có hiệu lực ' + fDate(Date.parse(info.effectiveFrom), tz)}</span></div>
+    <div class="kpi" style="cursor:default"><span class="k-l">Biến động mention ròng</span><span class="k-v">${signed(net)}</span><span class="k-s">${WIN[f.win].l} · ${neg} giờ có biến động âm</span></div>
+    <div class="kpi" style="cursor:default"><span class="k-l">Quy tắc</span><span class="k-v" style="font-size:20px">v${info.version}</span><span class="k-s">${info.keywords.map(k => `<span class="term">${esc(k)}</span>`).join(' ')}</span></div></div>`;
+  const div = card({ id: 'br2-div', title: 'Biến động mention ròng', sub: `Thêm − rút mỗi giờ · ${WIN[f.win].l} · ${tzLabel()}`, pills: [pillPartial(), pillGap(f.win)],
+    legend: legend([{ c: 'var(--pos)', l: 'Tăng ròng' }, { c: 'var(--neg)', l: 'Giảm ròng (bài sửa thành không khớp hoặc bị xóa)' }]),
+    body: chartDiv('br2-div', 260, 'Cột biến động mention ròng quanh mốc 0', w => divSVG(pts, w, 260, k => ({ kind: 'watch', wl, t: pts[k].t, v: pts[k].v }))),
+    table: table([{ k: 'b', l: 'Khung giờ' }, { k: 'v', l: 'Biến động ròng', n: 1 }], pts.slice().reverse().map(p => ({ b: bucketLabel(p, tz), v: p.v == null ? 'Thiếu dữ liệu' : signed(p.v) }))),
+    foot: 'Một giờ có 10 lượt thêm và 8 lượt rút hiện +2, không phải 10. Nguồn hiện chưa tách riêng lượt thêm/rút nên chưa vẽ cột chồng thêm/rút.' });
+  const step = bal0 == null ? card({ id: 'br2-step', title: 'Mention hiện hành theo thời gian', pills: false, body: `<div class="empty"><b>Chưa có số dư đầu kỳ đã xác nhận</b><span>Đường bậc thang chỉ bật khi biết số dư trước khoảng xem; không mặc định bắt đầu từ 0.</span></div>` })
+    : card({ id: 'br2-step', title: 'Mention hiện hành theo thời gian', sub: `Số dư trước khoảng xem ${fmtInt(bal0)} + lũy kế biến động`, body: chartDiv('br2-step', 200, 'Đường bậc thang mention hiện hành', w => stepSVG(stepPts, w, 200)) });
+  const ev = card({ id: 'br2-ev', title: 'Bài khớp watchlist gần đây', sub: 'Lý do khớp được tô sáng', pills: false, body: matches.length ? `<div class="posts">${matches.map(p => postCard(p, { kws: info.keywords })).join('')}</div>` : '<div class="empty">Chưa có bài khớp trong mẫu demo.</div>' });
+  const alert = card({ id: 'br2-alert', title: 'Cảnh báo', pills: [pillProp('Giai đoạn sau')], body: `<p class="muted">Trước khi bật cần chốt chỉ số kích hoạt (số lượt thêm mention, không dùng biến động ròng), baseline, ngưỡng tuyệt đối/tương đối, khoảng nghỉ và bài làm căn cứ. Ví dụ quy tắc giả định: ≥ 10 lượt thêm/giờ và ≥ 2 lần baseline.</p><div class="formgrid" aria-disabled="true">${['Cửa sổ đánh giá', 'Baseline', 'Ngưỡng', 'Khoảng nghỉ'].map((x, i) => `<div><label class="lbl" for="al-${i}">${x}</label><input id="al-${i}" type="text" disabled placeholder="Chưa bật"></div>`).join('')}</div>` });
+  PAGE_HTML = header('Watchlist', 'Số mention của watchlist đang tăng hay giảm, hiện còn bao nhiêu mention trong tập đã theo dõi?', `<b>${esc(wl.name)}</b> · ${WIN[f.win].l} · theo giờ · ${tzLabel()}`,
+    `<p class="applied">Mention là một bài khớp watchlist theo quy tắc từ khóa; khớp nhiều từ khóa vẫn là một mention, và chưa chứng minh bài nói đúng về thương hiệu.</p>`) + fb + kpi + `<div class="split">${div}${step}</div><div class="grid2">${ev}${alert}</div>`;
+}
+
+/* ---------- BR3 ---------- */
+function score(c, w) { return w.like * c.like + w.repost * c.repost + w.reply * c.reply + w.quote * c.quote; }
+function rankPosts(list, from, to, w) { return list.map(p => { const c = countIn(p, from, to); return { p, c, s: score(c, w), tot: c.like + c.repost + c.reply + c.quote }; }).filter(r => r.tot > 0).sort((a, b) => b.s - a.s || (a.p.uri < b.p.uri ? -1 : 1)); }
+const TYPES = [['like', 'Like', 'var(--s1)'], ['repost', 'Repost', 'var(--s2)'], ['reply', 'Reply', 'var(--s3)'], ['quote', 'Quote', 'var(--s4)']];
+function postCard(r, o = {}) {
+  const p = r.p || r, c = r.c, tz = tzOf();
+  let txt = esc(p.text); if (o.kws) for (const k of o.kws) txt = txt.replace(new RegExp(k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
+  const why = [...(o.kws ? o.kws.filter(k => p.text.toLowerCase().includes(k)) : [p.kw]), ...p.tags.map(t => '#' + t)];
+  return `<article class="post"><div class="who"><b>${esc(p.author.name)}</b><span class="muted">@${esc(p.author.handle)}</span><span class="muted">· ${fTime(p.created, tz)} ${fDM(p.created, tz)} · ${p.lang}</span></div>
+    <p class="txt">${txt}</p>
+    ${c ? `<div class="cnt num">${TYPES.map(([k, l]) => `<span>${l} <b>${fmtInt(c[k])}</b></span>`).join('')}${r.s != null ? `<span>Score <b>${fmtDec(r.s, r.s % 1 ? 1 : 0)}</b></span>` : ''}${c.self ? '<span class="muted">gồm 1 lượt tự thích</span>' : ''}</div>` : ''}
+    ${o.compact ? '' : `<div class="why">Lý do khớp: ${why.map(x => `<span class="term">${esc(x)}</span>`).join('')}<span class="mono muted" style="overflow-wrap:anywhere">${esc(p.uri)}</span></div>`}
+    <div><button type="button" class="link sm" data-act="openPost">Mở bài trên Bluesky</button></div></article>`;
+}
+function pPosts() {
+  const f = S.f.posts, sel = S.sel, tz = tzOf(), from = NOW - WIN[f.win].h * HOUR;
+  let list = allPosts(sel), scopeL = 'Toàn tập';
+  if (f.scope === 'topic') { if (!f.id || !topic(f.id)) f.id = sel.topics[0]; list = list.filter(p => p.topics.includes(f.id)); scopeL = 'Chủ đề ' + tName(f.id); }
+  if (f.scope === 'tag') { if (!f.id || !TAGS.some(g => g.id === f.id)) f.id = sel.hashtags[0] || 'ai'; list = list.filter(p => p.tags.includes(f.id)); scopeL = 'Hashtag #' + f.id; }
+  const rows = rankPosts(list, from, NOW, f.w).slice(0, f.topN), mx = Math.max(1, ...rows.map(r => r.s));
+  const st = status(f.win);
+  const scopeOpts = f.scope === 'topic' ? sel.topics.map(id => ({ v: id, l: tName(id) })) : f.scope === 'tag' ? (sel.hashtags.length ? sel.hashtags : ['ai', 'football']).map(id => ({ v: id, l: '#' + id })) : [];
+  const fb = `<div class="fbar">${seg('Phạm vi', 'pScope', [{ v: 'all', l: 'Toàn tập' }, { v: 'topic', l: 'Một chủ đề' }, { v: 'tag', l: 'Một hashtag' }], f.scope)}
+    ${scopeOpts.length ? seg(f.scope === 'topic' ? 'Chủ đề' : 'Hashtag', 'pId', scopeOpts, f.id) : ''}
+    ${seg('Thời gian tương tác', 'pWin', [{ v: '1h', l: '1 giờ' }, { v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }], f.win)}
+    ${seg('Top N', 'pTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }, { v: 20, l: '20' }], f.topN)}
+    <div class="fgrp"><span>Trọng số (số không âm, ít nhất một số > 0)</span><div class="weights">${TYPES.map(([k, l]) => `<div><label class="lbl" for="w-${k}" style="font-size:12px;margin-bottom:2px">${l}</label><input id="w-${k}" type="number" min="0" step="0.5" value="${f.w[k]}" data-change="w:${k}"></div>`).join('')}</div>${f.wErr ? `<p class="note" style="color:var(--crit)">${f.wErr}</p>` : ''}</div></div>`;
+  const rk = card({ id: 'br3-rank', title: `Top ${f.topN} bài theo score`, sub: `score = ${TYPES.map(([k, l]) => `${fmtDec(f.w[k], f.w[k] % 1 ? 1 : 0)}×${l.toLowerCase()}`).join(' + ')}`, pills: [pillPending(f.win)],
+    legend: legend(TYPES.map(([k, l, c]) => ({ c, l: `${l} × trọng số` }))),
+    body: rows.length ? `<div class="bars">${rows.map((r, i) => {
+      const tid = tip(`<div class="tt">${esc(r.p.text.slice(0, 70))}…</div>${TYPES.map(([k, l, c]) => `<div class="tr"><span><i class="dot" style="background:${c}"></i>${l}</span><b class="num">${fmtInt(r.c[k])} × ${fmtDec(f.w[k], f.w[k] % 1 ? 1 : 0)} = ${fmtDec(r.c[k] * f.w[k], 0)}</b></div>`).join('')}<div class="tr"><span>Score</span><b class="num">${fmtDec(r.s, r.s % 1 ? 1 : 0)}</b></div>`);
+      return `<button type="button" class="bar-row" data-tip="${tid}" data-act="pPick" data-arg="${esc(r.p.uri)}" aria-pressed="${f.picked === r.p.uri}"><span class="lab">${i + 1}. ${esc(r.p.text.slice(0, 40))}</span><span class="stack" style="width:${r.s / mx * 100}%">${TYPES.map(([k, l, c]) => r.c[k] * f.w[k] > 0 ? `<i style="flex:${r.c[k] * f.w[k]};background:${c}"></i>` : '').join('')}</span><span class="val">${fmtDec(r.s, r.s % 1 ? 1 : 0)}</span></button>`;
+    }).join('')}</div>` : '<div class="empty">Không có bài nhận tương tác trong khoảng này.</div>',
+    table: table([{ k: 'r', l: '#' }, { k: 't', l: 'Nội dung' }, { k: 'a', l: 'Tác giả' }, { k: 'like', l: 'Like', n: 1 }, { k: 'repost', l: 'Repost', n: 1 }, { k: 'reply', l: 'Reply', n: 1 }, { k: 'quote', l: 'Quote', n: 1 }, { k: 's', l: 'Score', n: 1 }],
+      rows.map((r, i) => ({ r: i + 1, t: esc(r.p.text.slice(0, 48)) + '…', a: '@' + esc(r.p.author.handle), like: fmtInt(r.c.like), repost: fmtInt(r.c.repost), reply: fmtInt(r.c.reply), quote: fmtInt(r.c.quote), s: fmtDec(r.s, r.s % 1 ? 1 : 0) }))),
+    foot: `Xếp theo tương tác phát sinh trong ${WIN[f.win].l}, gồm cả bài tạo từ trước; không phải tổng tương tác cả đời của bài. Có tính lượt tự tương tác của tác giả. Đã có thông tin bài cho ${fmtInt(st.enriched)}/${fmtInt(st.likes)} lượt like quan sát được; ${fmtInt(st.pending)} lượt đang chờ nên thứ hạng có thể đổi khi bổ sung xong.` });
+  const pk = rows.find(r => r.p.uri === f.picked) || rows[0];
+  let detail = '';
+  if (pk) {
+    const hrs = Math.min(WIN[f.win].h, 48), pts = []; for (let k = hrs; k > 0; k--) { const a = H0 - (k - 1) * HOUR, c = countIn(pk.p, a, Math.min(a + HOUR, NOW)); pts.push({ t: a, v: c.like + c.repost + c.reply + c.quote, st: k === 1 ? 'partial' : 'ok', dur: HOUR }); }
+    detail = card({ id: 'br3-detail', title: 'Chi tiết bài đang chọn', sub: 'Số lượt thô, không nhân trọng số', pills: false,
+      body: postCard(pk) + bars(TYPES.map(([k, l, c]) => ({ l, v: pk.c[k] })), { unit: 'Lượt' }) + `<p class="sec-t" style="margin-top:6px">Tương tác theo giờ${hrs < WIN[f.win].h ? ' · 48 giờ gần nhất' : ''}</p>` + chartDiv('br3-ps', 160, 'Tương tác theo giờ của bài', w => lineSVG({ series: [{ key: 'p', label: 'Tương tác', color: 'var(--s1)', pts }], unit: 'Tương tác' }, w, 160)) });
+  }
+  PAGE_HTML = header('Bài nổi bật', 'Bài nào nhận nhiều tương tác trong khoảng đang xem, theo toàn tập hoặc một nhãn?', `<b>${esc(scopeL)}</b> · tương tác trong ${WIN[f.win].l} · Top ${f.topN} · ${tzLabel()}`,
+    `<p class="applied">Chưa lọc theo ngôn ngữ, thời gian tạo bài hoặc giao nhiều nhãn vì nguồn số liệu chưa hỗ trợ.</p>`) + fb + `<div class="split">${rk}${detail}</div>`;
+}
+
+/* ---------- BR4 ---------- */
+function pLangs() {
+  const f = S.f.langs, sel = S.sel, tz = tzOf();
+  const allAgg = LANGS.map(l => langAgg(l.id, f.win)), totPosts = allAgg.reduce((s, a) => s + a.posts, 0), unk = allAgg.find(a => a.id === 'unknown');
+  const shown = allAgg.filter(a => sel.languages.includes(a.id) || a.id === 'unknown').filter(a => f.showUnknown || a.id !== 'unknown');
+  const M = { posts: ['Bài mới', a => a.posts, fmtInt], active: ['Bài có hoạt động', a => a.active, fmtInt], authors: ['Tác giả có hoạt động', a => a.authors, fmtInt], inter: ['Tương tác', a => a.inter, fmtInt], avg: ['Tương tác/bài có hoạt động', a => a.avg, x => fmtDec(x, 2)], rate: ['Tỷ lệ phản hồi', a => a.rate, x => fmtPct(x, 1)] };
+  const [mL, mF, mFmt] = M[f.metric], sorted = shown.slice().sort((a, b) => (mF(b) ?? -1) - (mF(a) ?? -1));
+  if (!shown.some(a => a.id === f.focus)) f.focus = sorted[0] ? sorted[0].id : 'en';
+  const lineIds = [...sel.languages.filter(id => id !== 'unknown'), 'unknown'].filter(id => shown.some(a => a.id === id)).slice(0, 5);
+  const LSLOT = id => SLOT[Math.max(0, lineIds.indexOf(id))], lineMetric = f.metric === 'inter' ? 'inter' : 'posts';
+  const ser = lineIds.map(id => ({ key: id, label: id, color: LSLOT(id), pts: series({ type: 'lang', id }, lineMetric, f.win, f.win === '1h' ? 'minute' : 'hour') }));
+  const tags = langTags(f.focus, f.win).slice(0, f.topN);
+  const fb = `<div class="fbar">${seg('Chỉ số so sánh', 'lMetric', Object.entries(M).map(([k, v]) => ({ v: k, l: v[0] })), f.metric)}${seg('Thời gian', 'lWin', [{ v: '1h', l: '1 giờ' }, { v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }], f.win)}
+    ${seg('unknown', 'lUnk', [{ v: 'on', l: 'Hiện' }, { v: 'off', l: 'Ẩn' }], f.showUnknown ? 'on' : 'off')}${seg('Top N hashtag', 'lTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }, { v: 20, l: '20' }], f.topN)}</div>`;
+  const bar = card({ id: 'br4-bar', title: `${mL} theo ngôn ngữ`, sub: `${WIN[f.win].l} · một chỉ số mỗi biểu đồ`, pills: [pillPending(f.win), `<span class="pill">unknown: ${fmtPct(unk.posts / totPosts, 1)} bài mới (trên toàn bộ kết quả)</span>`],
+    body: bars(sorted.map(a => ({ l: a.label, v: mF(a) ?? 0, vt: mF(a) == null ? 'Chưa đủ dữ liệu' : mFmt(mF(a)), act: 'lFocus', arg: a.id, on: a.id === f.focus, tipx: `<div class="muted">${f.metric === 'rate' ? `${fmtInt(a.resp)} bài có reply/quote ÷ ${fmtInt(a.active)} bài có hoạt động` : f.metric === 'avg' ? `${fmtInt(a.inter)} tương tác ÷ ${fmtInt(a.active)} bài có hoạt động` : ''}</div>` })), { unit: mL }),
+    foot: 'Ngôn ngữ lấy từ khai báo của bài (mã đầu tiên), không phải nhận diện tự động và không suy ra quốc gia. Tương tác được tính theo ngôn ngữ của bài nhận tương tác.' });
+  const tbl = card({ id: 'br4-table', title: 'Bảng tổng hợp theo ngôn ngữ', sub: 'Đủ mẫu số để kiểm tra từng tỷ lệ', pills: false,
+    body: `<div class="tbl-wrap">${table([{ k: 'l', l: 'Ngôn ngữ' }, { k: 'p', l: 'Bài mới', n: 1 }, { k: 'a', l: 'Bài có hoạt động', n: 1 }, { k: 'au', l: 'Tác giả có hoạt động', n: 1 }, { k: 'i', l: 'Tương tác', n: 1 }, { k: 'avg', l: 'Tương tác/bài có hoạt động', n: 1 }, { k: 'r', l: 'Tỷ lệ phản hồi', n: 1 }],
+      sorted.map(a => ({ l: esc(a.label), p: fmtInt(a.posts), a: fmtInt(a.active), au: fmtInt(a.authors), i: fmtInt(a.inter), avg: a.avg == null ? 'Chưa đủ dữ liệu' : fmtDec(a.avg, 2), r: a.rate == null ? 'Chưa đủ dữ liệu' : fmtPct(a.rate, 1) })))}</div>`,
+    foot: 'Bài có hoạt động = bài tạo mới hoặc nhận tương tác trong khoảng xem. Tỷ lệ phản hồi = bài có ≥ 1 reply hoặc quote ÷ bài có hoạt động; like/repost không tính là phản hồi. Không cộng số tác giả giữa các ngôn ngữ.' });
+  const line = card({ id: 'br4-line', title: `${lineMetric === 'inter' ? 'Tương tác' : 'Bài mới'} theo thời gian, ${lineIds.length} ngôn ngữ dẫn đầu`, sub: `${WIN[f.win].l} · tối đa 5 đường`, pills: [pillPartial(), pillGap(f.win)], legend: legend(ser.map(s => ({ c: s.color, l: s.label }))),
+    foot: 'Màu gắn với từng ngôn ngữ theo thứ tự bạn chọn, không đổi khi thứ hạng thay đổi.',
+    body: chartDiv('br4-line', 240, 'Đường theo ngôn ngữ', w => lineSVG({ series: ser, unit: lineMetric === 'inter' ? 'Tương tác' : 'Bài mới', labels: w > 520 && ser.length <= 4 }, w, 240)) });
+  const tg = card({ id: 'br4-tags', title: `Top hashtag · ${f.focus}`, sub: 'Số bài có hoạt động chứa hashtag · bấm thanh ở biểu đồ trên để đổi ngôn ngữ', pills: false,
+    body: `<div class="seg" role="group" aria-label="Ngôn ngữ của Top hashtag" style="margin-bottom:4px">${sorted.map(a => `<button type="button" data-act="lFocus" data-arg="${a.id}" aria-pressed="${a.id === f.focus}">${a.id}</button>`).join('')}</div>` + bars(tags.map(t => ({ l: '#' + t.id, v: t.v })), { unit: 'Bài có hoạt động', color: 'var(--s1)' }),
+    foot: 'Bảng ngôn ngữ–hashtag chỉ đủ cho Top hashtag; không dùng hashtag để lọc lại toàn bộ chỉ số của trang.' });
+  PAGE_HTML = header('Ngôn ngữ', 'Nhóm ngôn ngữ nào hoạt động nhiều, nhận tương tác và phản hồi ra sao?', `<b>${shown.length} ngôn ngữ</b> · ${WIN[f.win].l} · ${tzLabel()} · toàn tập`, `<p class="applied">Trang này không lọc theo chủ đề vì nguồn số liệu BR4 không giữ chủ đề. Dữ liệu quan sát của dự án có thiên lệch về bài đang nhận tương tác.</p>`)
+    + fb + `<div class="split">${bar}${tg}</div>` + tbl + line;
+}
+
+/* ---------- BR5 ---------- */
+function heatGrid(H, mini, metricL = 'Bài mới') {
+  const f = S.f.hours, tz = tzOf();
+  let out = `<div style="overflow-x:auto"><div class="heat" role="grid" aria-label="Heatmap thứ × giờ"><span></span>${Array.from({ length: 24 }, (_, h) => `<span class="hx">${h % (mini ? 6 : 3) === 0 ? pad(h) : ''}</span>`).join('')}`;
+  H.cells.forEach((row, r) => {
+    out += `<span class="hl">${WDS[r]}</span>`;
+    row.forEach(c => {
+      const pct = c.avg == null ? null : H.max ? c.avg / H.max : 0;
+      const bg = c.avg == null ? '' : `background:color-mix(in oklab,var(--seq-hi) ${Math.round(8 + pct * 92)}%,var(--seq-lo))`;
+      const tid = tip(`<div class="tt">${WD[r]}, ${pad(c.h)}:00–${pad((c.h + 1) % 24)}:00 · ${tzLabel()}</div>${c.avg == null ? '<div>Chưa có lần quan sát đủ (ô xám)</div>' : `<div class="tr"><span>${metricL} trung bình</span><b class="num">${fmtDec(c.avg, 1)}</b></div><div class="tr"><span>Tổng các lần đủ dữ liệu</span><b class="num">${fmtInt(c.sum)}</b></div>`}<div class="tr"><span>Lần quan sát đủ</span><b class="num">${c.cov}</b></div>${c.excl.length ? `<div class="muted">${c.excl.length} lần bị loại vì thiếu dữ liệu</div>` : ''}`);
+      out += `<button type="button" class="hc ${c.avg == null ? 'hatch' : ''}" style="${bg}" data-tip="${tid}" ${mini ? `data-act="nav" data-arg="hours"` : `data-act="hCell" data-arg="${c.r}:${c.h}"`} aria-pressed="${!mini && f.cell === c.r + ':' + c.h}" aria-label="${WD[r]} ${c.h} giờ: ${c.avg == null ? 'chưa đủ dữ liệu' : fmtDec(c.avg, 1)}"></button>`;
+    });
+  });
+  out += `</div></div><div class="ramp"><span>Thấp</span><i></i><span>Cao (${fmtDec(H.max, 0)})</span><b class="hatch"></b><span>Chưa có lần quan sát đủ</span></div>`;
+  return out;
+}
+function pHours() {
+  const f = S.f.hours, sel = S.sel, tz = tzOf();
+  let e = { type: 'all' }, scopeL = 'Toàn tập';
+  if (f.type === 'lang') { if (!LANGS.some(l => l.id === f.id)) f.id = 'en'; e = { type: 'lang', id: f.id }; scopeL = 'Ngôn ngữ ' + f.id; }
+  if (f.type === 'tag') { if (!TAGS.some(g => g.id === f.id)) f.id = sel.hashtags[0] || 'ai'; e = { type: 'tag', id: f.id }; scopeL = 'Hashtag #' + f.id; }
+  if (f.type === 'topic') { if (!topic(f.id)) f.id = sel.topics[0]; e = { type: 'topic', id: f.id }; scopeL = 'Chủ đề ' + tName(f.id); }
+  const metricL = f.metric === 'posts' ? 'Bài mới' : 'Tương tác', H = heat(e, f.days, tz, f.metric === 'posts' ? 'posts' : 'inter');
+  const enough = H.coveredDays >= 7;
+  const idOpts = f.type === 'lang' ? sel.languages.filter(x => x !== 'unknown').map(id => ({ v: id, l: id })) : f.type === 'tag' ? (sel.hashtags.length ? sel.hashtags : ['ai', 'football']).map(id => ({ v: id, l: '#' + id })) : f.type === 'topic' ? sel.topics.map(id => ({ v: id, l: tName(id) })) : [];
+  const fb = `<div class="fbar">${seg('Phạm vi (chọn một)', 'hType', [{ v: 'all', l: 'Toàn tập' }, { v: 'lang', l: 'Ngôn ngữ' }, { v: 'tag', l: 'Hashtag' }, { v: 'topic', l: 'Chủ đề' }], f.type)}
+    ${idOpts.length ? seg('Giá trị', 'hId', idOpts, f.id) : ''}${seg('Khoảng quan sát', 'hDays', [{ v: 7, l: '7 ngày' }, { v: 14, l: '14 ngày' }, { v: 28, l: '28 ngày' }], f.days)}
+    ${seg('Chỉ số', 'hMetric', [{ v: 'posts', l: 'Bài mới trung bình' }, { v: 'inter', l: 'Tương tác trung bình' }], f.metric)}${seg('Múi giờ', 'hTz', Object.entries(TZ).map(([k, v]) => ({ v: k, l: v.label })), tzOf())}${seg('Top', 'hTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }], f.topN)}</div>`;
+  const all = H.cells.flat().filter(c => c.avg != null).sort((a, b) => b.avg - a.avg).slice(0, f.topN);
+  const hm = card({ id: 'br5-heat', title: `Khung giờ hoạt động · ${esc(scopeL)}`, sub: `${metricL} trung bình mỗi lần quan sát đủ · ${f.days} ngày (${fDate(H.from, tz)}–${fDate(H.to, tz)}) · ${tzLabel()}`, pills: [`<span class="pill gap"><i class="hatch" style="width:12px;height:12px;border-radius:2px;display:inline-block"></i> ${fDM(GAP[0], tz)} ${fTime(GAP[0], tz)}–${fTime(GAP[1], tz)} bị loại khỏi trung bình</span>`],
+    body: (enough ? '' : `<p class="callout">${I('alert', 18)} <span><b>Chưa đủ dữ liệu để xếp hạng.</b> Phạm vi này mới có ${H.coveredDays} ngày quan sát; cần ít nhất 7 ngày. Ô hiện ra chỉ để tham khảo.</span></p>`) + `<div style="${enough ? '' : 'opacity:.55'}">${heatGrid(H, false, metricL)}</div>`,
+    table: table([{ k: 'd', l: 'Thứ' }, ...Array.from({ length: 24 }, (_, h) => ({ k: 'h' + h, l: pad(h), n: 1 }))], H.cells.map((row, r) => ({ d: WDS[r], ...Object.fromEntries(row.map(c => ['h' + c.h, c.avg == null ? '–' : fmtDec(c.avg, 0)])) }))),
+    foot: 'Trung bình = tổng trong các lần quan sát đủ ÷ số lần quan sát đủ. Giờ thu thập đủ mà không có hoạt động góp 0; giờ bị gián đoạn bị loại cả tử số lẫn mẫu số. Màn hình này cho biết nhịp hoạt động thường gặp, chưa chứng minh giờ đăng sẽ nhận nhiều tương tác hơn.' });
+  let cellD = '';
+  if (f.cell) {
+    const [r, h] = f.cell.split(':').map(Number), c = H.cells[r][h];
+    cellD = card({ id: 'br5-cell', title: `${WD[r]}, ${pad(h)}:00–${pad((h + 1) % 24)}:00`, sub: 'Các ngày đóng góp và ngày bị loại', pills: false,
+      body: `<dl class="decomp"><dt>${metricL} trung bình</dt><dd>${c.avg == null ? 'Chưa đủ dữ liệu' : fmtDec(c.avg, 1)}</dd><dt>Tổng</dt><dd>${fmtInt(c.sum)}</dd><dt>Lần quan sát đủ</dt><dd>${c.cov}</dd></dl>
+      <div class="tbl-wrap">${table([{ k: 'd', l: 'Ngày' }, { k: 'v', l: metricL, n: 1 }, { k: 's', l: 'Trạng thái' }], [...c.days.map(([d, v]) => ({ d, v: fmtInt(v), s: 'Đủ dữ liệu' })), ...c.excl.map(([d, why]) => ({ d, v: '–', s: why }))])}</div>` });
+  }
+  const top = card({ id: 'br5-top', title: `Top ${f.topN} khung giờ`, sub: 'Sắp theo chỉ số đang chọn', pills: false,
+    body: enough ? `<div class="tbl-wrap">${table([{ k: 'r', l: '#' }, { k: 'w', l: 'Thứ' }, { k: 'h', l: 'Giờ' }, { k: 'v', l: 'Trung bình', n: 1 }, { k: 'c', l: 'Lần quan sát đủ', n: 1 }], all.map((c, i) => ({ r: i + 1, w: WD[c.r], h: `${pad(c.h)}:00–${pad((c.h + 1) % 24)}:00`, v: fmtDec(c.avg, 1), c: c.cov })))}</div>` : '<div class="empty"><b>Chưa đủ dữ liệu để xếp hạng</b><span>Khoảng dưới 7 ngày không có xếp hạng chính thức.</span></div>' });
+  PAGE_HTML = header('Khung giờ hoạt động', 'Trong dữ liệu đã quan sát, khung thứ–giờ nào thường có nhiều hoạt động?', `<b>${esc(scopeL)}</b> · ${f.days} ngày · ${metricL.toLowerCase()} trung bình · ${tzLabel()}`, `<p class="applied">Chỉ chọn một phạm vi; chưa kết hợp chủ đề + ngôn ngữ hoặc hashtag + ngôn ngữ.</p>`)
+    + fb + `<div class="split">${hm}<div style="display:flex;flex-direction:column;gap:20px">${top}${cellD || card({ id: 'br5-hint', title: 'Chi tiết ô', pills: false, body: '<p class="muted">Bấm một ô trên heatmap để xem các ngày đóng góp và các ngày bị loại vì thiếu dữ liệu.</p>' })}</div></div>`;
+}
+
+/* ---------- BR6 ---------- */
+function pAuthors() {
+  const f = S.f.authors, sel = S.sel, tz = tzOf();
+  if (!f.topic || !sel.topics.includes(f.topic)) f.topic = sel.topics[0];
+  const M = { inter: 'Tương tác mới', posts: 'Bài mới', engagers: 'Tài khoản tương tác khác nhau' };
+  const rows = authorStats(f.topic, f.win).sort((a, b) => b[f.metric] - a[f.metric] || (a.did < b.did ? -1 : 1)).slice(0, f.topN);
+  if (!rows.some(r => r.did === f.picked)) f.picked = rows[0] && rows[0].did;
+  const fb = `<div class="fbar">${seg('Chủ đề (bắt buộc)', 'aTopic', sel.topics.map(id => ({ v: id, l: tName(id) })), f.topic)}${seg('Thời gian', 'aWin', [{ v: '1h', l: '1 giờ' }, { v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }], f.win)}
+    ${seg('Xếp theo', 'aMetric', Object.entries(M).map(([k, l]) => ({ v: k, l })), f.metric)}${seg('Top N', 'aTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }, { v: 20, l: '20' }], f.topN)}</div>`;
+  const bar = card({ id: 'br6-bar', title: `Top ${f.topN} tác giả theo ${M[f.metric].toLowerCase()}`, sub: `${tName(f.topic)} · ${WIN[f.win].l} · bấm để xem chi tiết`, pills: [pillPending(f.win)],
+    body: bars(rows.map(a => ({ l: `${a.name} @${a.handle}`, v: a[f.metric], act: 'aPick', arg: a.did, on: a.did === f.picked, tipx: `<div class="tr"><span>Bài mới</span><b class="num">${fmtInt(a.posts)}</b></div><div class="tr"><span>Tương tác mới</span><b class="num">${fmtInt(a.inter)}</b></div><div class="tr"><span>Tài khoản tương tác khác nhau</span><b class="num">${fmtInt(a.engagers)}</b></div>` })), { unit: M[f.metric] }),
+    table: table([{ k: 'r', l: '#' }, { k: 'a', l: 'Tác giả' }, { k: 'p', l: 'Bài mới', n: 1 }, { k: 'i', l: 'Tương tác mới', n: 1 }, { k: 'e', l: 'Tài khoản tương tác khác nhau', n: 1 }], rows.map((a, i) => ({ r: i + 1, a: `${esc(a.name)} <span class="mono muted">${esc(a.did)}</span>`, p: fmtInt(a.posts), i: fmtInt(a.inter), e: fmtInt(a.engagers) }))),
+    foot: 'Tác giả được xếp hạng là người nhận tương tác trên bài của mình; đã loại tự tương tác. Một tài khoản tương tác nhiều lần chỉ tính một lần trong “Tài khoản tương tác khác nhau”, đếm theo DID. Đây không phải điểm ảnh hưởng tổng quát.' });
+  const a = rows.find(r => r.did === f.picked);
+  let det = '';
+  if (a) {
+    const tot = authorStats(f.topic, f.win).find(x => x.did === a.did), bk = f.win === '1h' ? 'minute' : 'hour';
+    const tp = series({ type: 'topic', id: f.topic }, 'posts', f.win, bk), tTot = Math.max(1, total(tp)), ti = series({ type: 'topic', id: f.topic }, 'inter', f.win, bk), iTot = Math.max(1, total(ti));
+    const pp = tp.map(p => ({ ...p, v: p.v == null ? null : Math.round(p.v / tTot * tot.posts * (.6 + .8 * h01(a.did + p.t))) })), ip = ti.map(p => ({ ...p, v: p.v == null ? null : Math.round(p.v / iTot * tot.inter * (.6 + .8 * h01(a.did + 'i' + p.t))) }));
+    det = card({ id: 'br6-det', title: `${esc(a.name)}`, sub: `@${esc(a.handle)} · ${tName(f.topic)}`, pills: false,
+      body: `<p class="mono muted" style="overflow-wrap:anywhere">${esc(a.did)}</p><dl class="decomp"><dt>Bài mới</dt><dd>${fmtInt(tot.posts)}</dd><dt>Tương tác mới nhận được</dt><dd>${fmtInt(tot.inter)}</dd><dt>Tài khoản tương tác khác nhau</dt><dd>${fmtInt(tot.engagers)}</dd><dt>Tự tương tác đã loại</dt><dd>${fmtInt(tot.selfExcluded)}</dd></dl>
+      ${tot.posts === 0 && tot.inter > 0 ? '<p class="note">' + I('info', 16) + ' Không có bài mới nhưng bài cũ vẫn nhận tương tác; không chia tương tác cho số bài mới.</p>' : ''}
+      <p class="sec-t">Bài mới</p>${chartDiv('br6-p', 130, 'Bài mới của tác giả theo thời gian', w => lineSVG({ series: [{ key: 'p', label: 'Bài mới', color: 'var(--s1)', pts: pp }], unit: 'Bài mới' }, w, 130))}
+      <p class="sec-t">Tương tác mới</p>${chartDiv('br6-i', 130, 'Tương tác mới của tác giả theo thời gian', w => lineSVG({ series: [{ key: 'i', label: 'Tương tác', color: 'var(--s2)', pts: ip }], unit: 'Tương tác mới' }, w, 130))}
+      <p class="foot">Hai biểu đồ tách riêng, cùng trục thời gian, để hai thang giá trị không làm khó đọc.</p>` });
+  }
+  PAGE_HTML = header('Tác giả theo chủ đề', 'Trong một chủ đề, ai đăng nhiều bài mới, nhận nhiều tương tác hoặc thu hút nhiều tài khoản tương tác khác nhau?', `<b>${esc(tName(f.topic))}</b> · ${WIN[f.win].l} · xếp theo ${M[f.metric].toLowerCase()} · ${tzLabel()}`, `<p class="applied">Chưa lọc theo ngôn ngữ, loại tương tác hoặc bật tự tương tác vì nguồn số liệu BR6 chưa hỗ trợ.</p>`)
+    + fb + `<div class="split">${bar}${det}</div>`;
+}
+
+/* ---------- Manage ---------- */
+function pManage() {
+  const sel = S.sel, tz = tzOf();
+  const rows = sel.topics.map((id, k) => { const t = topic(id); return `<div class="rrow"><div style="display:flex;gap:8px;align-items:center"><i class="dot" style="background:${SLOT[k]}"></i><b>${esc(t.name)}</b></div>
+    <div style="display:flex;flex-direction:column;gap:6px"><div class="terms">${[...t.kw, ...(t.tags || []).map(x => '#' + x)].map(x => `<span class="term">${esc(x)}</span>`).join('')}</div>
+    <span class="tmeta">${t.custom ? `Chủ đề riêng · quy tắc v${t.version}, có hiệu lực từ ${fTime(Date.parse(t.effectiveFrom), tz)} ${fDate(Date.parse(t.effectiveFrom), tz)}` : `Danh mục dùng chung · có dữ liệu từ ${fDate(Date.parse(t.since + 'T00:00:00+07:00'), tz)}`}</span>
+    ${S.editing === id ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 220px"><label class="lbl" for="e-kw">Thêm từ khóa</label><input id="e-kw" type="text" data-input="ekw" value="${esc(S.ekw || '')}" placeholder="từ khóa mới"></div><button type="button" class="btn" data-act="saveRule" data-arg="${id}">Lưu thành v${(t.version || 1) + 1} từ bây giờ</button></div><p class="note">${I('clock', 16)} Phiên bản mới áp dụng từ ${fTime(NOW, tz)} ${fDate(NOW, tz)}; số liệu trước đó giữ theo quy tắc cũ, không tự phân loại lại lịch sử.</p>` : ''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">${t.custom ? `<button type="button" class="btn-ghost sm" data-act="editRule" data-arg="${id}">Sửa quy tắc</button>` : `<button type="button" class="btn-ghost sm" data-act="proposeRule">Đề xuất thay đổi</button>`}<button type="button" class="btn-ghost sm" data-act="removeTopic" data-arg="${id}" ${sel.topics.length <= 1 ? 'disabled title="Cần giữ ít nhất 1 chủ đề"' : ''}>Bỏ theo dõi</button></div></div>`; }).join('');
+  const wls = sel.watchlists.map(w => { const i = watchInfo(w); return `<div class="rrow"><b>${esc(w.name)}</b><div style="display:flex;flex-direction:column;gap:6px"><div class="terms">${w.keywords.map(x => `<span class="term">${esc(x)}</span>`).join('')}</div><span class="tmeta">Quy tắc v${i.version} · có hiệu lực từ ${fDate(Date.parse(i.effectiveFrom), tz)} · ${i.confirmed ? 'số dư đầu kỳ đã xác nhận' : 'chưa xác nhận số dư đầu kỳ'}</span></div><div><button type="button" class="btn-ghost sm" data-act="wlRemove" data-arg="${w.id}">Xóa</button></div></div>`; }).join('');
+  PAGE_HTML = header('Quản lý chủ đề & watchlist', 'Quy tắc phân loại quyết định bài nào thuộc chủ đề/watchlist. Sửa quy tắc tạo phiên bản mới từ thời điểm lưu.', '')
+    + `<section class="card"><div class="card-h"><h3>Chủ đề đang theo dõi (${sel.topics.length}/5)</h3><button type="button" class="btn btn-sec" data-act="reTopics">${I('plus', 16)} Chọn lại chủ đề</button></div><div class="review">${rows}</div><p class="foot">Danh mục dùng chung do quản trị cập nhật; ai được thay quy tắc và có xử lý lại lịch sử hay không là quyết định nghiệp vụ còn mở.</p></section>`
+    + `<section class="card"><div class="card-h"><h3>Watchlist (${sel.watchlists.length})</h3><button type="button" class="btn btn-sec" data-act="reWatch">${I('plus', 16)} Thêm watchlist</button></div>${sel.watchlists.length ? `<div class="review">${wls}</div>` : '<div class="empty">Chưa có watchlist.</div>'}</section>`
+    + `<section class="card"><h3>Hiển thị</h3><div class="fbar" style="border:0;padding:0">${seg('Mục tiêu (sắp xếp Tổng quan)', 'mPersona', Object.entries(PERSONAS).map(([k, p]) => ({ v: k, l: p.name })), sel.persona)}${seg('Múi giờ', 'mTz', Object.entries(TZ).map(([k, v]) => ({ v: k, l: `${k} (${v.label})` })), sel.timezone)}</div><div class="terms">${LANGS.map(l => `<button type="button" class="chip" data-act="mLang" data-arg="${l.id}" aria-pressed="${sel.languages.includes(l.id)}">${esc(l.label)}</button>`).join('')}</div></section>`;
+}
+
+/* =========================================================
+   8. Drawer: evidence behind a number
+   ========================================================= */
+function viewDrawer() {
+  const d = S.drawer; if (!d) return '';
+  const tz = tzOf(); let head = '', bodyH = '';
+  if (d.kind === 'bucket') {
+    const from = d.t, to = d.t + d.dur, tid = d.ent.type === 'topic' ? d.ent.id : null;
+    let list = allPosts(S.sel).filter(p => d.ent.type === 'topic' ? p.topics.includes(d.ent.id) : p.tags.includes(d.ent.id));
+    const inB = list.filter(p => p.created >= from && p.created < to), sample = inB.length ? inB : list.sort((a, b) => Math.abs(a.created - from) - Math.abs(b.created - from)).slice(0, 4);
+    head = `${esc(d.label || (tid ? tName(tid) : '#' + d.ent.id))} · ${bucketLabel({ t: from, dur: d.dur }, tz)} (${tzLabel()})`;
+    bodyH = `<dl class="decomp">${(d.all || [{ l: d.label, v: null }]).map(x => `<dt>${esc(x.l)}</dt><dd>${x.v == null ? 'Thiếu dữ liệu' : fmtInt(x.v) + ' bài mới'}</dd>`).join('')}</dl>
+      ${inB.length ? '' : `<p class="note">${I('info', 16)} Bản demo không có bài mẫu đúng khung này; hiển thị bài gần khung nhất.</p>`}
+      <div class="posts">${sample.map(p => postCard({ p, c: countIn(p, from, NOW) })).join('')}</div>`;
+  }
+  if (d.kind === 'watch') {
+    const info = watchInfo(d.wl), list = allPosts(S.sel).filter(p => info.keywords.some(k => p.text.toLowerCase().includes(k))).slice(0, 4);
+    head = `${esc(d.wl.name)} · ${bucketLabel({ t: d.t, dur: HOUR }, tz)}`;
+    bodyH = `<dl class="decomp"><dt>Biến động mention ròng</dt><dd>${d.v == null ? 'Thiếu dữ liệu' : signed(d.v)}</dd></dl><p class="note">${I('info', 16)} Nguồn hiện chưa tách lượt thêm/rút, nên chỉ hiển thị biến động ròng.</p><div class="posts">${list.map(p => postCard({ p }, { kws: info.keywords })).join('')}</div>`;
+  }
+  return `<div class="scrim" data-act="closeDrawer"></div><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dr-h"><div class="drawer-h"><div><p class="sec-t">Bài làm căn cứ</p><h3 id="dr-h" style="font-size:17px;margin-top:4px">${head}</h3></div><button type="button" class="iconbtn" data-act="closeDrawer" aria-label="Đóng">${I('x', 18)}</button></div>
+    <div class="drawer-b">${bodyH}<p class="foot">Danh sách căn cứ cần truy vấn dữ liệu chi tiết; bản demo hiển thị bài mẫu. Tương tác đang chờ thông tin bài chưa được tính.</p></div></aside>`;
+}
+
+/* =========================================================
+   9. Render + events
+   ========================================================= */
+const app = document.getElementById('app'), tipEl = document.getElementById('tip'), toastEl = document.getElementById('toast');
+function render(scrollTop) {
+  const ae = document.activeElement, fid = ae && ae.id, sp = ae && 'selectionStart' in ae ? [ae.selectionStart, ae.selectionEnd] : null;
+  CH = {}; TIPS = {}; DRILL = {}; tipSeq = 0;
+  document.body.classList.toggle('auth-mode', S.screen === 'auth');
+  let html =S.screen === 'auth' ? viewAuth() : S.screen === 'onboard' ? viewOnboarding() : viewApp() + viewDrawer();
+  app.innerHTML = html;
+  drawCharts();
+  if (fid) { const el = document.getElementById(fid); if (el) { el.focus({ preventScroll: true }); if (sp && el.setSelectionRange) try { el.setSelectionRange(sp[0], sp[1]); } catch (e) {} } }
+  if (scrollTop) window.scrollTo(0, 0);
+  hideTip();
+}
+function drawCharts() { document.querySelectorAll('[data-chart]').forEach(el => { const fn = CH[el.dataset.chart]; if (fn) el.innerHTML = fn(Math.max(120, Math.floor(el.clientWidth)), el.clientHeight); }); }
+let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(drawCharts, 120); });
+function toast(msg) { toastEl.textContent = msg; toastEl.hidden = false; clearTimeout(toastEl._t); toastEl._t = setTimeout(() => toastEl.hidden = true, 3200); }
+function showTip(el, x, y) { const h = TIPS[el.dataset.tip]; if (!h) return; tipEl.innerHTML = h; tipEl.hidden = false; const r = tipEl.getBoundingClientRect(); let L = x + 14, T = y + 14; if (L + r.width > innerWidth - 8) L = x - r.width - 14; if (T + r.height > innerHeight - 8) T = y - r.height - 14; tipEl.style.left = Math.max(8, L) + 'px'; tipEl.style.top = Math.max(8, T) + 'px'; }
+function hideTip() { tipEl.hidden = true; }
+document.addEventListener('pointermove', e => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) showTip(el, e.clientX, e.clientY); else hideTip(); });
+document.addEventListener('focusin', e => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) { const r = el.getBoundingClientRect(); showTip(el, r.left + r.width / 2, r.top + r.height / 2); } });
+document.addEventListener('focusout', hideTip);
+const nav = (page, params) => {
+  S.page = page; S.menu = false; S.drawer = null; params = params || {};
+  if (page === 'topics' && params.topic) { S.f.topics.mode = 'topic'; S.f.topics.labels = [params.topic, ...S.sel.topics.filter(x => x !== params.topic)].slice(0, 5); }
+  if (page === 'posts' && params.topic) { S.f.posts.scope = 'topic'; S.f.posts.id = params.topic; }
+  if (page === 'authors' && params.topic) S.f.authors.topic = params.topic;
+  if (page === 'hours' && params.topic) { S.f.hours.type = 'topic'; S.f.hours.id = params.topic; }
+  if (page === 'watchlist' && params.watchlist) S.f.watch.id = params.watchlist;
+  render(true);
+};
+function addHashtag(raw) { const D = S.D, h = raw.replace(/^#/, '').trim().toLowerCase().normalize('NFC'); if (h && !D.hashtags.includes(h) && D.hashtags.length < 5) D.hashtags.push(h); }
+const A = {
+  authMode: a => { S.authMode = a; render(); },
+  demoLogin: () => { setSel(clone(DEMO)); S.screen = 'app'; S.page = 'overview'; resetFilters(); render(true); toast('Đã đăng nhập bằng tài khoản demo'); },
+  persona: a => { S.D.persona = a; render(); },
+  toggleTopic: a => { const D = S.D, k = D.topics.indexOf(a); if (k >= 0) { D.topics.splice(k, 1); D.customTopics = D.customTopics.filter(c => c.id !== a); registerCustom(D.customTopics); } else if (D.topics.length < 5) D.topics.push(a); render(); },
+  customOpen: a => { S.custom = { name: '', keywords: a ? [a.toLowerCase()] : [], hashtags: [], test: '', err: '' }; render(); setTimeout(() => { const el = document.getElementById('c-name'); el && el.focus(); }); },
+  customClose: () => { S.custom = null; render(); },
+  cDel: a => { const [k, i] = a.split(':'); S.custom[k === 'kw' ? 'keywords' : 'hashtags'].splice(+i, 1); render(); },
+  customSave: () => {
+    const c = S.custom, D = S.D, name = c.name.trim();
+    if (!name) { c.err = 'Nhập tên chủ đề.'; return render(); }
+    if (TOPICS.some(t => t.name.toLowerCase() === name.toLowerCase())) { c.err = `Đã có chủ đề “${name}” trong danh mục, hãy chọn chủ đề đó.`; return render(); }
+    if (!c.keywords.length && !c.hashtags.length) { c.err = 'Thêm ít nhất một từ khóa hoặc hashtag.'; return render(); }
+    if (D.topics.length >= 5) { c.err = 'Đã đủ 5 chủ đề.'; return render(); }
+    const id = 'custom-' + (D.customTopics.length + 1);
+    D.customTopics.push({ id, name, keywords: c.keywords, hashtags: c.hashtags, effectiveFrom: new Date(NOW).toISOString(), version: 1 }); registerCustom(D.customTopics); D.topics.push(id); S.custom = null; render(); toast(`Đã tạo chủ đề “${name}”, bắt đầu đếm từ ${fTime(NOW, tzOf())}`);
+  },
+  obNext: () => { if (S.step < 4) { S.step++; render(true); } else { S.gen = true; render(true); } },
+  obBack: () => { S.step = Math.max(1, S.step - 1); render(true); },
+  obSkip: () => { S.step = 4; render(true); },
+  obGo: a => { S.step = +a; render(true); },
+  obCancel: () => { if (S.sel) { S.screen = 'app'; registerCustom(S.sel.customTopics); } else { S.screen = 'auth'; } S.gen = false; S.custom = null; render(true); },
+  openDash: () => { const D = S.D; setSel(clone(D)); registerCustom(S.sel.customTopics); S.screen = 'app'; S.page = 'overview'; S.gen = false; resetFilters(); render(true); },
+  tagAdd: a => { addHashtag(a); render(); }, tagDel: a => { S.D.hashtags = S.D.hashtags.filter(x => x !== a); render(); },
+  wlAdd: a => { const w = WATCH[a]; S.D.watchlists.push({ id: w.id, name: w.name, keywords: w.keywords, effectiveFrom: w.effectiveFrom, version: w.version }); render(); },
+  wlDel: a => { S.D.watchlists = S.D.watchlists.filter(w => w.id !== a); render(); },
+  wlCreate: () => { const w = S.wlDraft, kws = w.kw.split(',').map(x => x.trim().toLowerCase()).filter(Boolean); if (!w.name.trim() || !kws.length) return toast('Nhập tên và ít nhất một từ khóa'); S.D.watchlists.push({ id: 'wl-custom-' + (S.D.watchlists.length + 1), name: w.name.trim(), keywords: kws, effectiveFrom: new Date(NOW).toISOString(), version: 1 }); S.wlDraft = { name: '', kw: '' }; render(); },
+  langT: a => { const L = S.D.languages; if (L.includes(a)) { if (L.length > 1) L.splice(L.indexOf(a), 1); else return toast('Cần giữ ít nhất một ngôn ngữ'); } else L.push(a); render(); },
+  tz: a => { S.D.timezone = a; render(); },
+  nav: (a, el) => nav(a, el && el.dataset.params ? JSON.parse(el.dataset.params) : {}),
+  menu: () => { S.menu = !S.menu; render(); },
+  logout: () => { S.screen = 'auth'; S.authMode = 'signin'; S.sel = null; S.menu = false; render(true); },
+  reTopics: () => { S.D = clone(S.sel); S.step = 2; S.q = ''; S.custom = null; S.wlDraft = { name: '', kw: '' }; S.screen = 'onboard'; S.menu = false; render(true); },
+  reWatch: () => { S.D = clone(S.sel); S.step = 3; S.wlDraft = { name: '', kw: '' }; S.screen = 'onboard'; render(true); },
+  tbl: a => { S.tables[a] = !S.tables[a]; render(); },
+  closeDrawer: () => { S.drawer = null; render(); },
+  openPost: () => toast('Bản demo: liên kết bài thật sẽ mở trên bsky.app'),
+  proposeRule: () => toast('Bản demo: đề xuất thay đổi quy tắc sẽ gửi tới quản trị danh mục'),
+  tMode: a => { S.f.topics.mode = a; S.f.topics.labels = null; render(); }, tWin: a => { S.f.topics.win = a; if (a === '1h') S.f.topics.bucket = 'minute'; if (a === '7d') S.f.topics.bucket = 'hour'; render(); },
+  tBucket: a => { S.f.topics.bucket = a; render(); }, tTop: a => { S.f.topics.topN = +a; render(); },
+  tLabelDel: a => { S.f.topics.labels = S.f.topics.labels.filter(x => x !== a); render(); },
+  tLabelAdd: a => { const L = S.f.topics.labels; if (L.includes(a)) S.f.topics.labels = L.filter(x => x !== a); else if (L.length < 5) L.push(a); else toast('Tối đa 5 đường; bỏ bớt một nhãn trước'); render(); },
+  wSel: a => { S.f.watch.id = a; render(); }, wWin: a => { S.f.watch.win = a; render(); }, wB: () => {},
+  wlQuick: a => { A.wlAdd.call(null); },
+  pScope: a => { S.f.posts.scope = a; S.f.posts.id = null; render(); }, pId: a => { S.f.posts.id = a; render(); }, pWin: a => { S.f.posts.win = a; render(); }, pTop: a => { S.f.posts.topN = +a; render(); }, pPick: a => { S.f.posts.picked = a; render(); },
+  lMetric: a => { S.f.langs.metric = a; render(); }, lWin: a => { S.f.langs.win = a; render(); }, lUnk: a => { S.f.langs.showUnknown = a === 'on'; render(); }, lTop: a => { S.f.langs.topN = +a; render(); }, lFocus: a => { S.f.langs.focus = a; render(); },
+  hType: a => { S.f.hours.type = a; S.f.hours.id = null; S.f.hours.cell = null; render(); }, hId: a => { S.f.hours.id = a; S.f.hours.cell = null; render(); }, hDays: a => { S.f.hours.days = +a; render(); }, hMetric: a => { S.f.hours.metric = a; render(); }, hTop: a => { S.f.hours.topN = +a; render(); }, hCell: a => { S.f.hours.cell = a; render(); },
+  hTz: a => { S.sel.timezone = a; render(); },
+  aTopic: a => { S.f.authors.topic = a; S.f.authors.picked = null; render(); }, aWin: a => { S.f.authors.win = a; render(); }, aMetric: a => { S.f.authors.metric = a; render(); }, aTop: a => { S.f.authors.topN = +a; render(); }, aPick: a => { S.f.authors.picked = a; render(); },
+  editRule: a => { S.editing = S.editing === a ? null : a; S.ekw = ''; render(); },
+  saveRule: a => { const c = S.sel.customTopics.find(x => x.id === a), kw = (S.ekw || '').trim().toLowerCase(); if (!kw) return toast('Nhập từ khóa mới'); c.keywords.push(kw); c.version++; c.effectiveFrom = new Date(NOW).toISOString(); registerCustom(S.sel.customTopics); for (const k in CACHE) if (k.includes(a)) delete CACHE[k]; delete PCACHE[a]; S.editing = null; render(); toast(`Đã lưu quy tắc v${c.version}, áp dụng từ ${fTime(NOW, tzOf())}`); },
+  removeTopic: a => { const s = S.sel; if (s.topics.length <= 1) return; s.topics = s.topics.filter(x => x !== a); s.customTopics = s.customTopics.filter(c => c.id !== a); registerCustom(s.customTopics); S.f.topics.labels = null; render(); },
+  wlRemove: a => { S.sel.watchlists = S.sel.watchlists.filter(w => w.id !== a); render(); },
+  mPersona: a => { S.sel.persona = a; render(); }, mTz: a => { S.sel.timezone = a; render(); },
+  mLang: a => { const L = S.sel.languages; if (L.includes(a)) { if (L.length > 1) L.splice(L.indexOf(a), 1); } else L.push(a); render(); },
+};
+A.wlQuick = a => { const w = WATCH[a]; S.sel.watchlists.push({ id: w.id, name: w.name, keywords: w.keywords, effectiveFrom: w.effectiveFrom, version: w.version }); render(); };
+function resetFilters() { S.f.topics.labels = null; S.f.posts.picked = null; S.f.hours.cell = null; S.f.authors.picked = null; S.f.watch.id = null; S.drawer = null; S.tables = {}; }
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-act],[data-drill]');
+  if (!t) { if (S.menu && !e.target.closest('.user')) { S.menu = false; render(); } return; }
+  if (t.dataset.act && A[t.dataset.act]) { e.preventDefault(); A[t.dataset.act](t.dataset.arg, t); return; }
+  if (t.dataset.drill && DRILL[t.dataset.drill]) { S.drawer = DRILL[t.dataset.drill]; render(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if (S.drawer) { S.drawer = null; render(); } else if (S.menu) { S.menu = false; render(); } return; }
+  const t = e.target;
+  if ((e.key === 'Enter' || e.key === ' ') && t.matches && t.matches('[data-drill]:not(button),g[data-tip]')) { e.preventDefault(); if (t.dataset.drill && DRILL[t.dataset.drill]) { S.drawer = DRILL[t.dataset.drill]; render(); } return; }
+  if (e.key === 'Enter' || e.key === ',') {
+    const k = t.dataset && t.dataset.key; if (!k) return; e.preventDefault(); const v = t.value.trim().replace(/,$/, ''); if (!v) return;
+    if (k === 'ckw') { const x = v.toLowerCase().normalize('NFC'); if (x.length >= 2 && !S.custom.keywords.includes(x)) S.custom.keywords.push(x); }
+    if (k === 'ctag') { const x = v.replace(/^#/, '').toLowerCase(); if (x && !S.custom.hashtags.includes(x)) S.custom.hashtags.push(x); }
+    if (k === 'tag') addHashtag(v);
+    t.value = ''; render();
+  }
+});
+document.addEventListener('input', e => {
+  const k = e.target.dataset && e.target.dataset.input; if (!k) return; const v = e.target.value;
+  if (k === 'q') { S.q = v; render(); }
+  if (k === 'cname') S.custom.name = v;
+  if (k === 'ctest') { S.custom.test = v; render(); }
+  if (k === 'wname') S.wlDraft.name = v; if (k === 'wkw') S.wlDraft.kw = v;
+  if (k === 'ekw') S.ekw = v;
+});
+document.addEventListener('change', e => {
+  const k = e.target.dataset && e.target.dataset.change; if (!k || !k.startsWith('w:')) return;
+  const f = S.f.posts, key = k.slice(2), v = parseFloat(String(e.target.value).replace(',', '.'));
+  if (!isFinite(v) || v < 0) { f.wErr = 'Trọng số phải là số hữu hạn không âm.'; return render(); }
+  const next = { ...f.w, [key]: v };
+  if (!Object.values(next).some(x => x > 0)) { f.wErr = 'Cần ít nhất một trọng số lớn hơn 0.'; return render(); }
+  f.w = next; f.wErr = ''; render();
+});
+document.addEventListener('submit', e => {
+  e.preventDefault();
+  const up = S.authMode === 'signup', email = document.getElementById('f-email').value.trim(), pass = document.getElementById('f-pass').value, err = document.getElementById('auth-err');
+  const name = up ? document.getElementById('f-name').value.trim() : '';
+  const msg = up && !name ? 'Nhập tên hiển thị.' : !/^\S+@\S+\.\S+$/.test(email) ? 'Email chưa đúng định dạng, ví dụ ban@congty.vn.' : up && pass.length < 8 ? 'Mật khẩu cần ít nhất 8 ký tự.' : !up && !pass ? 'Nhập mật khẩu.' : '';
+  if (msg) { err.textContent = msg; err.hidden = false; return; }
+  if (up) { S.D = blankDraft(); S.D.user = { name, email }; S.step = 1; S.q = ''; S.custom = null; S.wlDraft = { name: '', kw: '' }; S.screen = 'onboard'; S.sel = null; render(true); }
+  else { const s = clone(DEMO); s.user = { name: email.split('@')[0], email }; setSel(s); S.screen = 'app'; S.page = 'overview'; resetFilters(); render(true); }
+});
+render();
+</script>
+
+</body>
+</html>

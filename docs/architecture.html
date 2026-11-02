@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BlueskyPulse Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+/* Layout: tài liệu kỹ thuật một cột đọc, mục lục dính bên trái trên màn rộng; sơ đồ và bảng cuộn ngang trong khung riêng. */
+:root {
+  --bg: #f6f8fb;
+  --surface: #ffffff;
+  --ink: #15202e;
+  --muted: #536173;
+  --line: #d9e0ea;
+  --accent: #1463d8;
+  --accent-soft: #e4eefc;
+  --ok: #18794e;
+  --ok-soft: #e3f4ea;
+  --warn: #9a5b00;
+  --warn-soft: #fbf0d9;
+  --bad: #b42318;
+  --bad-soft: #fde7e5;
+  --code-bg: #eef2f7;
+  --font-body: "Be Vietnam Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --step--1: 0.8125rem;
+  --step-0: 0.9375rem;
+  --step-1: 1.125rem;
+  --step-2: 1.4rem;
+  --step-3: 1.9rem;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e141c; --surface: #151d28; --ink: #e3e9f1; --muted: #93a1b3; --line: #273344;
+    --accent: #6aa5ff; --accent-soft: #17283f;
+    --ok: #5fcf96; --ok-soft: #12291e; --warn: #f0b552; --warn-soft: #2d2412; --bad: #ff8a80; --bad-soft: #321716;
+    --code-bg: #1b2533; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e141c; --surface: #151d28; --ink: #e3e9f1; --muted: #93a1b3; --line: #273344;
+  --accent: #6aa5ff; --accent-soft: #17283f;
+  --ok: #5fcf96; --ok-soft: #12291e; --warn: #f0b552; --warn-soft: #2d2412; --bad: #ff8a80; --bad-soft: #321716;
+  --code-bg: #1b2533; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: var(--step-0); line-height: 1.65;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.shell { max-width: 1180px; margin: 0 auto; display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 48px; padding-block: 40px 80px; }
+nav.toc { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 24px); align-self: start; font-size: var(--step--1); }
+nav.toc p { margin: 0 0 8px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); font-weight: 600; }
+nav.toc ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+nav.toc a { display: block; padding: 4px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+nav.toc a:hover, nav.toc a:focus-visible { background: var(--accent-soft); color: var(--accent); outline: none; }
+main { min-width: 0; }
+header.top { display: grid; gap: 10px; padding-bottom: 28px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
+.eyebrow { font-size: var(--step--1); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 600; margin: 0; }
+h1 { font-size: var(--step-3); line-height: 1.2; margin: 0; text-wrap: balance; font-weight: 700; }
+h2 { font-size: var(--step-2); line-height: 1.3; margin: 0 0 14px; text-wrap: balance; font-weight: 700; }
+h3 { font-size: var(--step-1); margin: 22px 0 8px; font-weight: 600; }
+p, li { max-width: 72ch; }
+.lede { color: var(--muted); margin: 0; }
+section { padding-block: 36px 8px; scroll-margin-top: 16px; }
+a { color: var(--accent); }
+code, pre, .mono { font-family: var(--font-mono); font-size: 0.85em; }
+code { background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+pre.code { background: var(--code-bg); padding: 14px 16px; border-radius: 8px; overflow-x: auto; line-height: 1.5; margin: 10px 0 16px; }
+pre.code code { background: none; padding: 0; }
+.figure { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px; overflow-x: auto; margin: 12px 0 18px; }
+.figure pre.mermaid { margin: 0; min-width: 640px; background: none; text-align: center; }
+.caption { font-size: var(--step--1); color: var(--muted); margin: 6px 0 0; }
+.tablewrap { overflow-x: auto; margin: 12px 0 18px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: var(--step--1); min-width: 640px; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--muted); background: var(--code-bg); }
+tr:last-child td { border-bottom: none; }
+td.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.pill { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; letter-spacing: .02em; }
+.pill.ok { color: var(--ok); background: var(--ok-soft); }
+.pill.warn { color: var(--warn); background: var(--warn-soft); }
+.pill.bad { color: var(--bad); background: var(--bad-soft); }
+.pill.info { color: var(--accent); background: var(--accent-soft); }
+.verdict { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 16px 0 4px; }
+.verdict div { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: grid; gap: 6px; align-content: start; min-width: 0; }
+.verdict b { font-size: var(--step-0); }
+.verdict span.t { font-size: var(--step--1); color: var(--muted); }
+.callout { border-left: 3px solid var(--accent); background: var(--accent-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; margin: 14px 0; }
+.callout.warn { border-color: var(--warn); background: var(--warn-soft); }
+.callout p { margin: 0; }
+.weak { display: grid; gap: 12px; margin-top: 14px; }
+.weak article { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 18px; min-width: 0; }
+.weak .head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: baseline; }
+.weak h3 { margin: 0; font-size: var(--step-0); }
+.weak p { margin: 8px 0 0; }
+.weak .fix { color: var(--muted); }
+.phases { display: grid; gap: 14px; margin-top: 14px; }
+.phase { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 16px; }
+.phase .id { font-family: var(--font-mono); font-weight: 600; color: var(--accent); font-size: var(--step-1); }
+.phase h3 { margin: 0; font-size: var(--step-0); }
+.phase .meta { font-size: var(--step--1); color: var(--muted); }
+.phase ul { margin: 6px 0 0; padding-left: 18px; }
+.phase .done { margin: 8px 0 0; font-size: var(--step--1); }
+.phase .done b { color: var(--ok); }
+.tree { white-space: pre; }
+.tree .new { color: var(--ok); }
+.tree .fix { color: var(--warn); }
+.tree .dim { color: var(--muted); }
+@media (max-width: 860px) {
+  .shell { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 24px 60px; }
+  nav.toc { position: static; margin-bottom: 8px; }
+  nav.toc ol { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .phase { grid-template-columns: minmax(0, 1fr); }
+}
+</style>
+</head>
+<body>
+<div class="shell">
+<nav class="toc" aria-label="Mục lục">
+  <p>Mục lục</p>
+  <ol>
+    <li><a href="#tom-tat">Tóm tắt</a></li>
+    <li><a href="#kien-truc">Kiến trúc tổng thể</a></li>
+    <li><a href="#luong-file">Luồng qua các file</a></li>
+    <li><a href="#cong-nghe">Đánh giá công nghệ</a></li>
+    <li><a href="#collector">Collector</a></li>
+    <li><a href="#contracts">Contracts</a></li>
+    <li><a href="#clickhouse">Cấu hình ClickHouse</a></li>
+    <li><a href="#diem-yeu">Điểm yếu kiến trúc</a></li>
+    <li><a href="#base">Base dùng chung</a></li>
+    <li><a href="#ke-hoach">Kế hoạch theo mốc</a></li>
+    <li><a href="#deploy">Deploy prod</a></li>
+    <li><a href="#session-cu">Kết luận session cũ</a></li>
+    <li><a href="#skill">Skill kiến trúc</a></li>
+  </ol>
+</nav>
+
+<main>
+<header class="top">
+  <p class="eyebrow">BlueskyPulse · data plane · 24/10/2026</p>
+  <h1>Kiến trúc, luồng dữ liệu và kế hoạch triển khai</h1>
+  <p class="lede">Dựa trên docs 01–04, handoff review ngày 24/10 và số đo Jetstream thật. Stack đích: collector Node/TS, Kafka, PySpark, Parquet, ClickHouse, PostgreSQL, NestJS + Drizzle, dashboard React/TS. Deploy: 1 VPS + Vercel.</p>
+</header>
+
+<section id="tom-tat">
+  <h2>Tóm tắt</h2>
+  <div class="verdict">
+    <div><span class="pill ok">Ổn</span><b>Dashboard TypeScript</b><span class="t">React + Vite là đủ. Không cần Next.js vì không có SEO hay SSR.</span></div>
+    <div><span class="pill ok">Đã chốt</span><b>NestJS + Drizzle</b><span class="t">Drizzle cho PostgreSQL (cấu hình, cảnh báo). ClickHouse đi qua <code>@clickhouse/client</code>.</span></div>
+    <div><span class="pill warn">Cần sửa hiểu</span><b>Collector</b><span class="t">Là tiến trình chạy liên tục giữ WebSocket. Không phải cronjob, không chạy trên GitHub Actions.</span></div>
+    <div><span class="pill bad">Hỏng</span><b>infra/docker-compose.yml</b><span class="t">Image <code>bitnami/kafka:3.8</code> và <code>bitnami/spark:3.5</code> không còn pull được. Kafka chỉ quảng bá <code>localhost</code>.</span></div>
+  </div>
+  <p>Lưu lượng đo được trên Jetstream: khoảng <b>28 post/s, 154 like/s, 25 repost/s</b>, tổng khoảng <b>207 event/s ≈ 18 triệu event/ngày</b>. Mức này một máy dev chạy được, nên toàn bộ stack chạy bằng một file compose, Spark chạy chế độ <code>local[*]</code>.</p>
+  <p>Hướng triển khai: làm <b>base dùng chung</b> trước (môi trường, contracts, schema, dữ liệu mẫu, khung API), sau đó 3 nhánh data plane, backend, frontend chạy song song tới mốc <b>BR1 chạy thông</b>. Prod chạy trên <b>1 VPS + Vercel</b>.</p>
+</section>
+
+<section id="kien-truc">
+  <h2>Kiến trúc tổng thể</h2>
+  <p>Đường liền là dữ liệu nghiệp vụ. Đường đứt là dữ liệu vận hành và nhánh L4. Mỗi khối ghi thư mục sở hữu nó trong repo.</p>
+  <div class="figure">
+<pre class="mermaid">
+flowchart LR
+  subgraph SRC["Bluesky"]
+    JS["Jetstream<br/>WebSocket"]
+    AV["AppView<br/>getPosts"]
+  end
+  subgraph ING["collector/ · Node TS · chạy liên tục"]
+    COL["jetstream worker"]
+    ENR["enricher L4"]
+  end
+  subgraph K["Kafka · infra/"]
+    T1[("raw.jetstream")]
+    T2[("raw.appview")]
+    T3[("enrich.requests")]
+  end
+  subgraph PROC["processing/ · PySpark local"]
+    SB["stream_bronze"]
+    SN["stream_normalize"]
+    RP["resolve_pending"]
+  end
+  subgraph LAKE["data/ · Parquet"]
+    BZ[("bronze")]
+    SV[("silver")]
+  end
+  subgraph CH["ClickHouse · clickhouse/migrations"]
+    NT[("post_changes<br/>interaction_changes<br/>post_watchlist_checks")]
+    OPS[("post_metadata<br/>interaction_pending<br/>ingestion_coverage")]
+    MV[["MV phút → MV giờ"]]
+    RU[("rollup BR1–BR6")]
+  end
+  subgraph APP["backend/ · NestJS"]
+    MQ["MetricsQuery"]
+    API["REST BR1–BR6"]
+    AW["alert worker @Cron"]
+    PR["Drizzle"]
+  end
+  PG[("PostgreSQL<br/>topic · watchlist · alert")]
+  UI["dashboard/ · React + Vite"]
+
+  JS --> COL --> T1
+  COL -.->|coverage| OPS
+  T1 --> SB --> BZ
+  T1 --> SN
+  T2 --> SN
+  SN --> SV
+  SN --> NT
+  SN --> OPS
+  SN -.->|URI chưa biết| T3
+  T3 -.-> ENR -.-> AV
+  ENR -.-> T2
+  RP -.-> OPS
+  RP -.-> NT
+  NT --> MV --> RU
+  PG -->|rules_snapshot| SN
+  RU --> MQ --> API --> UI
+  OPS --> MQ
+  API --> PR --> PG
+  AW --> MQ
+  AW --> PR
+</pre>
+  </div>
+  <p class="caption">So với doc 01: thay Spring Boot bằng NestJS, Python collector bằng Node/TS; thêm <code>post_metadata</code>, <code>interaction_pending</code>, <code>ingestion_coverage</code> theo mục A2, A3, B3 của review.</p>
+
+  <h3>Ai đọc, ai ghi</h3>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Kho</th><th>Ghi</th><th>Đọc</th><th>Nội dung</th></tr></thead>
+    <tbody>
+      <tr><td><code>raw.jetstream</code></td><td>collector</td><td>stream_bronze, stream_normalize</td><td>JSON gốc + <code>ingest_time</code>, key = DID</td></tr>
+      <tr><td><code>raw.appview</code></td><td>enricher</td><td>stream_normalize</td><td>Response getPosts + URI đã hỏi + <code>fetched_at</code></td></tr>
+      <tr><td><code>data/bronze</code></td><td>stream_bronze</td><td>Spark khi xử lý lại</td><td>Raw đầy đủ, kể cả update/delete</td></tr>
+      <tr><td><code>data/silver</code></td><td>stream_normalize</td><td>Spark khi backfill</td><td>Record chuẩn hóa, giống bảng ClickHouse</td></tr>
+      <tr><td>Bảng chuẩn hóa CH</td><td>stream_normalize, resolve_pending</td><td>MV</td><td>3 bảng của doc 04-A</td></tr>
+      <tr><td>Rollup CH</td><td>MV</td><td>backend</td><td>22 MV, 12 bảng phút/giờ theo doc 04-H</td></tr>
+      <tr><td>PostgreSQL</td><td>backend (Drizzle)</td><td>backend, Spark (view <code>rules_snapshot</code>)</td><td>Topic, watchlist, ngưỡng, cảnh báo</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="luong-file">
+  <h2>Luồng hoạt động qua các file</h2>
+  <p>Theo một bài post có hashtag <code>#dataengineering</code> đi từ Jetstream tới biểu đồ BR1. File màu xanh là cần tạo, màu vàng là đã có nhưng phải sửa.</p>
+  <div class="figure">
+<pre class="mermaid">
+sequenceDiagram
+  autonumber
+  participant J as Jetstream
+  participant C as collector/src/jetstream
+  participant K as Kafka raw.jetstream
+  participant S as processing/jobs/stream_normalize.py
+  participant R as processing/bsp/labeling
+  participant CH as ClickHouse post_changes
+  participant MV as mv_tag_minute → mv_tag_hour
+  participant B as backend/src/metrics
+  participant D as dashboard
+  J->>C: commit app.bsky.feed.post (create)
+  C->>K: produce key=DID, value=raw + ingest_time
+  C->>C: lưu cursor sau khi Kafka ack
+  K->>S: micro-batch (1 phút)
+  S->>S: parse, bỏ update/delete của like/repost, dedup theo (did, collection, rkey, rev)
+  S->>R: text + hashtags + rules_snapshot
+  R-->>S: topic_ids, watchlist matches
+  S->>CH: INSERT có insert_deduplication_token = table:batch_id
+  CH->>MV: block mới kích hoạt MV
+  MV->>MV: sumState theo phút, gộp lên giờ
+  D->>B: GET /br1/tags?from&to&tag
+  B->>CH: SELECT sumMerge(...) FROM tag_hour hoặc tag_minute
+  B-->>D: JSON chuỗi thời gian + coverage
+</pre>
+  </div>
+
+  <h3>Cây thư mục đích</h3>
+  <div class="tablewrap" style="padding:14px 16px;">
+<pre class="mono tree">BlueskyPulse/
+├─ <span class="new">pnpm-workspace.yaml, package.json, .env.example</span>
+├─ <span class="new">fixtures/jetstream/sample.jsonl</span>   <span class="dim">dữ liệu mẫu thật, dùng với replay</span>
+├─ <span class="new">.github/workflows/ci.yml</span>
+├─ infra/
+│  ├─ <span class="fix">docker-compose.yml</span>            <span class="dim">đổi image, sửa listener Kafka, thêm healthcheck</span>
+│  ├─ <span class="new">clickhouse/config.d/*.xml</span>     <span class="dim">log, giới hạn bộ nhớ</span>
+│  ├─ <span class="new">clickhouse/users.d/*.xml</span>      <span class="dim">user ingest, user backend chỉ đọc</span>
+│  ├─ <span class="new">scripts/create-topics.sh, ch-migrate.sh, seed.*</span>
+│  └─ <span class="new">docker-compose.prod.yml, Caddyfile</span>  <span class="dim">prod trên VPS</span>
+├─ contracts/
+│  ├─ schemas/<span class="new">raw_event.schema.json</span>          <span class="dim">collector → Kafka (TS → Python)</span>
+│  ├─ schemas/<span class="fix">post_changes.schema.json</span>       <span class="dim">thêm rev, cid, did, rkey</span>
+│  ├─ schemas/<span class="new">interaction_changes.schema.json</span>
+│  ├─ schemas/<span class="new">post_watchlist_checks.schema.json</span>
+│  ├─ schemas/<span class="new">rules_snapshot.schema.json</span>     <span class="dim">PostgreSQL → Spark</span>
+│  ├─ <span class="new">fixtures/labeling/*.json</span>              <span class="dim">ca khớp topic/watchlist dùng chung</span>
+│  └─ <span class="new">gen/ts, gen/python</span>                    <span class="dim">type sinh tự động</span>
+├─ collector/                         <span class="dim">Node 22+ TS</span>
+│  ├─ <span class="new">src/jetstream/connection.ts</span>     <span class="dim">WebSocket, reconnect, backoff</span>
+│  ├─ <span class="new">src/jetstream/cursor-store.ts</span>
+│  ├─ <span class="new">src/kafka/producer.ts</span>           <span class="dim">acks=all, idempotent</span>
+│  ├─ <span class="new">src/coverage.ts</span>                 <span class="dim">ghi ingestion_coverage mỗi phút</span>
+│  ├─ <span class="new">src/main.ts</span>
+│  ├─ <span class="new">src/replay.ts</span>                   <span class="dim">đẩy fixtures vào Kafka</span>
+│  └─ <span class="new">src/enricher/main.ts</span>            <span class="dim">L4, làm ở giai đoạn sau</span>
+├─ processing/                        <span class="dim">Python + uv + PySpark 3.5</span>
+│  ├─ <span class="new">jobs/stream_bronze.py</span>
+│  ├─ <span class="new">jobs/stream_normalize.py</span>
+│  ├─ <span class="new">jobs/resolve_pending.py</span>
+│  ├─ <span class="new">bsp/normalize/{post,interaction}.py</span>
+│  ├─ <span class="new">bsp/labeling/matcher.py</span>         <span class="dim">Aho-Corasick khi keyword nhiều</span>
+│  ├─ <span class="new">bsp/rules.py</span>                    <span class="dim">đọc rules_snapshot theo rule_version</span>
+│  └─ <span class="new">bsp/sink/clickhouse.py</span>          <span class="dim">nạp idempotent</span>
+├─ clickhouse/migrations/
+│  ├─ <span class="fix">001_normalized_tables.sql</span>       <span class="dim">đang rỗng</span>
+│  ├─ <span class="new">002_post_metadata.sql, 003_ingestion_coverage.sql</span>
+│  ├─ <span class="new">010_br1.sql … 060_br6.sql</span>
+│  └─ <span class="new">../queries/br*.sql</span>              <span class="dim">query đối soát và query phục vụ</span>
+├─ backend/                           <span class="dim">NestJS</span>
+│  ├─ <span class="new">db/schema.ts</span>                    <span class="dim">schema Drizzle</span>
+│  ├─ <span class="new">db/migrations/*.sql</span>             <span class="dim">drizzle-kit sinh, có view rules_snapshot</span>
+│  ├─ <span class="new">src/rules/</span>                      <span class="dim">CRUD topic, watchlist</span>
+│  ├─ <span class="new">src/clickhouse/</span>                 <span class="dim">ClickHouseModule</span>
+│  ├─ <span class="new">src/metrics/</span>                    <span class="dim">MetricsQuery: chọn bảng phút/giờ</span>
+│  ├─ <span class="new">src/br/br1 … br6/</span>               <span class="dim">controller mỏng</span>
+│  └─ <span class="new">src/alerts/alert.worker.ts</span>      <span class="dim">@Cron mỗi phút</span>
+├─ dashboard/                         <span class="dim">React + Vite + TanStack Query + ECharts</span>
+│  └─ <span class="new">src/api/</span>                        <span class="dim">client sinh từ OpenAPI của backend</span>
+├─ postman/                           <span class="dim">khám phá Jetstream/AppView, test API backend</span>
+└─ <span class="fix">docs/01–04</span>                         <span class="dim">đổi Spring Boot → NestJS, chốt create-only</span></pre>
+  </div>
+</section>
+
+<section id="cong-nghe">
+  <h2>Đánh giá công nghệ</h2>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Lớp</th><th>Lựa chọn</th><th>Đánh giá</th><th>Lưu ý cụ thể</th></tr></thead>
+    <tbody>
+      <tr><td>Dashboard</td><td>TypeScript, React + Vite</td><td><span class="pill ok">Ổn</span></td><td>TanStack Query để cache theo bộ lọc; ECharts có sẵn heatmap thứ × giờ cho BR5. Type API sinh từ OpenAPI của NestJS bằng <code>openapi-typescript</code>, không viết tay.</td></tr>
+      <tr><td>Backend</td><td>NestJS + Drizzle</td><td><span class="pill ok">Đã chốt</span></td><td>Drizzle cho PostgreSQL: schema viết bằng TS, migration là file SQL đọc được, tạo view dễ. Dùng <code>@clickhouse/client</code> cho ClickHouse với tham số dạng <code>{tag:String}</code> để chống injection. <code>@nestjs/schedule</code> chạy alert worker. <code>@nestjs/swagger</code> xuất OpenAPI.</td></tr>
+      <tr><td>Collector</td><td>Node/TS (doc ghi Python)</td><td><span class="pill ok">Ổn</span></td><td>Chỉ là WebSocket → Kafka, Node làm tốt. Dùng chung ngôn ngữ với backend. Thư viện: <code>ws</code>, <code>kafkajs</code> hoặc <code>@confluentinc/kafka-javascript</code>. Giữ Python cũng được; không có khác biệt lớn ở lưu lượng 200 event/s.</td></tr>
+      <tr><td>Hàng đợi</td><td>Kafka</td><td><span class="pill bad">Compose hỏng</span></td><td>Đổi sang image chính thức <code>apache/kafka</code> (KRaft). Cần 2 listener: <code>kafka:29092</code> cho container, <code>localhost:9092</code> cho máy host. Hiện tại Spark trong container không kết nối được.</td></tr>
+      <tr><td>Xử lý</td><td>PySpark 3.5 Structured Streaming</td><td><span class="pill warn">Nặng nhưng dùng được</span></td><td>Compose hiện chỉ có master, không có worker nên job không có executor. Với 200 event/s chạy <code>local[*]</code> trong một container Python là đủ. Dùng <code>foreachBatch</code> để có <code>batch_id</code> làm khóa dedup.</td></tr>
+      <tr><td>Kho phân tích</td><td>ClickHouse 24.8</td><td><span class="pill warn">Nên nâng</span></td><td>24.8 LTS đã hết hỗ trợ (LTS có hạn 1 năm). Dùng LTS mới hơn, ví dụ 25.8. Đặt user, mật khẩu và mount <code>config.d</code>/<code>users.d</code>.</td></tr>
+      <tr><td>Kho cấu hình</td><td>PostgreSQL 16</td><td><span class="pill ok">Ổn</span></td><td>Giữ PostgreSQL thay vì dồn vào ClickHouse: dữ liệu cấu hình cần sửa/xóa từng dòng, unique, transaction. Backend sở hữu schema qua Drizzle; Spark chỉ đọc view <code>rules_snapshot</code>.</td></tr>
+      <tr><td>Lưu lịch sử</td><td>Parquet trên đĩa</td><td><span class="pill ok">Ổn</span></td><td>Cần job compaction theo ngày vì streaming sinh nhiều file nhỏ. Mount <code>./data</code> vào container Spark.</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="collector">
+  <h2>Collector không phải cronjob</h2>
+  <p>Thư mục <code>postman/collections/Jetstream</code> là một <b>Postman collection</b>, dùng để mở thử WebSocket bằng tay. Nó không phải collector và không có trigger nào. Collector là chương trình anh tự viết trong <code>collector/</code>.</p>
+  <p>Jetstream đẩy dữ liệu liên tục qua WebSocket. Collector phải giữ kết nối mở 24/7, nhận event và đẩy vào Kafka ngay. Cron chạy theo đợt rồi tắt nên sẽ mất toàn bộ event giữa hai lần chạy. GitHub Actions còn thêm giới hạn: lịch tối thiểu 5 phút, job tối đa 6 giờ, không giữ state giữa các lần chạy.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Thành phần</th><th>Cách chạy</th><th>Lý do</th></tr></thead>
+    <tbody>
+      <tr><td>collector (jetstream worker)</td><td>Service trong compose, <code>restart: unless-stopped</code></td><td>Giữ WebSocket liên tục</td></tr>
+      <tr><td>enricher L4</td><td>Service riêng, vòng lặp gom theo phút</td><td>Tách để lỗi AppView không làm rớt WebSocket</td></tr>
+      <tr><td>Spark streaming</td><td>Service chạy liên tục, trigger 1 phút</td><td>Micro-batch</td></tr>
+      <tr><td>Alert worker</td><td><code>@Cron('* * * * *')</code> trong NestJS</td><td><b>Đây mới là chỗ dùng cron</b></td></tr>
+      <tr><td>Compaction Parquet</td><td>Cron hằng ngày (cron máy hoặc NestJS)</td><td>Gộp file nhỏ</td></tr>
+      <tr><td>GitHub Actions</td><td>Chỉ CI: lint, test, kiểm tra contract</td><td>Không chạy pipeline dữ liệu</td></tr>
+    </tbody>
+  </table></div>
+  <h3>Những việc collector phải làm đúng</h3>
+  <ul>
+    <li>Nhận đủ create/update/delete và ghi raw vào Kafka. Bộ lọc nguồn chỉ có <code>kinds</code>, <code>collections</code>, <code>dids</code>, không lọc được theo operation.</li>
+    <li>Key Kafka theo DID để các thay đổi của cùng tài khoản giữ thứ tự trong một partition.</li>
+    <li>Chỉ lưu cursor sau khi Kafka xác nhận đã ghi. Khi khởi động lại, lùi cursor vài giây; phần trùng sẽ được dedup ở Spark và ClickHouse.</li>
+    <li>Xử lý frame <code>info</code> (<code>OutdatedCursor</code>, <code>FutureCursor</code>) và event <code>sync</code>: ghi vào <code>ingestion_coverage</code>, không coi là dữ liệu nghiệp vụ.</li>
+    <li>Mỗi phút ghi số event theo collection, độ trễ và số lần mất kết nối vào <code>ingestion_coverage</code>. BR5 và dashboard cần bảng này để báo dữ liệu thiếu.</li>
+  </ul>
+</section>
+
+<section id="contracts">
+  <h2>Contracts dùng để làm gì</h2>
+  <p>Hệ thống có 3 ngôn ngữ (TS, Python, SQL) và 3 chỗ dữ liệu đổi tay. Contract là file JSON Schema mô tả hình dạng dữ liệu ở đúng chỗ đổi tay đó, để bên ghi và bên đọc không phải đoán. Mỗi schema được dùng theo 3 cách:</p>
+  <ol>
+    <li><b>Sinh type:</b> <code>json-schema-to-typescript</code> cho collector/backend, <code>datamodel-code-generator</code> cho Python. Đổi schema thì type hai bên đổi theo.</li>
+    <li><b>Kiểm tra lúc chạy:</b> Spark validate raw, bản ghi lỗi đi vào bảng/thư mục <code>rejected</code> thay vì làm hỏng batch.</li>
+    <li><b>Test trong CI:</b> mọi file <code>examples/</code> phải hợp lệ; cột của DDL ClickHouse phải khớp field của schema.</li>
+  </ol>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Chỗ đổi tay</th><th>Bên ghi → bên đọc</th><th>Contract</th><th>Hiện trạng</th></tr></thead>
+    <tbody>
+      <tr><td>Kafka raw</td><td>collector (TS) → Spark (Python)</td><td><code>raw_event.schema.json</code></td><td><span class="pill bad">Chưa có</span> quan trọng nhất vì khác ngôn ngữ</td></tr>
+      <tr><td>Record chuẩn hóa</td><td>Spark → ClickHouse → backend</td><td><code>post_changes</code>, <code>interaction_changes</code>, <code>post_watchlist_checks</code></td><td><span class="pill warn">Có 1/3</span> thiếu <code>rev</code>, <code>cid</code> cho dedup</td></tr>
+      <tr><td>Cấu hình rule</td><td>PostgreSQL (Drizzle) → Spark</td><td><code>rules_snapshot.schema.json</code></td><td><span class="pill bad">Chưa có</span></td></tr>
+      <tr><td>Quy tắc gắn nhãn</td><td>Spark và backend (xem trước)</td><td><code>fixtures/labeling/*.json</code></td><td><span class="pill bad">Chưa có</span></td></tr>
+      <tr><td>REST API</td><td>backend → dashboard</td><td>OpenAPI sinh từ NestJS</td><td><span class="pill info">Không cần viết tay</span></td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="clickhouse">
+  <h2>Cấu hình ClickHouse</h2>
+  <p>ClickHouse cần 4 phần: container, user, migration và setting dedup. Phần còn lại dùng mặc định.</p>
+  <h3>1. Container trong compose</h3>
+<pre class="code"><code>clickhouse:
+  image: clickhouse/clickhouse-server:25.8
+  environment:
+    CLICKHOUSE_DB: bsp
+    CLICKHOUSE_USER: bsp_ingest
+    CLICKHOUSE_PASSWORD: ${CH_PASSWORD}
+    CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+  ports: ["8123:8123", "9000:9000"]     # 8123 HTTP cho Node/Python client, 9000 native cho clickhouse-client
+  volumes:
+    - clickhouse_data:/var/lib/clickhouse
+    - ./clickhouse/config.d:/etc/clickhouse-server/config.d
+    - ./clickhouse/users.d:/etc/clickhouse-server/users.d
+  ulimits: { nofile: { soft: 262144, hard: 262144 } }
+  healthcheck:
+    test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]</code></pre>
+  <h3>2. User và profile (<code>infra/clickhouse/users.d/bsp.xml</code>)</h3>
+<pre class="code"><code>&lt;clickhouse&gt;
+  &lt;profiles&gt;
+    &lt;ingest&gt;
+      &lt;insert_deduplicate&gt;1&lt;/insert_deduplicate&gt;
+      &lt;deduplicate_blocks_in_dependent_materialized_views&gt;1&lt;/deduplicate_blocks_in_dependent_materialized_views&gt;
+    &lt;/ingest&gt;
+    &lt;backend&gt;
+      &lt;readonly&gt;2&lt;/readonly&gt;              &lt;!-- chỉ đọc, vẫn cho client gửi setting --&gt;
+      &lt;max_execution_time&gt;15&lt;/max_execution_time&gt;
+    &lt;/backend&gt;
+  &lt;/profiles&gt;
+  &lt;users&gt;
+    &lt;bsp_backend&gt;
+      &lt;password from_env="CH_BACKEND_PASSWORD"/&gt;
+      &lt;profile&gt;backend&lt;/profile&gt;
+      &lt;networks&gt;&lt;ip&gt;::/0&lt;/ip&gt;&lt;/networks&gt;
+    &lt;/bsp_backend&gt;
+  &lt;/users&gt;
+&lt;/clickhouse&gt;</code></pre>
+  <h3>3. Migration</h3>
+  <p>Giữ cách đánh số trong <code>clickhouse/migrations/</code>. Script <code>infra/scripts/ch-migrate.sh</code> chạy từng file chưa áp dụng bằng <code>clickhouse-client --multiquery</code> và ghi tên file vào bảng <code>_migrations</code>. Không cần công cụ ngoài. Thứ tự bắt buộc: tạo bảng đích rollup trước, rồi MV, rồi mới nạp dữ liệu (doc 04-H).</p>
+  <h3>4. Dedup ở bảng nguồn</h3>
+<pre class="code"><code>CREATE TABLE post_changes ( ... , did String, rkey String, rev String, cid Nullable(String) )
+ENGINE = MergeTree
+PARTITION BY toYYYYMMDD(event_time)
+ORDER BY (record_uri, event_time)
+SETTINGS non_replicated_deduplication_window = 1000;   -- bảng không replicate mặc định tắt dedup block
+
+-- Spark gửi mỗi INSERT kèm token cố định theo batch:
+-- settings = {"insert_deduplication_token": f"post_changes:{batch_id}:{part}"}
+-- Spark retry cùng batch → ClickHouse bỏ block trùng, MV không cộng lần hai.</code></pre>
+  <div class="callout warn"><p>Token chỉ chặn được trùng do retry cùng batch. Event trùng từ Jetstream (reconnect, cursor inclusive) phải loại ở Spark bằng <code>dropDuplicatesWithinWatermark</code> theo <code>(did, collection, rkey, rev)</code>. Cần cả hai lớp.</p></div>
+  <h3>5. Kết nối từ code</h3>
+  <ul>
+    <li>NestJS: <code>@clickhouse/client</code>, user <code>bsp_backend</code>, cổng 8123.</li>
+    <li>Spark: <code>clickhouse-connect</code> trong <code>foreachBatch</code>. Batch 1 phút khoảng 12.000 dòng, gửi thẳng từ driver là đủ, không cần JDBC jar.</li>
+    <li>Xem dữ liệu: <code>docker compose exec clickhouse clickhouse-client</code> hoặc giao diện web tại <code>http://localhost:8123/play</code>.</li>
+  </ul>
+</section>
+
+<section id="diem-yeu">
+  <h2>Điểm yếu kiến trúc</h2>
+  <p>Đánh giá theo từ vựng của <code>codebase-design</code>: <b>module sâu</b> là module có interface nhỏ che nhiều hành vi; <b>seam</b> là chỗ đặt interface đó. Các điểm dưới đây là chỗ hiện chưa có seam rõ, hoặc kiến thức bị rải ra nhiều nơi.</p>
+  <div class="weak">
+    <article>
+      <div class="head"><span class="pill bad">Cao</span><h3>1. Dedup rải ở 4 nơi, không module nào sở hữu</h3></div>
+      <p>Cursor ở collector, <code>dropDuplicatesWithinWatermark</code> ở Spark, token ở INSERT, setting ở profile ClickHouse. Thiếu một nơi là số đếm cộng trùng vĩnh viễn vì rollup <code>sum</code> lúc insert.</p>
+      <p class="fix">Đề xuất: một module <code>bsp/sink/clickhouse.py</code> với interface <code>load(table, df, batch_id)</code>. Bên trong gom dedup, token, chia block, setting. Test qua interface đó: nạp cùng batch 2 lần, query đối soát phải ra cùng số.</p>
+    </article>
+    <article>
+      <div class="head"><span class="pill bad">Cao</span><h3>2. Spark đọc thẳng bảng do backend sở hữu</h3></div>
+      <p>Backend đổi tên cột trong schema Drizzle là job Spark lỗi, hoặc tệ hơn là gắn nhãn sai mà không báo. Hai codebase dùng chung database mà không có interface.</p>
+      <p class="fix">Đề xuất: view <code>rules_snapshot</code> (tạo trong migration SQL của Drizzle) trả về toàn bộ rule kèm <code>rule_version</code>, schema nằm ở <code>contracts/</code>. Spark chỉ biết view này và cache theo version.</p>
+    </article>
+    <article>
+      <div class="head"><span class="pill bad">Cao</span><h3>3. Vòng L4 không có thành phần chịu trách nhiệm</h3></div>
+      <p>Doc 03-D có mũi tên Spark → "đang chờ" → collector, nhưng không nói trạng thái chờ nằm ở đâu, giữ bao lâu, ai retry. Like vào bài đã xóa sẽ chờ mãi.</p>
+      <p class="fix">Đề xuất: trạng thái chờ là bảng <code>interaction_pending</code> có TTL 24 giờ. Spark ghi URI thiếu vào <code>enrich.requests</code>; enricher gom 25 URI, giới hạn tốc độ, ghi <code>raw.appview</code>; <code>resolve_pending</code> nối lại theo chu kỳ. Phần hết hạn được đếm vào coverage.</p>
+    </article>
+    <article>
+      <div class="head"><span class="pill warn">Trung bình</span><h3>4. Backend phải biết 12 bảng rollup và luật chọn phút/giờ</h3></div>
+      <p>Mỗi endpoint BR tự chọn bảng phút hay giờ, căn biên, gọi <code>sumMerge</code> hay <code>uniqMerge</code>. Đây là interface nông: kiến thức về rollup lặp lại ở 6 controller.</p>
+      <p class="fix">Đề xuất: module <code>MetricsQuery</code> với interface kiểu <code>series(metric, filters, range)</code>. Bên trong chọn bảng giờ cho phần căn giờ và bảng phút cho hai đầu lẻ, gắn thông tin coverage. Controller BR chỉ map request vào lời gọi này.</p>
+    </article>
+    <article>
+      <div class="head"><span class="pill warn">Trung bình</span><h3>5. Hình dạng dữ liệu được định nghĩa 3 lần</h3></div>
+      <p>JSON Schema trong <code>contracts/</code>, DDL ClickHouse, và code Spark tự dựng record. Không có gì bắt chúng khớp nhau. Schema hiện tại đã thiếu <code>rev</code>, <code>cid</code>.</p>
+      <p class="fix">Đề xuất: test CI so cột trong DDL với field của schema; Spark validate bằng type sinh từ schema.</p>
+    </article>
+    <article>
+      <div class="head"><span class="pill warn">Trung bình</span><h3>6. Gắn nhãn lúc ingest, nhưng rule do người dùng sửa</h3></div>
+      <p>Topic mới không có lịch sử; sửa keyword làm chuỗi số đổi nghĩa giữa chừng. Logic khớp nằm trong Spark, backend muốn xem trước "bài này khớp topic nào" sẽ phải viết lại bằng TS.</p>
+      <p class="fix">Đề xuất: lưu <code>rule_version</code> trong mọi record; UI hiển thị "tính từ thời điểm tạo rule". Backfill bằng Spark đọc <code>data/silver</code>. Bộ <code>fixtures/labeling</code> dùng chung làm test cho mọi bản cài đặt matcher.</p>
+    </article>
+    <article>
+      <div class="head"><span class="pill warn">Trung bình</span><h3>7. Thiếu dữ liệu độ phủ thu thập</h3></div>
+      <p>Dashboard không phân biệt được "0 bài" với "collector đang mất kết nối". BR5 cần biết giờ nào đủ dữ liệu.</p>
+      <p class="fix">Đề xuất: bảng <code>ingestion_coverage</code> theo phút do collector ghi, <code>MetricsQuery</code> tự trả kèm cờ <code>partial</code>.</p>
+    </article>
+    <article>
+      <div class="head"><span class="pill info">Thấp</span><h3>8. Nhiều tiến trình cho một bản demo</h3></div>
+      <p>Kafka, Spark, ClickHouse, PostgreSQL, collector, enricher, backend, dashboard: 8 tiến trình. Mỗi insert vào <code>interaction_changes</code> kích hoạt 6 MV phút, rồi 6 MV giờ.</p>
+      <p class="fix">Đề xuất: giữ kiến trúc nếu Spark/Kafka là yêu cầu của đề bài, nhưng chạy Spark <code>local[*]</code>, trigger 1 phút để block insert lớn và ít. Đo dung lượng 1 ngày rồi mới chốt <code>uniqExact</code> hay <code>uniqCombined64</code>.</p>
+    </article>
+  </div>
+</section>
+
+<section id="base">
+  <h2>Base dùng chung</h2>
+  <p>Nguyên tắc: thứ gì có từ 2 phần trở lên cần dùng thì cho vào base. Base do 1 người làm, hoặc 2 người làm cặp, trong 3–4 ngày, để tránh 3 người cùng sửa một bộ file. Thứ tự dưới đây là thứ tự làm.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>#</th><th>Thành phần</th><th>File chính</th><th>Ai dùng</th></tr></thead>
+    <tbody>
+      <tr><td>B1</td><td><b>Môi trường chạy được</b>: compose đã sửa, healthcheck, tạo topic Kafka, script migrate</td><td><code>infra/docker-compose.yml</code>, <code>infra/clickhouse/</code>, <code>infra/scripts/</code>, <code>.env.example</code></td><td>Cả 3</td></tr>
+      <tr><td>B2</td><td><b>Monorepo</b>: pnpm workspace, <code>uv</code> cho processing, tsconfig/eslint/prettier/ruff chung, lệnh gốc <code>bootstrap</code>, <code>infra:up</code>, <code>db:migrate</code>, <code>seed</code></td><td><code>pnpm-workspace.yaml</code>, <code>package.json</code>, <code>processing/pyproject.toml</code></td><td>Cả 3</td></tr>
+      <tr><td>B3</td><td><b>Dữ liệu mẫu thật</b>: ghi 10–15 phút Jetstream, tool <code>replay</code> đẩy file vào Kafka theo tốc độ chọn</td><td><code>fixtures/jetstream/sample.jsonl</code>, <code>collector/src/replay.ts</code></td><td>Cả 3</td></tr>
+      <tr><td>B4</td><td><b>Contracts + sinh type</b>: 5 schema, package <code>@bsp/contracts</code> (TS) và <code>bsp_contracts</code> (Python). Viết sau B3 để schema khớp dữ liệu thật</td><td><code>contracts/schemas/</code>, <code>contracts/gen/</code></td><td>DP ↔ BE</td></tr>
+      <tr><td>B5</td><td><b>Schema database + seed</b>: ClickHouse 001–003 và rollup BR1 (<code>010_br1.sql</code>); Drizzle <code>Topic</code>, <code>Watchlist</code>, <code>AlertRule</code>, <code>Alert</code> và view <code>rules_snapshot</code>; seed nạp mẫu vào bảng chuẩn hóa để MV tự đổ rollup</td><td><code>clickhouse/migrations/</code>, <code>backend/db/</code>, <code>infra/scripts/seed.*</code></td><td>DP ↔ BE</td></tr>
+      <tr><td>B6</td><td><b>Khung app</b>: NestJS có <code>/health</code>, <code>ClickHouseModule</code>, <code>DbModule</code> (Drizzle), stub <code>GET /br1/tags</code>, xuất <code>openapi.json</code>; dashboard Vite gọi API qua client sinh từ OpenAPI</td><td><code>backend/src/</code>, <code>dashboard/src/api/</code></td><td>BE ↔ FE</td></tr>
+      <tr><td>B7</td><td><b>Quy ước</b>: giờ UTC, khoảng <code>[from,to)</code>, response <code>{ series, coverage: { partial, gaps } }</code>, format lỗi, đặt tên bảng/MV/endpoint</td><td><code>docs/conventions.md</code></td><td>Cả 3</td></tr>
+      <tr><td>B8</td><td><b>CI + cấu hình prod</b>: lint, typecheck, validate contract, chạy migration lên ClickHouse trong CI; compose overlay prod và Caddyfile</td><td><code>.github/workflows/ci.yml</code>, <code>infra/docker-compose.prod.yml</code>, <code>infra/Caddyfile</code></td><td>Cả 3</td></tr>
+    </tbody>
+  </table></div>
+  <div class="callout"><p><b>Base xong khi:</b> người mới clone repo chạy <code>pnpm bootstrap &amp;&amp; pnpm infra:up &amp;&amp; pnpm db:migrate &amp;&amp; pnpm seed</code> là thấy: ClickHouse có dữ liệu mẫu, rollup BR1 có số, <code>GET /br1/tags</code> trả dữ liệu, dashboard dev server gọi được API, CI xanh.</p></div>
+  <p><b>Không cho vào base:</b> logic thật của collector, các Spark job, MV BR2–BR6, màn hình UI. Những thứ này mỗi nhánh tự làm.</p>
+  <h3>Compose sau khi sửa (khung của B1)</h3>
+<pre class="code"><code>kafka:
+  image: apache/kafka:3.9.1
+  environment:
+    KAFKA_NODE_ID: 1
+    KAFKA_PROCESS_ROLES: broker,controller
+    KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+    KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+    KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+    KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+    KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+    KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+    KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+  ports: ["9092:9092"]
+
+processing:
+  build: ../processing            # python:3.11 + openjdk-17 + pyspark 3.5, spark.master=local[*]
+  volumes: ["../data:/data"]
+  environment:
+    KAFKA_BOOTSTRAP: kafka:29092
+  depends_on: { kafka: { condition: service_healthy }, clickhouse: { condition: service_healthy } }
+
+collector:
+  build: ../collector
+  restart: unless-stopped
+  environment:
+    KAFKA_BOOTSTRAP: kafka:29092</code></pre>
+</section>
+
+<section id="ke-hoach">
+  <h2>Kế hoạch theo mốc</h2>
+  <p>Sau base, 3 nhánh chạy song song. Mỗi mốc là một lát dọc: cả 3 nhánh cùng xong thì mốc mới tính là xong. Nếu data plane quá tải, người làm backend nhận collector và enricher L4 vì cùng viết TS.</p>
+  <div class="phases">
+    <div class="phase"><div class="id">M0</div><div>
+      <h3>Chốt tài liệu</h3><div class="meta">0,5 ngày · làm song song với base</div>
+      <ul>
+        <li>Doc 01: Spring Boot → NestJS + Drizzle, Python collector → Node/TS, thêm phần deploy.</li>
+        <li>Doc 02/03/04: áp dụng create-only theo kết luận session cũ.</li>
+        <li>Chốt thiết kế dedup A1 và bảng <code>post_metadata</code> A2.</li>
+      </ul>
+      <p class="done"><b>Xong khi:</b> 4 doc không còn mâu thuẫn ở mục D của review.</p>
+    </div></div>
+    <div class="phase"><div class="id">M1</div><div>
+      <h3>BR1 chạy thông với dữ liệu thật</h3><div class="meta">khoảng tuần 2</div>
+      <ul>
+        <li><b>Data plane:</b> collector thật (reconnect, cursor sau ack, coverage); <code>stream_bronze</code>; <code>stream_normalize</code> cho post với dedup, gắn nhãn từ <code>rules_snapshot</code>, nạp idempotent.</li>
+        <li><b>Backend:</b> <code>MetricsQuery</code>, API BR1 thật, CRUD topic.</li>
+        <li><b>Frontend:</b> màn BR1, quản lý topic, nhãn "lượt tạo đã quan sát", dải báo thiếu dữ liệu.</li>
+      </ul>
+      <p class="done"><b>Xong khi:</b> reset offset Kafka và chạy lại, số BR1 không đổi; dashboard hiển thị số thật. <b>Deploy prod lần đầu ngay sau mốc này</b>, các mốc sau deploy liên tục.</p>
+    </div></div>
+    <div class="phase"><div class="id">M2</div><div>
+      <h3>Tương tác: BR3, BR4, BR6</h3><div class="meta">4–5 ngày</div>
+      <ul>
+        <li><b>Data plane:</b> chuẩn hóa like/repost/reply/quote; <code>post_metadata</code>; tương tác có bài đích chưa biết vào <code>interaction_pending</code>; MV BR3/BR4/BR6 với khóa <code>(nhãn, bucket_time)</code>.</li>
+        <li><b>Backend:</b> endpoint BR3/BR4/BR6, ẩn bài đã xóa khỏi Top N.</li>
+        <li><b>Frontend:</b> Top N bài, so sánh ngôn ngữ, tác giả theo chủ đề.</li>
+      </ul>
+      <p class="done"><b>Xong khi:</b> query đối soát của từng BR khớp rollup.</p>
+    </div></div>
+    <div class="phase"><div class="id">M3</div><div>
+      <h3>L4, BR2, BR5, cảnh báo</h3><div class="meta">4–5 ngày</div>
+      <ul>
+        <li><b>Data plane:</b> enricher L4 có giới hạn tốc độ và TTL; <code>resolve_pending</code>; MV BR2 đếm mention lúc tạo bài, mỗi watchlist một dòng.</li>
+        <li><b>Backend:</b> API BR2, heatmap BR5 thứ × giờ, alert worker <code>@Cron</code> so với baseline.</li>
+        <li><b>Frontend:</b> quản lý watchlist, heatmap, danh sách cảnh báo.</li>
+      </ul>
+      <p class="done"><b>Xong khi:</b> tạo watchlist, đăng bài thử có keyword, cảnh báo xuất hiện trong 2 phút trên link prod.</p>
+    </div></div>
+    <div class="phase"><div class="id">M4</div><div>
+      <h3>Đo và chốt vận hành</h3><div class="meta">1–2 ngày</div>
+      <ul>
+        <li>Đo dung lượng 1 ngày trên VPS; chốt <code>uniqExact</code> hay <code>uniqCombined64</code>, TTL bảng phút, retention Kafka, compaction Parquet.</li>
+        <li>Chạy review kiến trúc trên code thật (mục cuối).</li>
+      </ul>
+      <p class="done"><b>Xong khi:</b> prod chạy 48 giờ liên tục, coverage không có khoảng hở ngoài ý muốn, đĩa còn trống trên 40%.</p>
+    </div></div>
+  </div>
+</section>
+
+<section id="deploy">
+  <h2>Deploy prod: 1 VPS + Vercel</h2>
+  <p>Collector, Kafka và Spark phải chạy 24/7 nên đằng nào cũng cần một máy chạy liên tục. Đưa cả backend và database lên cùng máy đó thì ít thành phần nhất và dùng lại được compose lúc dev. Dashboard lên Vercel để có link và CDN.</p>
+  <div class="figure">
+<pre class="mermaid">
+flowchart LR
+  U["Người dùng"] -->|https| V["Vercel<br/>dashboard (Vite build tĩnh)"]
+  V -->|https api.tenmien.com| CA
+  subgraph VPS["VPS · 4 vCPU · 16 GB RAM · 160 GB+ SSD"]
+    CA["Caddy<br/>HTTPS tự động, cổng 443"] --> BE["NestJS<br/>API + alert worker"]
+    BE --> CH[("ClickHouse")]
+    BE --> PG[("PostgreSQL")]
+    COL["collector"] --> K[("Kafka")] --> SP["Spark local"]
+    SP --> CH
+    SP --> PQ[("Parquet ./data")]
+    PG -->|rules_snapshot| SP
+  end
+  J["Jetstream"] -->|wss| COL
+</pre>
+  </div>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Thành phần</th><th>Chạy ở</th><th>Ghi chú</th></tr></thead>
+    <tbody>
+      <tr><td>Dashboard</td><td>Vercel (Hobby)</td><td>Root directory <code>dashboard</code>, build <code>pnpm build</code>, output <code>dist</code>, biến <code>VITE_API_URL</code>. Gói Hobby dành cho dự án không thương mại</td></tr>
+      <tr><td>Backend + alert worker</td><td>VPS, sau Caddy</td><td>Chạy liên tục nên <code>@Cron</code> không bị ngủ như gói free của Render</td></tr>
+      <tr><td>ClickHouse, PostgreSQL, Kafka</td><td>VPS, mạng nội bộ Docker</td><td>Không publish cổng ra internet</td></tr>
+      <tr><td>Collector, Spark</td><td>VPS</td><td>Giống compose dev</td></tr>
+      <tr><td>Domain</td><td>DNS bản ghi A <code>api.tenmien.com</code> → IP VPS</td><td>Caddy tự lấy chứng chỉ Let's Encrypt</td></tr>
+    </tbody>
+  </table></div>
+
+  <h3>Overlay prod (<code>infra/docker-compose.prod.yml</code>)</h3>
+<pre class="code"><code>services:
+  caddy:
+    image: caddy:2
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile
+      - caddy_data:/data
+    restart: unless-stopped
+  backend:
+    build: ../backend
+    environment:
+      CLICKHOUSE_URL: http://clickhouse:8123
+      DATABASE_URL: postgres://bsp:${PG_PASSWORD}@postgres:5432/blueskypulse
+      CORS_ORIGIN: https://blueskypulse.vercel.app
+    restart: unless-stopped
+  kafka:      { ports: !reset [] }     # bỏ cổng public của dev
+  clickhouse: { ports: !reset [] }
+  postgres:   { ports: !reset [] }
+volumes:
+  caddy_data:</code></pre>
+<pre class="code"><code># infra/Caddyfile
+api.tenmien.com {
+  reverse_proxy backend:3000
+}</code></pre>
+
+  <h3>Các bước deploy lần đầu</h3>
+  <ol>
+    <li>Thuê VPS (Hetzner, Contabo hoặc tương đương; kiểm tra giá hiện tại), cài Docker, mở firewall chỉ cổng 22, 80, 443.</li>
+    <li>Trỏ DNS <code>api.tenmien.com</code> về IP VPS.</li>
+    <li>Clone repo, tạo <code>.env</code> từ <code>.env.example</code> với mật khẩu thật.</li>
+    <li><code>docker compose -f infra/docker-compose.yml -f infra/docker-compose.prod.yml up -d</code>, rồi <code>pnpm db:migrate</code>.</li>
+    <li>Trên Vercel: import repo, root directory <code>dashboard</code>, đặt <code>VITE_API_URL=https://api.tenmien.com</code>.</li>
+    <li>Thêm uptime monitor ping <code>https://api.tenmien.com/health</code>.</li>
+  </ol>
+
+  <h3>Đĩa và bảo mật</h3>
+  <ul>
+    <li>Raw Kafka khoảng 9 GB/ngày trước nén (ước tính 500 byte/event × 18 triệu). Prod đặt retention Kafka 1–2 ngày, nén zstd, compaction Bronze theo ngày, TTL cho bảng rollup phút.</li>
+    <li>Backend dùng user ClickHouse chỉ đọc. Secret chỉ nằm trong <code>.env</code> trên VPS, không commit.</li>
+    <li>Sao lưu PostgreSQL hằng ngày (<code>pg_dump</code>); dữ liệu ClickHouse dựng lại được từ Parquet nên không bắt buộc sao lưu riêng.</li>
+  </ul>
+</section>
+
+<section id="session-cu">
+  <h2>Kết luận từ session cũ</h2>
+  <p>Phân tích create-only ở session trước vẫn đúng với repo này. Các tham chiếu dòng đã đối chiếu lại: <code>02_ingestion_vi.md:44</code>, <code>03_processing_vi.md:403</code>, <code>04_serving_vi.md:510</code>.</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Collection</th><th class="num">create / 150s</th><th class="num">delete / create</th><th class="num">Đếm dư theo ngày nếu bỏ delete</th></tr></thead>
+    <tbody>
+      <tr><td>post</td><td class="num">~4.200</td><td class="num">5,6–6,2%</td><td class="num">~3%</td></tr>
+      <tr><td>like</td><td class="num">~23.100</td><td class="num">1,1–1,2%</td><td class="num">~1%</td></tr>
+      <tr><td>repost</td><td class="num">~3.800</td><td class="num">3,0–3,2%</td><td class="num">~2%</td></tr>
+    </tbody>
+  </table></div>
+  <ul>
+    <li>Update gần bằng 0, bỏ qua. Delete làm số lệch một chiều (chỉ dư), nên định nghĩa chỉ số là "lượt tạo đã quan sát".</li>
+    <li>Collector vẫn ghi đủ raw; chỉ bỏ update/delete ở bước 03, để sau này tính lại được từ Bronze.</li>
+    <li>Delete post vẫn dùng để ẩn bài khỏi Top N; không cần bảng phụ.</li>
+    <li>BR2 đổi sang đếm mention lúc tạo bài. Bỏ đoạn kiểm tra lại watchlist khi sửa bài ở doc 03.</li>
+    <li>Create-only không thay được dedup: event create nhận trùng vẫn cộng hai lần.</li>
+  </ul>
+</section>
+
+<section id="skill">
+  <h2>Dùng skill kiến trúc</h2>
+  <p>Skill <code>/mattpocock-skills:improve-codebase-architecture</code> không có trong danh sách skill đã cài trên máy. Skill gần nhất là <code>mattpocock-skills:codebase-design</code>; mục điểm yếu ở trên đã dùng cách nhìn của skill này.</p>
+  <p>Skill đó làm việc trên code, mà repo hiện chưa có code. Nên chạy ở 3 thời điểm:</p>
+  <div class="tablewrap"><table>
+    <thead><tr><th>Khi nào</th><th>Module cần xem</th><th>Câu lệnh gợi ý</th></tr></thead>
+    <tbody>
+      <tr><td>Trong M1, trước khi viết Spark sink</td><td>Module nạp ClickHouse</td><td><code>/mattpocock-skills:codebase-design</code> thiết kế interface <code>load(table, df, batch_id)</code>, dùng DESIGN-IT-TWICE để so 2–3 phương án</td></tr>
+      <tr><td>Trong M1, trước khi viết API</td><td><code>MetricsQuery</code></td><td>Thiết kế interface chung cho 6 BR, kiểm tra bằng deletion test</td></tr>
+      <tr><td>Sau M2</td><td>Toàn bộ processing + backend</td><td>Tìm module nông và seam chỉ có 1 adapter</td></tr>
+    </tbody>
+  </table></div>
+</section>
+</main>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script>
+(function () {
+  var root = document.documentElement;
+  var explicit = root.getAttribute('data-theme');
+  var dark = explicit ? explicit === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+  if (window.mermaid) {
+    window.mermaid.initialize({ startOnLoad: true, theme: dark ? 'dark' : 'neutral', securityLevel: 'strict', fontFamily: 'Be Vietnam Pro, system-ui, sans-serif' });
+  }
+})();
+</script>
+</body>
+</html>

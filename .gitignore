@@ -11,3 +11,6 @@ data/
 processing/.cache/
 processing/.pytest_cache/
 processing/build/
+.claude/
+docs/prompts
+docs/features

@@ -1,0 +1,158 @@
+{
+  "sample_size": 1000,
+  "sha256": "f4691e1b8815d2a5048479f045e4394675d5eea67369d8ba837797edebedd9ad",
+  "counts": [
+    {
+      "kind": "commit",
+      "collection": "app.bsky.feed.like",
+      "operation": "create",
+      "count": 773
+    },
+    {
+      "kind": "commit",
+      "collection": "app.bsky.feed.like",
+      "operation": "delete",
+      "count": 12
+    },
+    {
+      "kind": "commit",
+      "collection": "app.bsky.feed.post",
+      "operation": "create",
+      "count": 109
+    },
+    {
+      "kind": "commit",
+      "collection": "app.bsky.feed.post",
+      "operation": "delete",
+      "count": 6
+    },
+    {
+      "kind": "commit",
+      "collection": "app.bsky.feed.repost",
+      "operation": "create",
+      "count": 99
+    },
+    {
+      "kind": "commit",
+      "collection": "app.bsky.feed.repost",
+      "operation": "delete",
+      "count": 1
+    }
+  ],
+  "unique_seq": 1000,
+  "min_event_time": "2026-10-30T11:23:08.439403Z",
+  "max_event_time": "2026-10-30T11:23:26.331237Z",
+  "post_create_languages": {
+    "ja": 31,
+    "ja-JP": 5,
+    "fr": 6,
+    "cs": 1,
+    "en": 37,
+    "nl": 2,
+    "unknown": 10,
+    "es": 2,
+    "ko": 3,
+    "pl": 1,
+    "tr": 2,
+    "de": 2,
+    "pt": 4,
+    "it": 1,
+    "en-US": 1,
+    "th": 1
+  },
+  "features": {
+    "reply_posts": 51,
+    "interactions_with_via": 138,
+    "record_embed_posts": 7,
+    "posts_with_hashtag": 5
+  },
+  "distinct_like_repost_targets": 796,
+  "targets_present_as_post_create_in_sample": 1,
+  "examples": {
+    "delete": {
+      "seq": 27546116156,
+      "collection": "app.bsky.feed.post",
+      "has_record": false,
+      "payload_keys": [
+        "$type",
+        "collection",
+        "did",
+        "operation",
+        "rev",
+        "rkey",
+        "seq",
+        "time",
+        "witnessedAt"
+      ]
+    },
+    "reply": {
+      "seq": 27546116248,
+      "record_keys": [
+        "$type",
+        "createdAt",
+        "langs",
+        "reply",
+        "text"
+      ],
+      "lang": [
+        "ja"
+      ],
+      "tags": [],
+      "text_length": 4,
+      "embed_type": null
+    },
+    "post": {
+      "seq": 27546116360,
+      "record_keys": [
+        "$type",
+        "createdAt",
+        "langs",
+        "text"
+      ],
+      "lang": [
+        "ja"
+      ],
+      "tags": [],
+      "text_length": 13,
+      "embed_type": null
+    },
+    "post_with_tag": {
+      "seq": 27546116988,
+      "record_keys": [
+        "$type",
+        "createdAt",
+        "embed",
+        "facets",
+        "langs",
+        "text"
+      ],
+      "lang": [
+        "ja"
+      ],
+      "tags": [
+        "オリーブの丘"
+      ],
+      "text_length": 154,
+      "embed_type": "app.bsky.embed.images"
+    }
+  },
+  "sample_method": {
+    "date": "2026-10-30",
+    "topic": "bsky.raw.jetstream.live",
+    "limit": 1000,
+    "from_beginning": true,
+    "note": "Convenience sample consumed across Kafka partitions; not a complete time interval or representative sample of Bluesky. Counts of targets missing refer only to this sample."
+  },
+  "getPosts_check": {
+    "checked_on": "2026-10-30",
+    "requested_uri": "at://did:plc:jopbwg76bwle56sjy44izuoa/app.bsky.feed.post/3myzpwikjms2t",
+    "returned_posts": 1,
+    "record_createdAt": "2026-10-29T16:50:08.487Z",
+    "declared_langs": [
+      "en"
+    ],
+    "hashtags_in_returned_record": [],
+    "topic_ids": "Not determined: requires application topic rules; not supplied by Bluesky.",
+    "note": "A current metadata snapshot; counters are not used as interaction counts for the observed event window."
+  }
+}
