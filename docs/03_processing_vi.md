@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Record chuẩn hóa và cách gọi L4
 
-**Phiên bản:** 4.7.0
+**Phiên bản:** 4.9.0
 
-**Ngày cập nhật:** 2026-10-31
+**Ngày cập nhật:** 2026-11-02
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -10,15 +10,13 @@
 
 Tài liệu nối [raw L1/L2/L4 trong file 02](02_ingestion_vi.md) với dữ liệu xử lý: **L1/L2 biến đổi thành record nào để nạp ClickHouse**, và **khi nào/cách nào gọi L4**. Cách sử dụng các record để tổng hợp, xếp hạng và phục vụ từng BR sẽ thiết kế ở [file 04](04_serving_vi.md).
 
-`post_changes` biểu diễn thay đổi của bài. `interaction_changes` chỉ biểu diễn like/repost/reply/quote, mỗi dòng là một tương tác được nhận diện; tạo post thường không sinh record loại này. `topic_dictionary` và watchlist do nhóm hoặc người dùng tạo qua ứng dụng, được lưu trong **Database ứng dụng của nhóm** (PostgreSQL theo file 01). Processing đọc bộ cấu hình áp dụng cho đợt xử lý: topic sinh nhãn `topic_ids`/`subject_topic_ids`, watchlist sinh record `post_watchlist_checks`. ID cấu hình lấy từ Database; quan hệ bài nào khớp ID nào do processing suy ra.
+`post_changes` biểu diễn post-create đã quan sát. `interaction_changes` chỉ biểu diễn like/repost/reply/quote, mỗi dòng là một tương tác được nhận diện; tạo post thường không sinh record loại này. `topic_dictionary` và watchlist do nhóm hoặc người dùng tạo qua ứng dụng, được lưu trong **Database ứng dụng của nhóm** (PostgreSQL theo file 01). Processing đọc bộ cấu hình áp dụng cho đợt xử lý: topic sinh nhãn `topic_ids`/`subject_topic_ids`, watchlist sinh record `post_watchlist_checks`. ID cấu hình lấy từ Database; quan hệ bài nào khớp ID nào do processing suy ra.
 
 **Quy ước:** JSON input là trích các field sử dụng từ `payload` nguồn; các giá trị `<...>` là ký hiệu minh họa. JSON output nhóm theo **bảng đích**, mỗi phần tử là một record chuẩn hóa. Theo [file 04 — các bảng thấp nhất](04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa), mỗi nhóm nạp vào bảng ClickHouse riêng cùng tên: `post_changes`, `interaction_changes`, `post_watchlist_checks`. Giữ nguyên field từng nhóm, kể cả `source_record_uri` của tương tác; không gom thành một bảng chung hay thêm `unit_type`. Spark chuẩn hóa trong bộ nhớ rồi insert trực tiếp vào ClickHouse; chỉ raw Bronze lưu Parquet theo file 01. Metadata tiếp nhận như nguồn/lô/giờ nhận/tham chiếu raw đi kèm quá trình nạp nhưng được lược khỏi ví dụ nghiệp vụ.
 
-Hiện chỉ mô tả ý nghĩa `operation=create/update/delete` cùng URI và field nghiệp vụ. Cơ chế khử trùng sự kiện và xác định thứ tự các thay đổi chưa chốt; các ví dụ không khẳng định đã giải quyết hai vấn đề đó. Mốc thời gian trong record được lưu UTC. Bộ luồng vẫn là L1/L2/L4, không có luồng trạng thái tài khoản.
+**Phạm vi create-only:** collector nhận sự kiện nguồn rồi lọc phía client, chỉ publish commit-create thuộc post/like/repost sang Kafka nghiệp vụ; không giả định Bluesky có bộ lọc operation phía server. Processing tin cậy input này, không xử lý update/delete, không rút đóng góp khi bài hay tương tác bị xóa. Luồng live và tập backfill dùng cho demo cùng tuân theo ngữ nghĩa phát sinh create. Cơ chế dedup nghiệp vụ khi replay hoặc trộn live/backfill chưa chốt; retry insert có cửa sổ trong runtime không thay thế cơ chế đó.
 
-**Phạm vi cập nhật hiện tại:** đồng bộ metadata tương tác cho BR3/BR4, giữ nguyên phần watchlist C để cập nhật riêng. Chưa đưa lại Scylla, chưa chốt dedup hoặc giao thức retry/ghi batch.
-
-**Quy ước thời gian áp dụng cho triển khai create-only:** `event_time` là `message.payload.record.createdAt` của record nguồn, chuẩn hóa UTC và giữ độ chính xác microsecond nếu nguồn cung cấp. Post/like/repost dùng giờ tạo của chính record đó; reply/quote dùng giờ tạo của post chứa reply/quote. `post_watchlist_checks.event_time` kế thừa `event_time` của post được xét. Quy ước này thay thế cách lấy `event_time` từ `payload.time` trong thiết kế cũ; các nhánh update/delete dưới đây chỉ còn là tham khảo ngoài phạm vi triển khai.
+**Quy ước thời gian:** `event_time` là `message.payload.record.createdAt` của record nguồn, chuẩn hóa UTC và giữ microsecond nếu nguồn cung cấp. Post/like/repost dùng giờ tạo của chính record đó; reply/quote dùng giờ tạo post nguồn chứa quan hệ. `post_watchlist_checks.event_time` kế thừa giờ tạo post được xét. Không lấy `payload.time`, giờ nhận hoặc giờ enrichment thay cho mốc này.
 
 **Múi giờ thống nhất:** mọi timestamp được parse theo offset có trong nguồn rồi chuyển về UTC (+00:00), không bỏ offset để coi giờ local là UTC. Spark dùng session UTC; ClickHouse dùng `DateTime64(6, 'UTC')` khi triển khai writer. Dữ liệu thời gian trả qua API phải có timezone rõ ràng (`Z` hoặc `+00:00`); frontend tự chuyển sang múi giờ hiển thị, không ghi giờ hiển thị ngược vào dữ liệu nguồn.
 
@@ -45,6 +43,8 @@ Ví dụ post tạo lúc 09:00 UTC, like tạo lúc 10:00 UTC, collector nhận 
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 4.9.0 | 2026-11-02 | Nhóm BlueskyPulse | Làm rõ metadata topic/ngôn ngữ dùng cho nhánh BR4 theo topic; không thêm lọc nguồn hoặc đổi schema Silver. |
+| 4.8.0 | 2026-11-02 | Nhóm BlueskyPulse | Đồng bộ toàn bộ luồng và ví dụ create-only; BR2 đếm mention mới, bỏ nhánh update/delete và đối chiếu trạng thái còn hiệu lực. |
 | 4.7.0 | 2026-10-31 | Nhóm BlueskyPulse | Chỉ lưu Bronze Parquet, chuẩn hóa từ Kafka micro-batch rồi insert Silver trực tiếp vào ClickHouse. |
 | 4.6.0 | 2026-10-31 | Nhóm BlueskyPulse | Chốt create-only dùng record.createdAt làm event_time của post và từng tương tác; tách các mốc nguồn/tiếp nhận/xử lý/enrichment khỏi thời gian thống kê. |
 | 1.0.0 | 2026-10-20 | Nhóm BlueskyPulse | Tạo khung tài liệu. |
@@ -65,7 +65,7 @@ Ví dụ post tạo lúc 09:00 UTC, like tạo lúc 10:00 UTC, collector nhận 
 
 ## A. L1 → Record bài đăng
 
-Mỗi thông báo tạo/sửa/xóa một post tạo một record `post_changes`. Reply/quote vẫn là bài đăng nên cũng có record trong nhóm này; các tương tác mà chúng tạo ra được tách riêng ở B.
+Mỗi post-create tạo một record `post_changes`. Reply/quote vẫn là bài đăng nên cũng có record trong nhóm này; các tương tác mà chúng tạo ra được tách riêng ở B.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
@@ -80,10 +80,10 @@ sequenceDiagram
     box rgb(192,229,232) Output
         participant ClickHouse as ClickHouse - các bảng chuẩn hóa
     end
-    Input->>Spark: JSON create / update / delete post
+    Input->>Spark: JSON post-create
     Spark->>Spark: Ghép URI, chuẩn hóa text / lang / hashtag / thời gian
     Spark->>Spark: Tách URI reply và quote sang bước tương tác
-    Spark->>ClickHouse: post_changes - một dòng cho thay đổi bài
+    Spark->>ClickHouse: post_changes - một dòng cho bài mới
     opt Post có reply hoặc quote trong nội dung nhận được
         Spark->>Spark: Chuyển quan hệ sang B để bổ sung trước khi insert
     end
@@ -119,11 +119,11 @@ sequenceDiagram
 | Input L1 | Biến đổi | Field trong `post_changes` |
 |---|---|---|
 | `did + collection + rkey` | Ghép URI của chính post | `record_uri`: String. |
-| `did`, `operation`, `record.createdAt` | Giữ tác giả/loại thay đổi; parse giờ tạo record nguồn sang UTC cho create | `author_did`, `operation`: String; `event_time`: DateTime64(6, UTC). |
+| `did`, `operation`, `record.createdAt` | Giữ tác giả, operation=create; parse giờ tạo record nguồn sang UTC | `author_did`, `operation`: String; `event_time`: DateTime64(6, UTC). |
 | `record.text` | Giữ text gốc; tạo bản Unicode NFC/chữ thường, giữ dấu tiếng Việt | `text_raw`, `text_match`: Nullable(String). |
 | `record.langs` | Lấy mã ngôn ngữ đầu tiên và phần chính; thiếu/sai → `unknown` | `lang`: Nullable(String); `vi-VN` → `vi`. |
 | Facet loại hashtag và `record.tags` | Lấy hashtag, chữ thường/NFC, gộp nhãn lặp trong một bài | `hashtags`: Array(String). |
-| `record.createdAt` | Parse UTC, giữ giờ tạo do bài khai báo | `post_created_at`: Nullable(DateTime64(6, UTC)); delete thiếu record thì null. |
+| `record.createdAt` | Parse UTC, giữ giờ tạo do bài khai báo | `post_created_at`: Nullable(DateTime64(6, UTC)); giữ kiểu nullable theo schema, post-create hợp lệ phải có giờ tạo. |
 | Text/hashtag của bài và `topic_dictionary` đọc từ Database ứng dụng | Khớp chủ đề theo cùng quy tắc B, loại nhãn trùng | `topic_ids`: Array(String); không khớp thì mảng rỗng. |
 | `reply.parent.uri`, embed quote post | Tách đích reply/quote sang bước B; không lưu URI quan hệ trong post_changes | `subject_uri` của từng record tương tác, không gán root thành reply thứ hai. |
 
@@ -154,39 +154,9 @@ sequenceDiagram
 
 P không có reply/quote nên **không sinh dòng `interaction_changes`**. Bài có text rỗng nhưng chứa nội dung nhúng vẫn có thể là post hợp lệ. Bài thiếu ngôn ngữ vẫn được nạp với `lang=unknown`.
 
-**Nếu nhận delete P:** nguồn có thể không gửi `record`. Vẫn giữ URI, tác giả DID, operation và mốc nguồn; nội dung và giờ tạo chưa biết để null, các mảng nhãn để rỗng:
-
-```json
-{
-  "input_L1": {
-    "did": "<did-A>",
-    "collection": "app.bsky.feed.post",
-    "rkey": "<key-P>",
-    "operation": "delete",
-    "time": "2026-10-21T03:00:02Z"
-  },
-  "post_changes": [
-    {
-      "record_uri": "at://<did-A>/app.bsky.feed.post/<key-P>",
-      "operation": "delete",
-      "author_did": "<did-A>",
-      "event_time": "2026-10-21T03:00:02Z",
-      "text_raw": null,
-      "text_match": null,
-      "lang": null,
-      "hashtags": [],
-      "post_created_at": null,
-      "topic_ids": []
-    }
-  ]
-}
-```
-
-Với update, các field nội dung/nhãn trong dòng mới phản ánh record mới nhận được. `event_time` là mốc của thông báo thay đổi đó, không tự biến giờ update thành giờ tạo một post mới. BR3/BR4 không cộng lại update; snapshot dùng để phân loại tương tác tuân theo quy tắc nhất quán ở B.
-
 ## B. L1/L2 và L4 → Tương tác có metadata bài đích
 
-`interaction_changes` chỉ nhận **create hợp lệ** của like/repost/reply/quote. L2 cung cấp like/repost; L1 cung cấp quan hệ reply/quote. Mỗi quan hệ được bổ sung metadata của **bài nhận tương tác** trước khi nạp bảng thấp trong ClickHouse. Update/delete không sinh record tương tác trong contract phục vụ BR3/BR4 hiện tại; phạm vi lọc ngay tại nguồn sẽ chốt sau.
+`interaction_changes` chỉ nhận **create hợp lệ** của like/repost/reply/quote. L2 cung cấp like/repost; L1 cung cấp quan hệ reply/quote. Mỗi quan hệ được bổ sung metadata của **bài nhận tương tác** trước khi nạp bảng thấp trong ClickHouse. Collector đã lọc create trước Kafka; processing không xây dựng nhánh update/delete và không lọc lại operation.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
@@ -325,6 +295,8 @@ Cùng metadata P được gắn vào repost tới P hoặc reply tới P, nhưng
 | `subject_hashtags` | Hashtag lấy từ record bài đích L1/getPosts rồi chuẩn hóa, không lấy từ danh mục cấu hình. |
 | `subject_topic_ids` | Processing khớp bài với `topic_dictionary` đọc từ Database; các phần tử là `topic_id` của những mục cấu hình khớp, không phải nhãn do Bluesky trả về. |
 
+**Phục vụ BR4 theo topic:** `post_changes.topic_ids` kết hợp `lang` cho nhánh bài mới; `interaction_changes.subject_topic_ids` kết hợp `subject_lang` cho nhánh tương tác. Topic/ngôn ngữ của bài reply/quote nguồn không thay topic/ngôn ngữ của bài đích. 04/E mở từng topic đã loại trùng để tổng hợp; không cần thêm field Silver hoặc lọc bỏ bài không khớp topic. Dictionary và enrichment vẫn là phần runtime cần triển khai.
+
 **Tính nhất quán metadata:** dùng một snapshot chuẩn hóa nhất quán cho cùng URI giữa L1 và các tương tác đã bổ sung; tận dụng snapshot đầu tiên đã có, không tự đổi ngôn ngữ/hashtag/topic giữa các đợt chỉ vì gọi lại API. Chuyển nhãn hoặc thay rule cho dữ liệu cũ cần xây lại rollup; không cộng phiên bản phân loại mới chồng lên bản cũ. Danh mục topic được lưu ở Database ứng dụng; cách cache snapshot bài và quản lý phiên bản rule chưa chốt chi tiết, không yêu cầu một bảng ánh xạ cho từng like.
 
 “Đủ metadata” là điều kiện nạp của bảng chuẩn hóa, không phải cam kết AppView luôn lấy được mọi bài. URI chưa bổ sung được vẫn nằm trong raw/nhóm chờ; cần báo số record đang chờ để người đọc biết độ phủ. Không thêm record thiếu metadata vào bảng phục vụ rồi coi đó là bài `unknown`.
@@ -417,12 +389,12 @@ Chuẩn hóa keyword bằng Unicode NFC/chữ thường như `text_match`, rồi
 | Field kết quả | Kiểu dữ liệu | Ý nghĩa |
 |---|---|---|
 | `record_uri` | String | Bài vừa được kiểm tra. |
-| `operation`, `event_time` | String; DateTime64(6, UTC) | Giữ thao tác và mốc nguồn của bài được xét. |
+| `operation`, `event_time` | String; DateTime64(6, UTC) | Luôn create; giờ tạo từ record.createdAt của post được xét. |
 | `matches` | Array(Tuple(watchlist_id String, matched_keywords Array(String))) | Kết quả processing so khớp bài với cấu hình Database; `watchlist_id` và keyword ứng viên lấy từ cấu hình, còn danh sách thực sự khớp do processing xác định. |
 
-Không khớp watchlist nào thì **không tạo dòng trong `post_watchlist_checks`**. Update dùng nội dung mới để kiểm tra lại và chỉ nạp nếu còn watchlist khớp. Delete không tạo dòng kiểm tra rỗng. Các thay đổi tạo/sửa/xóa bài vẫn được giữ trong `post_changes` theo mục A.
+Không khớp watchlist nào thì **không tạo dòng trong `post_watchlist_checks`**. Mỗi post-create khớp một watchlist đóng góp một mention mới, dù khớp nhiều keyword của watchlist đó. Một post có thể đóng góp cho nhiều watchlist khác nhau; không cộng các watchlist để suy tổng số bài duy nhất.
 
-Vì vậy, `post_watchlist_checks` chỉ lưu các lần tìm thấy kết quả khớp. Nếu bài từng khớp nhưng sau đó sửa thành không khớp hoặc bị xóa, dòng khớp cũ vẫn nằm trong lịch sử. File 04 cần xét cả thay đổi của bài trong `post_changes` để xác định kết quả còn hiệu lực; không coi một dòng khớp cũ là bằng chứng bài hiện vẫn khớp. Cách truy vấn cụ thể sẽ thiết kế ở file 04.
+Không kiểm tra lại khi bài update/delete và không phát record rút mention. Kết quả dùng để đếm **mention phát sinh trong cửa sổ**, không mô tả số bài hiện còn khớp. File 04/C nhận đúng record create này, không cần JOIN lịch sử để dựng trạng thái còn hiệu lực.
 
 ## D. L4 → Gom một phút, bổ sung trước khi nạp
 

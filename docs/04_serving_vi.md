@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 3.6.2
+**Phiên bản:** 3.8.0
 
-**Ngày cập nhật:** 2026-10-31
+**Ngày cập nhật:** 2026-11-02
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -28,6 +28,8 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 3.8.0 | 2026-11-02 | Nhóm BlueskyPulse | BR4 thêm rollup topic–ngôn ngữ, ba MV và query theo một topic; định nghĩa API/UI và giới hạn Top hashtag. |
+| 3.7.0 | 2026-11-02 | Nhóm BlueskyPulse | Đồng bộ create-only với 03; BR2 đếm mention mới bằng state UInt64 và query cửa sổ, bỏ thêm/rút và số dư hiện hành. |
 | 3.6.2 | 2026-10-31 | Nhóm BlueskyPulse | Silver được insert trực tiếp từ Kafka/Spark vào ClickHouse; chỉ archive raw Bronze, tham chiếu migration runtime của post_changes. |
 | 3.6.1 | 2026-10-31 | Nhóm BlueskyPulse | Đồng bộ event_time create-only với file 03: dùng record.createdAt của hoạt động nguồn để gom bucket, tách khỏi các mốc nhận và xử lý. |
 | 1.0.0 | 2026-10-20 | Nhóm BlueskyPulse | Tạo khung tài liệu theo layout đã xác nhận. |
@@ -52,7 +54,7 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 ## A. Các bảng thấp nhất — Mỗi bảng một loại record chuẩn hóa
 
-Spark nạp từng loại record chuẩn hóa vào bảng riêng cùng tên. Các bảng này lưu **lịch sử thay đổi đã chuẩn hóa**, chưa phải số tổng hợp của BR.
+Spark nạp từng loại record chuẩn hóa vào bảng riêng cùng tên. Các bảng này lưu **các phát sinh create đã chuẩn hóa**, chưa phải số tổng hợp của BR. Collector lọc operation phía client trước khi publish Kafka; update/delete không đi vào pipeline nghiệp vụ.
 
 Mục A bổ sung metadata bài đích vào từng tương tác theo file 03 và giờ tạo/nhãn chủ đề cho bài L1. Watchlist giữ schema hiện có; BR5 dùng lại rollup đã có, BR6 tổng hợp bài mới/tương tác mới theo topic và tác giả.
 
@@ -68,9 +70,9 @@ sequenceDiagram
         participant Interactions as interaction_changes
         participant Checks as post_watchlist_checks
     end
-    Spark->>Posts: Record create hoặc update hoặc delete của bài
+    Spark->>Posts: Record post-create
     Spark->>Interactions: Record like hoặc repost hoặc reply hoặc quote
-    opt Có đóng góp watchlist cần thêm hoặc rút lại
+    opt Post-create khớp ít nhất một watchlist
         Spark->>Checks: Một record chứa mảng watchlist cùng thao tác
     end
 ```
@@ -79,9 +81,9 @@ sequenceDiagram
 
 | Bảng thấp nhất | Một dòng lưu gì? | Khóa đối tượng nghiệp vụ |
 |---|---|---|
-| `post_changes` | Một thay đổi của nội dung bài, kể cả bài reply/quote; không lưu lại các URI quan hệ đã tách sang record tương tác. | `record_uri`. |
-| `interaction_changes` | Một thay đổi của một quan hệ like/repost/reply/quote. Post thường không có dòng ở đây. | `(source_record_uri, interaction_type)`. |
-| `post_watchlist_checks` | Một nhóm watchlist được thêm hoặc rút lại đối với cùng một bài, lưu trong mảng `matches`. | Bài và mốc thay đổi; từng watchlist nằm trong mảng, khóa sự kiện/thứ tự thay đổi chưa chốt. |
+| `post_changes` | Một post-create, kể cả bài reply/quote; không lưu lại các URI quan hệ đã tách sang record tương tác. | `record_uri`. |
+| `interaction_changes` | Một quan hệ create của like/repost/reply/quote. Post thường không có dòng ở đây. | `(source_record_uri, interaction_type)`. |
+| `post_watchlist_checks` | Các watchlist khớp cùng một post-create, lưu trong mảng `matches`. | Bài và mốc tạo; từng watchlist nằm trong mảng, dedup nghiệp vụ chưa chốt. |
 
 **Schema bảng chuẩn hóa**
 
@@ -148,73 +150,41 @@ Database ứng dụng của nhóm (PostgreSQL theo file 01) lưu danh mục/cấ
 | `{...}` trong SQL, trọng số score | Tham số request do người dùng chọn; backend chỉ đọc Database nếu lựa chọn/cấu hình đã được lưu. Trọng số mặc định là 1. | Backend truyền vào query; không phải field từ Bluesky. |
 | State số đếm, distinct, score, tỷ lệ | Kết quả tính từ các record đã chuẩn hóa. | MV hoặc query ở file 04. |
 
-**Bảng bài:** URI nhận diện bài, operation giữ thao tác create/update/delete của bài, `event_time` là mốc thay đổi đã chuẩn hóa UTC. Nội dung/hashtag/ngôn ngữ nằm trong `post_changes`; bảng này không còn `reply_parent_uri` và `quote_post_uri`. Bước xử lý vẫn đọc các tham chiếu từ raw L1 để tạo record cho `interaction_changes`; không loại thông tin đó khỏi dữ liệu nguồn.
+**Bảng bài:** URI nhận diện bài, operation luôn là create, `event_time` là giờ tạo record đã chuẩn hóa UTC. Nội dung/hashtag/ngôn ngữ nằm trong `post_changes`; bảng này không còn `reply_parent_uri` và `quote_post_uri`. Bước xử lý vẫn đọc các tham chiếu từ raw L1 để tạo record cho `interaction_changes`; không loại thông tin đó khỏi dữ liệu nguồn.
 
-Trong phạm vi triển khai create-only, `event_time` là `record.createdAt` của record nguồn theo quy ước ở file 03. Với post-create, `post_created_at` bằng `event_time`; với like/repost/reply/quote, `event_time` là giờ tạo tương tác nguồn, còn `subject_created_at` là giờ tạo bài đích. Các MV gom phút/giờ theo `event_time`, không dùng `payload.time`, giờ nhận, giờ xử lý hoặc `fetched_at`. Đây là thời gian do record khai báo, không phải xác minh độc lập đồng hồ người tạo. Các mô tả update/delete trong thiết kế này nằm ngoài phạm vi triển khai hiện tại. `topic_ids` được khớp từ `topic_dictionary` bằng cùng quy tắc với `subject_topic_ids`, mảng không trùng.
+Trong phạm vi triển khai create-only, `event_time` là `record.createdAt` của record nguồn theo quy ước ở file 03. Với post-create, `post_created_at` bằng `event_time`; với like/repost/reply/quote, `event_time` là giờ tạo tương tác nguồn, còn `subject_created_at` là giờ tạo bài đích. Các MV gom phút/giờ theo `event_time`, không dùng `payload.time`, giờ nhận, giờ xử lý hoặc `fetched_at`. Đây là thời gian do record khai báo, không phải xác minh độc lập đồng hồ người tạo. Update/delete không được nạp và không điều chỉnh đóng góp đã ghi nhận. `topic_ids` được khớp từ `topic_dictionary` bằng cùng quy tắc với `subject_topic_ids`, mảng không trùng.
 
 Tất cả timestamp và bucket lưu UTC (+00:00). API trả thời gian kèm `Z` hoặc `+00:00`; frontend tự chuyển múi giờ hiển thị. Không gom bucket bằng giờ local của host hay trình duyệt.
 
 **Bảng tương tác:** chỉ nhận create hợp lệ đã gắn metadata đích như 03/B. URI, tác giả đích, text, giờ tạo và ngôn ngữ có giá trị theo contract; hashtag/topic có thể rỗng. Thiếu cả bài đích thì giữ chờ, không insert. Bảng này là record chuẩn hóa sau enrichment, không phải JSON raw Jetstream. Metadata được lặp theo từng tương tác để MV và query không phải JOIN lại post.
 
-**Bảng watchlist:** mỗi dòng lưu một bài, một thao tác và mảng các watchlist liên quan sau bước xác định thay đổi đóng góp. Chưa lưu số đếm mention; số tăng/giảm sẽ được xác định khi rollup bằng MV.
+**Bảng watchlist:** mỗi dòng ghi kết quả so khớp của một post-create. `operation` luôn là `create`; `event_time` là `record.createdAt` của post. `matches` có tối đa một phần tử cho mỗi watchlist, chứa ID và các keyword khớp đã loại trùng. Không khớp thì không sinh dòng.
 
-| Field watchlist | Ý nghĩa |
-|---|---|
-| `record_uri` | Bài có thay đổi về watchlist. |
-| `matches` | Mảng watchlist cùng được thêm hoặc cùng được rút lại trong record này; mỗi watchlist có một phần tử. |
-| `matches[].watchlist_id` | Định danh watchlist. |
-| `matches[].matched_keywords` | Mảng keyword làm căn cứ cho watchlist đó, đã loại trùng; nhiều keyword vẫn chỉ tương ứng một mention của bài/watchlist. |
-| `operation` | `create` khi thêm đóng góp, `delete` khi rút đóng góp; là thao tác của mention, không phải operation gốc của post. |
-| `event_time` | Mốc thay đổi dẫn tới việc thêm/rút mention, lưu UTC. |
-
-Ví dụ post nguồn có operation `update`: những watchlist mới khớp được gom vào một record `operation=create`; những watchlist không còn khớp được gom vào một record `operation=delete`. Nếu cùng lần sửa vừa thêm vừa gỡ watchlist, phát hai record riêng vì chúng có operation khác nhau. Bài bị xóa cũng rút các mention đang được ghi nhận. Record rút lại giữ watchlist và keyword đã ghi nhận trước đó, không cần chèn một kết quả kiểm tra rỗng.
-
-Bài không khớp và trước đó cũng chưa đóng góp thì không sinh record watchlist. Nếu vẫn khớp cùng watchlist thì không phát thêm record chỉ vì kiểm tra lại hoặc sửa text; việc cập nhật keyword và cách nhận diện đóng góp cũ sẽ chốt khi sửa BR2. Bảng ClickHouse vẫn lưu lịch sử các record đã phát sinh. Mỗi record có `matches` khác rỗng và không lặp cùng `watchlist_id` trong mảng.
-
-**JSON minh họa:** P bắt đầu khớp hai watchlist, được lưu trong một record; sau đó sửa và không còn khớp `wl_spark`, nhưng vẫn khớp `wl_technology`.
+Ví dụ P khớp `wl_spark` và `wl_technology`:
 
 ```json
-[
-  {
-    "record_uri": "at://<did-A>/app.bsky.feed.post/<key-P>",
-    "operation": "create",
-    "event_time": "2026-10-22T02:00:00Z",
-    "matches": [
-      {
-        "watchlist_id": "wl_spark",
-        "matched_keywords": ["spark", "apache spark"]
-      },
-      {
-        "watchlist_id": "wl_technology",
-        "matched_keywords": ["data engineering"]
-      }
-    ]
-  },
-  {
-    "record_uri": "at://<did-A>/app.bsky.feed.post/<key-P>",
-    "operation": "delete",
-    "event_time": "2026-10-22T02:10:00Z",
-    "matches": [
-      {
-        "watchlist_id": "wl_spark",
-        "matched_keywords": ["spark", "apache spark"]
-      }
-    ]
-  }
-]
+{
+  "record_uri": "at://<did-A>/app.bsky.feed.post/<key-P>",
+  "operation": "create",
+  "event_time": "2026-10-22T02:00:00Z",
+  "matches": [
+    {"watchlist_id": "wl_spark", "matched_keywords": ["spark", "apache spark"]},
+    {"watchlist_id": "wl_technology", "matched_keywords": ["spark"]}
+  ]
+}
 ```
 
-Khi rollup, MV dùng `ARRAY JOIN matches` để mở mỗi watchlist thành một dòng, sau đó xác định số tăng/giảm theo operation. Chỉ mở mảng watchlist, không mở tiếp mảng keyword để tránh một bài khớp nhiều keyword bị tính thành nhiều mention. Hai record trên sẽ cho kết quả hiện hành của P là không còn đóng góp cho `wl_spark` và vẫn đóng góp cho `wl_technology`. Cách đếm và đưa đóng góp về đúng bucket sẽ được chốt khi sửa phần BR. [ARRAY JOIN trong ClickHouse](https://clickhouse.com/docs/sql-reference/statements/select/array-join)
+MV mở `matches`, mỗi phần tử đóng góp một mention mới cho watchlist tương ứng; không mở tiếp `matched_keywords`. P đóng góp một mention cho từng watchlist. Không rút đóng góp nếu P được sửa hoặc xóa sau đó.
 
-`ORDER BY` là khóa sắp xếp/index để đọc lịch sử cùng đối tượng, không phải unique constraint và không tự dedup. Chưa chốt partition, TTL hoặc index phụ. Không xóa lịch sử chỉ vì cũ nếu đó còn là căn cứ duy nhất để xác định trạng thái hoặc thời điểm tạo bài/quan hệ.
+`ORDER BY` là khóa sắp xếp/index để đọc lịch sử cùng đối tượng, không phải unique constraint và không tự dedup. Chưa chốt partition, TTL hoặc index phụ. Retention cần giữ đủ dữ liệu để đối soát và xử lý lại khoảng lịch sử được hỗ trợ.
 
 **Cách đọc các phần B–G**
 
-Mỗi phần nêu bảng nguồn thực tế, MV nào đọc bảng đó, bảng rollup đích và grain của từng dòng. BR1–BR4 dùng incremental MV: BR1 đếm post-create theo tag/topic, BR2 gộp biến động mention, BR3 xếp hạng bài có metadata, BR4 đếm bài mới và tổng hợp bài/tác giả/tương tác theo ngôn ngữ và event_time; BR5 dùng lại rollup ở B/D/E qua query và tính toán backend; BR6 dùng incremental MV theo topic/tác giả tại G. BR1–BR4 và BR6 có bảng phục vụ riêng; BR5 dùng lại các bảng này. Dashboard không JOIN lại lịch sử bài–tương tác mỗi request.
+Mỗi phần nêu bảng nguồn thực tế, MV nào đọc bảng đó, bảng rollup đích và grain của từng dòng. BR1–BR4 dùng incremental MV: BR1 đếm post-create theo tag/topic, BR2 đếm mention mới, BR3 xếp hạng bài có metadata, BR4 đếm bài mới và tổng hợp bài/tác giả/tương tác theo ngôn ngữ và event_time; BR5 dùng lại rollup ở B/D/E qua query và tính toán backend; BR6 dùng incremental MV theo topic/tác giả tại G. BR1–BR4 và BR6 có bảng phục vụ riêng; BR5 dùng lại các bảng này. Dashboard không JOIN lại lịch sử bài–tương tác mỗi request.
 
 Khi MV cần thông tin của cả bài và tương tác, việc nối diễn ra trong query xây dựng MV. Các bước chuẩn bị trạng thái có thể được viết thành CTE/SQL dùng lại khi hiện thực; chúng không phải một tầng bảng fact dùng chung bắt buộc trong layout này. Không giả định ClickHouse có thể tự suy ra chủ đề/ngôn ngữ từ URI của like.
 
-Bộ rule chủ đề và watchlist do nhóm hoặc người dùng tạo, lưu trong Database ứng dụng của nhóm; backend/processing đọc bộ cấu hình áp dụng cho đợt xử lý ở 03. Chúng phục vụ phân loại dữ liệu đã thu thập, không lọc bỏ nguồn trước khi lưu. BR1 dùng hashtags và topic_ids đã có trong post_changes; BR3 dùng topic_ids đã gắn trong record chuẩn hóa; BR4 hiện nhóm theo ngôn ngữ và hashtag, chưa lọc topic. Nơi lưu cấu hình là Database ứng dụng; cơ chế cache snapshot bài và quản lý phiên bản rule chưa chốt chi tiết.
+Bộ rule chủ đề và watchlist do nhóm hoặc người dùng tạo, lưu trong Database ứng dụng của nhóm; backend/processing đọc bộ cấu hình áp dụng cho đợt xử lý ở 03. Chúng phục vụ phân loại dữ liệu đã thu thập, không lọc bỏ nguồn trước khi lưu. BR1 dùng hashtags và topic_ids đã có trong post_changes; BR3 dùng topic_ids đã gắn trong record chuẩn hóa; BR4 hỗ trợ toàn tập hoặc một topic qua các nguồn riêng tại E; Top hashtag chỉ hỗ trợ toàn tập. Nơi lưu cấu hình là Database ứng dụng; cơ chế cache snapshot bài và quản lý phiên bản rule chưa chốt chi tiết.
 
 ## B. BR1 — Đếm post theo tag và topic ở mức phút và giờ
 
@@ -338,7 +308,7 @@ FROM topic_minute AS m
 GROUP BY topic_id, bucket_time;
 ```
 
-`topic_ids` phải loại trùng ở 03: một bài chỉ đóng góp một lần cho mỗi topic. Bài khớp nhiều topic được tính trong từng topic; không cộng các topic để suy tổng toàn tập. Mảng rỗng không sinh dòng. Update/delete đóng góp 0, giống nhánh hashtag; không đếm lại bài khi chỉ sửa nội dung hoặc đổi cấu hình topic.
+`topic_ids` phải loại trùng ở 03: một bài chỉ đóng góp một lần cho mỗi topic. Bài khớp nhiều topic được tính trong từng topic; không cộng các topic để suy tổng toàn tập. Mảng rỗng không sinh dòng. Update/delete đã bị lọc trước Kafka; không đếm lại bài khi đổi cấu hình topic.
 
 **Query sử dụng**
 
@@ -379,7 +349,7 @@ Tạo đủ bốn bảng và bốn MV của hai nhánh trước khi nạp dữ l
 Hai cặp bảng phút/giờ làm nền đếm post theo tag và topic; chuỗi `sumState → sumMergeState → sumMerge` phục vụ rollup nối tiếp.
 
 - `hashtags` phải được chuẩn hóa và loại trùng trước khi nạp bảng thấp: `["ai", "ai"]` phải thành `["ai"]` để một post chỉ đóng góp một lần cho mỗi tag.
-- Số đếm hiện tại là số post-create đã thu thập; update/delete đóng góp 0. Cùng một create được insert lại vẫn bị cộng thêm; cơ chế dedup/replay chưa chốt.
+- Số đếm hiện tại là số post-create đã thu thập; update/delete không thuộc đầu vào. Cùng một create được insert lại vẫn bị cộng thêm; cơ chế dedup/replay chưa chốt.
 - Các bảng hiện tại cung cấp số đếm nền cho BR1. Bước tiếp theo là query so sánh cửa sổ hiện tại với các cửa sổ trước để phát hiện tăng trưởng, chưa cần thêm bảng.
 - Yêu cầu đếm tác giả khác nhau của BR1 chưa thể trả lời từ schema hiện tại; sẽ cân nhắc bổ sung sau.
 
@@ -387,7 +357,7 @@ Hai cặp bảng phút/giờ làm nền đếm post theo tag và topic; chuỗi 
 
 Luồng: `post_watchlist_checks` → `mv_watchlist_minute` → `watchlist_minute` → `mv_watchlist_hour` → `watchlist_hour`.
 
-Watchlist và keyword đã được so khớp ở bước xử lý, nên MV chỉ mở mảng `matches` để lấy `watchlist_id`. Theo contract tại A, `operation` là thao tác của **mention**: `create` thêm một đóng góp, `delete` rút một đóng góp; không phải operation gốc của post. Ví dụ post được sửa và bắt đầu khớp watchlist thì bước xử lý phát record mention `create`.
+Watchlist và keyword đã được so khớp ở 03/C. MV mở mảng `matches` để lấy `watchlist_id`; mỗi post-create đóng góp một mention cho mỗi watchlist khớp. Không rút đóng góp khi update/delete.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
@@ -404,9 +374,9 @@ sequenceDiagram
         participant HourMV as mv_watchlist_hour
         participant Hour as watchlist_hour
     end
-    Checks->>MinuteMV: Block record thêm hoặc rút mention
-    MinuteMV->>MinuteMV: Mở matches và tính sumState của số tăng giảm
-    MinuteMV->>Minute: State biến động mention theo watchlist và phút
+    Checks->>MinuteMV: Block kết quả khớp post-create
+    MinuteMV->>MinuteMV: Mở matches và tính sumState một mention
+    MinuteMV->>Minute: State số mention mới theo watchlist và phút
     Minute->>HourMV: Block state vừa được ghi
     HourMV->>Hour: Gộp state theo watchlist và giờ bằng sumMergeState
 ```
@@ -415,16 +385,16 @@ sequenceDiagram
 
 **Hai bảng rollup**
 
-Mỗi bảng có ba field: `watchlist_id`, `bucket_time` và `mention_count_state`. Một nhóm tương ứng một watchlist trong một phút hoặc một giờ UTC. `bucket_time` lấy từ `event_time` của lần thêm/rút mention. Khóa `(watchlist_id, bucket_time)` phục vụ đọc watchlist theo thời gian; partition chia theo ngày.
+Mỗi bảng có ba field: `watchlist_id`, `bucket_time` và `mention_count_state`. Một nhóm tương ứng một watchlist trong một phút hoặc một giờ UTC. `bucket_time` lấy từ `event_time` của post-create. Khóa `(watchlist_id, bucket_time)` phục vụ đọc watchlist theo thời gian; partition chia theo ngày.
 
-Dùng `AggregateFunction(sum, Int64)` vì có đóng góp âm khi rút mention. State lưu **tổng biến động**, không lưu trực tiếp số bài đang khớp của riêng bucket đó.
+Dùng `AggregateFunction(sum, UInt64)` để đếm mention phát sinh mới. State không có đóng góp âm và không biểu diễn số bài hiện còn khớp.
 
 ```sql
 CREATE TABLE watchlist_minute
 (
     watchlist_id String,
     bucket_time DateTime('UTC'),
-    mention_count_state AggregateFunction(sum, Int64)
+    mention_count_state AggregateFunction(sum, UInt64)
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMMDD(bucket_time)
@@ -434,7 +404,7 @@ CREATE TABLE watchlist_hour
 (
     watchlist_id String,
     bucket_time DateTime('UTC'),
-    mention_count_state AggregateFunction(sum, Int64)
+    mention_count_state AggregateFunction(sum, UInt64)
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMMDD(bucket_time)
@@ -449,11 +419,7 @@ TO watchlist_minute AS
 SELECT
     matched.watchlist_id AS watchlist_id,
     toStartOfMinute(event_time) AS bucket_time,
-    sumState(multiIf(
-        operation = 'create', toInt64(1),
-        operation = 'delete', toInt64(-1),
-        toInt64(0)
-    )) AS mention_count_state
+    sumState(toUInt64(1)) AS mention_count_state
 FROM post_watchlist_checks
 ARRAY JOIN matches AS matched
 GROUP BY watchlist_id, bucket_time;
@@ -474,10 +440,10 @@ MV giờ nhận block state mới ghi vào bảng phút và gộp bằng `sumMer
 
 **Query sử dụng**
 
-Đọc biến động mention từng phút của một watchlist trong `[from, to)`:
+Đọc số mention mới từng phút của một watchlist trong `[from, to)`:
 
 ```sql
-SELECT bucket_time, sumMerge(mention_count_state) AS mention_delta
+SELECT bucket_time, sumMerge(mention_count_state) AS new_mentions
 FROM watchlist_minute
 WHERE watchlist_id = {watchlist_id:String}
     AND bucket_time >= {from:DateTime('UTC')}
@@ -488,34 +454,25 @@ ORDER BY bucket_time;
 
 Đọc theo giờ dùng cùng query, thay `watchlist_minute` bằng `watchlist_hour`. Biên thời gian căn phút hoặc giờ tương ứng.
 
-Đọc số mention hiện hành của một watchlist ngay trước mốc `to` căn phút:
+Đọc tổng mention mới trong cửa sổ để hiển thị KPI:
 
 ```sql
-SELECT sumMerge(mention_count_state) AS current_mentions
+SELECT sumMerge(mention_count_state) AS new_mentions
 FROM watchlist_minute
 WHERE watchlist_id = {watchlist_id:String}
+    AND bucket_time >= {from:DateTime('UTC')}
     AND bucket_time < {to:DateTime('UTC')};
 ```
 
-Query hiện hành cộng **toàn bộ biến động trước `to`**, không đặt `from`: nếu chỉ cộng một cửa sổ thì sẽ thiếu các mention đã tồn tại từ trước. Kết quả đúng khi có đủ lịch sử đóng góp từ đầu tập dữ liệu đã thu thập, mỗi lần thêm/rút được ghi đúng một lần. Nếu chỉ giữ một phần lịch sử thì cần số dư đầu kỳ; chưa thiết kế phần đó trong bước này.
-
-Ví dụ P khớp `wl_spark` lúc 09:00, Q khớp lúc 09:01, P ngừng khớp lúc 09:10:
-
-| Bucket phút | Biến động của `wl_spark` |
-|---|---:|
-| 09:00 | +1 |
-| 09:01 | +1 |
-| 09:10 | -1 |
-
-Bảng giờ gộp thành biến động `+1` ở 09:00. Nếu không có đóng góp nào khác, số mention hiện hành trước 10:00 là 1. Tổng biến động không phải số lượt thêm mention: ví dụ này có hai lượt thêm và một lượt rút.
+Không cần số dư đầu kỳ. Nếu P và Q khớp `wl_spark` lúc 09:00 và 09:01 thì từng phút có 1 mention, bucket giờ 09:00 có 2. P sửa/xóa sau đó không thay đổi kết quả. Đây là số bài mới khớp trong tập đã quan sát, không phải số mention còn hiệu lực.
 
 Tạo hai bảng và hai MV trước khi nạp dữ liệu mới. Dữ liệu đã có trước khi tạo MV chưa tự được tổng hợp. SQL là thiết kế, chưa chạy trên ClickHouse.
 
 **Nhận xét và các điểm cần tính tiếp**
 
-- MV dựa vào contract thêm/rút mention tại A, không tự nhận biết bài đã khớp trước đó. File 03 hiện vẫn mô tả kết quả kiểm tra dương tính và operation nguồn; cần đồng bộ bước chuẩn hóa để phát đúng record thêm/rút trước khi dùng các MV này. Chưa đưa lại Scylla hay chốt cơ chế đối chiếu trong bước này.
-- Dedup/replay chưa chốt; insert lại cùng record sẽ cộng/trừ lại. Delete thiếu lần thêm tương ứng có thể làm tổng âm; không tự coi đó là số mention hiện hành hợp lệ.
-- Hai bảng này tổng hợp biến động và số mention hiện hành. Để cảnh báo tăng đột biến, cần chốt chỉ số so với baseline, chẳng hạn số lượt thêm mention; không dùng tổng biến động thay cho số lượt thêm. Các khoảng thiếu dữ liệu thu thập cũng không được coi là 0.
+- Contract khớp post-create tại A và 03/C thống nhất; không cần phát record thêm/rút hoặc lưu trạng thái mention hiện hành.
+- Dedup/replay nghiệp vụ chưa chốt; insert lại cùng event vẫn làm tăng số đếm. Trộn live/backfill cần loại trùng trước khi đóng góp vào MV.
+- Cảnh báo dùng số mention mới theo cửa sổ so với baseline. Cần chốt baseline, ngưỡng và cơ chế phát/lưu cảnh báo. Khoảng thiếu dữ liệu không được coi là 0.
 - Tổng tương tác của các bài khớp watchlist, bài làm căn cứ, bộ lọc ngôn ngữ và cơ chế phát/lưu cảnh báo chưa nằm trong hai bảng này; sẽ thiết kế tiếp theo yêu cầu BR2. Chưa JOIN thêm `post_changes` hoặc `interaction_changes` trong MV.
 
 ## D. BR3 — Xếp hạng bài theo chủ đề và hashtag
@@ -729,13 +686,14 @@ Score mặc định là tổng bốn loại, mọi hệ số bằng 1; trọng s
 
 ## E. BR4 — So sánh hoạt động theo ngôn ngữ ở mức phút/giờ
 
-**Câu hỏi:** Ngôn ngữ nào có nhiều bài, nhiều tác giả, tương tác trung bình cao hơn, tỷ lệ bài nhận phản hồi cao hơn và hashtag nào phổ biến?
+**Câu hỏi:** Trong toàn tập hoặc một topic đã chọn, ngôn ngữ nào có nhiều bài, nhiều tác giả, tương tác trung bình và tỷ lệ phản hồi cao hơn? Top hashtag hiện chỉ có ở chế độ toàn tập.
 
-Hai cặp bảng, mỗi cặp phục vụ một đầu ra:
+Ba cặp bảng, mỗi cặp phục vụ một đầu ra:
 
 | Bảng phút → bảng giờ | Nhóm theo | Dùng để |
 |---|---|---|
 | `language_minute` → `language_hour` | Ngôn ngữ, thời gian | Số bài mới, bài có hoạt động, tác giả của các bài đó, tương tác và tỷ lệ phản hồi. |
+| `language_topic_minute` → `language_topic_hour` | Topic, ngôn ngữ, thời gian | Cùng bộ chỉ số ngôn ngữ trong một topic. |
 | `language_hashtag_minute` → `language_hashtag_hour` | Ngôn ngữ, hashtag, thời gian | Top hashtag trong từng ngôn ngữ. |
 
 `bucket_time` lấy từ **`event_time` của từng sự kiện**, cho cả post-create và tương tác. Query chỉ tính hoạt động phát sinh trong `[from, to)`. Ví dụ P đăng lúc 09:00, nhận like lúc 20:00: post-create thuộc 09:00, like thuộc 20:00. Chờ L4 không làm đổi thời gian tương tác; không dùng giờ gọi API hoặc giờ tạo bài đích để gom like.
@@ -971,10 +929,138 @@ ORDER BY bucket_time, lang;
 
 Hai số trên là số phát sinh trong từng giờ, có thể cộng tiếp theo thứ × giờ. Không dùng `active_post_count` thay cho số bài mới của BR5 vì một bài có thể nhận tương tác trong nhiều giờ. Query so sánh ngôn ngữ chỉ trả một tổng cho mỗi ngôn ngữ nên không giữ đủ chiều thời gian để dựng heatmap; dùng query theo giờ này.
 
+**Bảng và MV theo topic–ngôn ngữ**
+
+Giữ hai nguồn trên cho toàn tập và Top hashtag. Nhánh mới giữ nguyên năm state của `language_minute`, thêm `topic_id`; grain là `(bucket_time, topic_id, lang)`. Khóa `ORDER BY` phục vụ truy vấn, không phải unique constraint. Partition theo ngày UTC; chưa chốt TTL hoặc index phụ.
+
+```sql
+CREATE TABLE language_topic_minute
+(
+    topic_id String,
+    lang LowCardinality(String),
+    bucket_time DateTime('UTC'),
+    new_post_count_state AggregateFunction(sum, UInt64),
+    active_post_count_state AggregateFunction(uniqExact, String),
+    author_count_state AggregateFunction(uniqExact, String),
+    interaction_count_state AggregateFunction(sum, UInt64),
+    responded_post_count_state AggregateFunction(uniqExact, Nullable(String))
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMMDD(bucket_time)
+ORDER BY (bucket_time, topic_id, lang);
+
+CREATE TABLE language_topic_hour AS language_topic_minute
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMMDD(bucket_time)
+ORDER BY (bucket_time, topic_id, lang);
+```
+
+```sql
+CREATE MATERIALIZED VIEW mv_language_topic_posts_minute
+TO language_topic_minute AS
+SELECT
+    arrayJoin(topic_ids) AS topic_id,
+    ifNull(nullIf(lang, ''), 'unknown') AS lang,
+    toStartOfMinute(event_time) AS bucket_time,
+    sumState(toUInt64(1)) AS new_post_count_state,
+    uniqExactState(record_uri) AS active_post_count_state,
+    uniqExactState(author_did) AS author_count_state,
+    sumState(toUInt64(0)) AS interaction_count_state,
+    uniqExactState(CAST(NULL AS Nullable(String))) AS responded_post_count_state
+FROM post_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, topic_id, lang;
+
+CREATE MATERIALIZED VIEW mv_language_topic_interactions_minute
+TO language_topic_minute AS
+SELECT
+    arrayJoin(subject_topic_ids) AS topic_id,
+    subject_lang AS lang,
+    toStartOfMinute(event_time) AS bucket_time,
+    sumState(toUInt64(0)) AS new_post_count_state,
+    uniqExactState(subject_uri) AS active_post_count_state,
+    uniqExactState(subject_author_did) AS author_count_state,
+    sumState(toUInt64(1)) AS interaction_count_state,
+    uniqExactState(if(
+        interaction_type IN ('reply', 'quote'),
+        CAST(subject_uri AS Nullable(String)),
+        CAST(NULL AS Nullable(String))
+    )) AS responded_post_count_state
+FROM interaction_changes
+GROUP BY bucket_time, topic_id, lang;
+
+CREATE MATERIALIZED VIEW mv_language_topic_hour
+TO language_topic_hour AS
+SELECT
+    topic_id, lang,
+    toStartOfHour(m.bucket_time) AS bucket_time,
+    sumMergeState(m.new_post_count_state) AS new_post_count_state,
+    uniqExactMergeState(m.active_post_count_state) AS active_post_count_state,
+    uniqExactMergeState(m.author_count_state) AS author_count_state,
+    sumMergeState(m.interaction_count_state) AS interaction_count_state,
+    uniqExactMergeState(m.responded_post_count_state) AS responded_post_count_state
+FROM language_topic_minute AS m
+GROUP BY bucket_time, topic_id, lang;
+```
+
+Post dùng `topic_ids`/`lang`; tương tác dùng `subject_topic_ids`/`subject_lang` của bài đích. Ví dụ quote tiếng Anh nhắm bài tiếng Việt thuộc Data Engineering: nhánh bài mới dùng topic/ngôn ngữ của bài quote, nhánh tương tác dùng topic Data Engineering và ngôn ngữ vi của bài đích. Cả hai dùng event_time của post quote nguồn. BR4 vẫn tính self-engagement.
+
+Mảng topic đã loại trùng ở 03; mỗi bài/tương tác đóng góp một lần cho từng topic khớp. Bài chưa khớp topic vẫn thuộc thống kê toàn tập nhưng không sinh dòng topic. Không cộng các topic để suy toàn tập vì nhãn có thể chồng lấn. Sơ đồ phía trên mô tả các nhánh toàn tập; ba MV topic bổ sung chạy song song từ cùng hai bảng chuẩn hóa, không JOIN các tổng ngôn ngữ với tổng topic.
+
+**Query trong một topic**
+
+```sql
+SELECT
+    lang,
+    sumMerge(new_post_count_state) AS new_post_count,
+    uniqExactMerge(active_post_count_state) AS active_post_count,
+    uniqExactMerge(author_count_state) AS active_authors,
+    sumMerge(interaction_count_state) AS interaction_count,
+    uniqExactMerge(responded_post_count_state) AS posts_with_response,
+    toFloat64(interaction_count) / nullIf(active_post_count, 0) AS avg_interaction_per_active_post,
+    toFloat64(posts_with_response) / nullIf(active_post_count, 0) AS response_rate
+FROM language_topic_minute
+WHERE topic_id = {topic_id:String}
+    AND bucket_time >= {from:DateTime('UTC')}
+    AND bucket_time < {to:DateTime('UTC')}
+GROUP BY lang
+ORDER BY interaction_count DESC, lang ASC;
+```
+
+Dùng bảng giờ khi biên căn giờ; mọi state distinct merge trên cả cửa sổ. Tỷ lệ unknown tính từ active_post_count của mọi ngôn ngữ trong chính topic được chọn trước khi ẩn ngôn ngữ; mẫu số 0 trả null.
+
+**Query diễn biến trong topic**
+
+```sql
+SELECT
+    bucket_time,
+    lang,
+    sumMerge(new_post_count_state) AS new_post_count,
+    sumMerge(interaction_count_state) AS interaction_count
+FROM language_topic_hour
+WHERE topic_id = {topic_id:String}
+    AND bucket_time >= {from:DateTime('UTC')}
+    AND bucket_time < {to:DateTime('UTC')}
+GROUP BY bucket_time, lang
+ORDER BY bucket_time, lang;
+```
+
+**Contract backend và giao diện BR4**
+
+| Tham số / kết quả | Quy tắc |
+|---|---|
+| `topic_id` | Tùy chọn, tối đa một ID trong danh mục đã áp dụng. Không truyền: query `language_*`; có truyền: query `language_topic_*`. ID không hợp lệ báo lỗi; topic hợp lệ chưa được xử lý trả trạng thái chưa có dữ liệu, không tự chuyển sang toàn tập. |
+| `from`, `to`, bucket, ngôn ngữ | Khoảng UTC `[from,to)`, căn phút/giờ. Áp dụng cùng scope cho bảng, bar, line, KPI và tỷ lệ unknown. Tỷ lệ unknown tính trước khi lọc ngôn ngữ hiển thị. |
+| Scope response | Trả `scope.type=all` hoặc `topic`, ID topic thực áp dụng, khoảng thực tế và trạng thái dữ liệu; các row giữ field theo query BR4. |
+| Top hashtag | Toàn tập đọc `language_hashtag_*`. Khi chọn topic, trả `top_hashtags=null`, `top_hashtags_status=unsupported_for_topic`; UI ẩn chart và hiện “Top hashtag theo topic chưa hỗ trợ”. Không dùng danh sách toàn tập hoặc mảng rỗng để giả lập kết quả theo topic. |
+| Cấu hình | Chọn một topic chỉ query kết quả đã phân loại; không tự tạo topic, đổi rule hay xử lý lại lịch sử. |
+
+Tạo bảng và ba MV mới trước khi nạp dữ liệu cần kiểm chứng. Lịch sử đã có cần xây lại nhánh topic có kiểm soát, không cộng trùng live/backfill. Processing phải hiện thực dictionary theo 03; field hiện vẫn rỗng trong runtime. Các bảng/MV/query ở đây là thiết kế, chưa có migration hoặc kiểm thử ClickHouse cho nhánh BR4 topic. Nếu cần Top hashtag theo topic sau này phải thêm nguồn topic–ngôn ngữ–hashtag, chưa thuộc phạm vi này.
+
 **Các điểm để tính tiếp**
 
 - Đây là tập bài đã biết qua L1/L4 của demo. L4 thiên về bài đang nhận tương tác; cần nêu độ phủ và số tương tác còn chờ metadata. Thiếu ngôn ngữ là `unknown`; chưa lấy được bài đích thì chờ xử lý theo 03.
-- Giữ thống nhất ngôn ngữ/hashtag của cùng URI giữa L1/L4 theo 03. Sự kiện đến muộn hoặc chờ metadata được ghi về bucket `event_time` gốc, nên số của cửa sổ cũ có thể được bổ sung; tương tác phát sinh sau cửa sổ không cộng ngược vào đó. Chưa hỗ trợ snapshot as-of hoặc lọc chủ đề trong các bảng này.
+- Giữ thống nhất ngôn ngữ/hashtag của cùng URI giữa L1/L4 theo 03. Sự kiện đến muộn hoặc chờ metadata được ghi về bucket `event_time` gốc, nên số của cửa sổ cũ có thể được bổ sung; tương tác phát sinh sau cửa sổ không cộng ngược vào đó. Chưa hỗ trợ snapshot as-of; lọc một topic dùng riêng `language_topic_*`, không dùng `language_*`.
 - Bỏ qua update/delete, chưa chốt dedup/replay. State distinct tránh lặp URI/DID nhưng state sum tương tác vẫn có thể đếm trùng khi replay. Chi phí state exact, TTL và backfill cần tính khi triển khai; SQL chưa chạy trên ClickHouse.
 
 ## F. BR5 — Dùng lại rollup để tìm khung giờ hoạt động cao điểm
@@ -991,7 +1077,7 @@ BR5 **query các bảng của BR1/BR3/BR4 rồi tính toán tại backend**, kh�
 | Một hashtag | BR1: `tag_hour` + BR3: `post_interaction_by_hashtag_hour` | BR1 cung cấp số bài mới; BR3 cung cấp số tương tác theo giờ. |
 | Một topic | BR1: `topic_hour` + BR3: `post_interaction_by_topic_hour` | BR1 cung cấp số bài mới; BR3 cung cấp số tương tác theo giờ. |
 
-BR2 không dùng cho phép tính này vì state hiện tại là biến động mention ròng. `language_hashtag_hour` của BR4 cũng không thay thế hai nguồn hashtag trên: bảng đó đếm bài có hoạt động, không đếm số bài mới và tổng tương tác.
+BR2 không dùng cho phép tính này vì đếm bài mới khớp watchlist, không cung cấp toàn bộ bài mới và tương tác theo ngôn ngữ/hashtag/topic. `language_hashtag_hour` của BR4 cũng không thay thế hai nguồn hashtag trên: bảng đó đếm bài có hoạt động, không đếm số bài mới và tổng tương tác.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
@@ -1318,6 +1404,9 @@ ORDER BY bucket_time;
 | BR4 — bài | `post_changes` | `mv_language_posts_minute` | `language_minute` |
 | BR4 — tương tác | `interaction_changes` | `mv_language_interactions_minute` | `language_minute` |
 | BR4 — giờ | `language_minute` | `mv_language_hour` | `language_hour` |
+| BR4 — topic/bài | `post_changes` | `mv_language_topic_posts_minute` | `language_topic_minute` |
+| BR4 — topic/tương tác | `interaction_changes` | `mv_language_topic_interactions_minute` | `language_topic_minute` |
+| BR4 — topic/giờ | `language_topic_minute` | `mv_language_topic_hour` | `language_topic_hour` |
 | BR4 — hashtag/bài | `post_changes` | `mv_language_hashtag_posts_minute` | `language_hashtag_minute` |
 | BR4 — hashtag/tương tác | `interaction_changes` | `mv_language_hashtag_interactions_minute` | `language_hashtag_minute` |
 | BR4 — hashtag/giờ | `language_hashtag_minute` | `mv_language_hashtag_hour` | `language_hashtag_hour` |
@@ -1350,8 +1439,8 @@ sequenceDiagram
 BR1–BR4 và BR6 dùng incremental MV, bảng đích `AggregatingMergeTree`, partition ngày theo `bucket_time`. BR5 query lại các rollup này, không thêm bảng/MV riêng. Không có lịch refresh hay bước dựng trạng thái hiện hành trong thiết kế hiện tại.
 
 - MV nguồn nhận block mới insert vào bảng thấp; MV giờ nhận block state mới insert vào bảng phút. `sumState` tạo state, `sumMergeState` gộp lên giờ và `sumMerge` trả số cuối. State distinct dùng `uniqExactState`, `uniqExactMergeState` và `uniqExactMerge`; không cộng số distinct đã finalize từng bucket.
-- BR1/BR3/BR4/BR6 đếm create đã thu thập, không điều chỉnh khi update/delete. BR6 loại self theo nghiệp vụ; BR3/BR4 tính cả self. BR2 giữ contract tăng/giảm mention tại C, cần đồng bộ với phần xử lý 03 trước khi hiện thực.
-- Các cửa sổ là `[from,to)`, UTC; BR1/BR3/BR4/BR6 đặt đóng góp theo event_time của event tương ứng. BR2 theo event_time thêm/rút mention; số hiện hành là tổng lũy kế như C. BR5 đổi múi giờ rồi gom thứ × giờ như F.
+- BR1/BR3/BR4/BR6 đếm create đã thu thập, không điều chỉnh khi update/delete. BR6 loại self theo nghiệp vụ; BR3/BR4 tính cả self. BR2 đếm post-create khớp watchlist theo contract tại C và 03/C, không rút mention.
+- Các cửa sổ là `[from,to)`, UTC; BR1/BR3/BR4/BR6 đặt đóng góp theo event_time của event tương ứng. BR2 theo event_time của post-create, tổng mention mới giới hạn trong cùng cửa sổ như C. BR5 đổi múi giờ rồi gom thứ × giờ như F.
 - Truy vấn bảng phút cần biên căn phút, bảng giờ cần biên căn giờ. Sự kiện đến muộn hoặc chờ L4 được bổ sung vào bucket event_time gốc. Không lấy giờ gọi API thay giờ tương tác, không cộng counter API vào số stream và không tạo post-create giả từ L4.
 - Tạo bảng/MV trước khi nạp dữ liệu mới; dữ liệu cũ cần backfill riêng, tránh nạp trùng qua cả MV và bước backfill. Dedup/replay chưa chốt; engine không tự bảo đảm mỗi event chỉ cộng một lần.
 - Một bài có thể thuộc nhiều topic/hashtag: không cộng các nhóm nhãn để suy tổng toàn tập. Giữ metadata/nhãn nhất quán theo 03; đổi rule hoặc phân loại lại dữ liệu cũ cần xây lại rollup liên quan.
