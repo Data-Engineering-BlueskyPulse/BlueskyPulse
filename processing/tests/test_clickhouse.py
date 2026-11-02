@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from bluesky_processing.clickhouse import ClickHouseClient
+from bluesky_processing.clickhouse import INTERACTION_COLUMNS
 from bluesky_processing.config import Settings
 
 
@@ -31,3 +32,21 @@ def test_http_failures_are_sanitized(monkeypatch, error):
         ClickHouseClient(Settings(_env_file=None)).execute("SELECT 1")
     assert "secret-content" not in str(result.value)
     assert "private" not in str(result.value)
+
+
+def test_legacy_interaction_outbox_projects_business_fields_and_keeps_retry_token(monkeypatch):
+    import json
+
+    client = ClickHouseClient(Settings(_env_file=None))
+    execute = MagicMock()
+    monkeypatch.setattr(client, "execute", execute)
+    row = {name: [] if name in {"subject_hashtags", "subject_topic_ids"} else "value"
+           for name in INTERACTION_COLUMNS}
+    legacy = {**row, "kafka_topic": "test", "kafka_partition": 0, "kafka_offset": 42}
+    for record in (legacy, row):
+        client.insert_interaction_rows([record], "enrichment:persisted-token")
+    first, second = execute.call_args_list
+    assert first == second
+    assert json.loads(first.args[1]) == row
+    assert first.kwargs["insert_deduplication_token"] == "enrichment:persisted-token"
+    assert legacy["kafka_offset"] == 42

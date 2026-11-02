@@ -11,19 +11,38 @@ CREATE TABLE IF NOT EXISTS post_changes
     text_match Nullable(String),
     lang Nullable(String),
     hashtags Array(String),
-    topic_ids Array(String),
-    source LowCardinality(String),
-    ingest_mode LowCardinality(String),
-    job_id Nullable(UInt64),
-    source_seq UInt64,
-    source_time Nullable(DateTime64(6, 'UTC')),
-    source_witnessed_at Nullable(DateTime64(6, 'UTC')),
-    collector_ingest_time DateTime64(6, 'UTC'),
-    kafka_topic String,
-    kafka_partition Int32,
-    kafka_offset Int64,
-    kafka_timestamp DateTime64(6, 'UTC'),
-    ingested_at DateTime64(6, 'UTC')
+    topic_ids Array(String)
+)
+ENGINE = MergeTree
+ORDER BY (record_uri, event_time)
+SETTINGS non_replicated_deduplication_window = 10000;
+
+-- Complete target metadata is attached before this table receives an interaction.
+CREATE TABLE IF NOT EXISTS interaction_changes
+(
+    source_record_uri String,
+    operation LowCardinality(String),
+    interaction_type LowCardinality(String),
+    actor_did String,
+    subject_uri String,
+    event_time DateTime64(6, 'UTC'),
+    subject_author_did String,
+    subject_created_at DateTime64(6, 'UTC'),
+    subject_text String,
+    subject_lang LowCardinality(String),
+    subject_hashtags Array(String),
+    subject_topic_ids Array(String)
+)
+ENGINE = MergeTree
+ORDER BY (source_record_uri, interaction_type, event_time)
+SETTINGS non_replicated_deduplication_window = 10000;
+
+CREATE TABLE IF NOT EXISTS post_watchlist_checks
+(
+    record_uri String,
+    operation LowCardinality(String),
+    event_time DateTime64(6, 'UTC'),
+    matches Array(Tuple(watchlist_id String, matched_keywords Array(String)))
 )
 ENGINE = MergeTree
 ORDER BY (record_uri, event_time)

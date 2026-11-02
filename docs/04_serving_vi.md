@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 3.12.0
+**Phiên bản:** 3.13.0
 
 **Ngày cập nhật:** 2026-11-02
 
@@ -28,6 +28,7 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 3.13.0 | 2026-11-02 | Nhóm BlueskyPulse | Gom DDL ba bảng normalized vào 001, tách rollup 002–004; bỏ field Kafka/collector khỏi Silver, thêm nâng cấp database cũ. |
 | 3.12.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận migration 005 interaction_changes và worker enrichment đủ metadata; rollup tương tác chưa triển khai. |
 | 3.11.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận Silver checks và rollup watchlist BR2 migration 004 đã kiểm thử; baseline/cảnh báo vẫn chưa có. |
 | 3.10.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận runtime dictionary post và rollup topic BR1 qua migration 003; chưa hiện thực rollup các BR khác. |
@@ -91,7 +92,7 @@ sequenceDiagram
 
 **Schema bảng chuẩn hóa**
 
-Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime](../clickhouse/migrations/001_normalized_tables.sql) hiện triển khai `post_changes` và bổ sung metadata nguồn/Kafka để truy vết cùng cửa sổ dedup cho retry insert. Bảng tương tác đã có tại [005_interaction_changes.sql](../clickhouse/migrations/005_interaction_changes.sql), chỉ nhận đủ metadata qua worker [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4); bảng checks và rollup watchlist BR2 đã có tại [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup BR3–BR6 vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
+Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime 001](../clickhouse/migrations/001_normalized_tables.sql) tạo cả `post_changes`, `interaction_changes` và `post_watchlist_checks`, giữ cửa sổ dedup cho retry insert. Metadata collector/Kafka và giờ xử lý giữ ở Bronze/state nội bộ, không lưu trong ba bảng normalized. Tương tác chỉ nhận đủ metadata qua worker [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4); [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql) chỉ tạo rollup watchlist BR2. Database cũ nâng cấp bằng `migrate-clickhouse` theo [hướng dẫn ClickHouse](../clickhouse/README.md#b-khởi-tạo). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup BR3–BR6 vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
 
 ```sql
 CREATE TABLE post_changes

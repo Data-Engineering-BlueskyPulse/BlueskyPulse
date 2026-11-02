@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Ghi chú triển khai Processing
 
-**Phiên bản:** 1.21.0
+**Phiên bản:** 1.22.0
 
 **Ngày cập nhật:** 2026-11-02
 
@@ -9,6 +9,8 @@
 **Trạng thái:** Luồng chính đọc Kafka một lần, lưu raw vào Bronze Parquet và chuẩn hóa post để insert trực tiếp ClickHouse. Không ghi hoặc đọc Silver Parquet. `event_time` lấy từ `record.createdAt`, mọi timestamp chuẩn hóa UTC (+00:00). Đã có lọc hashtag theo cấu hình PostgreSQL và rollup hashtag BR1; đã có phân loại topic cho post và rollup topic BR1; đã có watchlist/rollup mention BR2; đã có tách tương tác, nhóm chờ và worker enrichment L4. Demo collector live sẽ thực hiện khi hoàn thành pipeline; kiểm thử tình huống lỗi chuyên sâu để về sau.
 
 **Checkpoint:** luôn được lưu. `stream` mặc định tạo lượt mới từ `latest`; `stream --checkpoint` tiếp tục lượt gần nhất ở thư mục mặc định; `stream --checkpoint <PATH>` dùng thư mục riêng. Xem F.2–F.3. Kiểm thử dùng dữ liệu giả lập trên topic Kafka và database ClickHouse riêng, chưa phải Jetstream → collector → topic live.
+
+**Kiểm chứng schema normalized (2026-11-02):** suite hiện tại đạt **119 passed, 1 deselected, 0 skipped** trong Docker Compose, 77.25 giây; loại audit test `invalid_spark_archive` như phạm vi trước. Gồm Spark/Kafka/PostgreSQL/ClickHouse thật, AppView HTTP fixture; database/topic riêng. Test nâng cấp mô phỏng bảng cũ có metadata và dữ liệu, chạy `migrate-clickhouse` hai lần, đối chiếu field nghiệp vụ/rollup và retry token trước–sau; outbox cũ còn field Kafka vẫn gửi được. Database `bluesky` trên Docker Desktop đã init/nâng cấp và đối chiếu schema; trước nâng cấp chỉ có `post_changes`, 0 dòng. Artifact nghiệm thu và snapshot trước–sau trong `processing/data/acceptance-normalized-schema` đã được dọn theo yêu cầu để lần test sau bắt đầu sạch; chưa chạy collector live.
 
 VS Code và Git chạy trên Windows; collector và processing chạy trong container Linux riêng qua Docker Compose. Xem G và [hướng dẫn Compose](../infra/README.md). Đã bỏ cấu hình Dev Container; người dùng tự build và khởi động các dịch vụ.
 
@@ -69,6 +71,7 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 1.22.0 | 2026-11-02 | Nhóm BlueskyPulse | Gom bảng normalized vào migration 001; Silver chỉ giữ nghiệp vụ, metadata Kafka/collector ở Bronze và state; thêm migrate-clickhouse cho schema cũ. |
 | 1.21.0 | 2026-11-02 | Nhóm BlueskyPulse | Tách bốn loại tương tác, cache metadata đầy đủ và nhóm chờ bền; worker gom tối đa một phút hoặc 25 URI, Bronze L4 và Silver tương tác. |
 | 1.20.0 | 2026-11-02 | Nhóm BlueskyPulse | Watchlist PostgreSQL/CLI, snapshot theo batch, Silver checks và rollup mention BR2; checkpoint v4. |
 | 1.19.0 | 2026-11-02 | Nhóm BlueskyPulse | Thêm dictionary topic PostgreSQL/CLI, khớp word/phrase hoặc hashtag đầy đủ trước lọc, snapshot bền theo batch và rollup topic BR1. |
@@ -132,7 +135,7 @@ Thực hiện từ trên xuống; mốc đầu tiên là hoàn thành nhánh pos
 - [x] Kiểm chứng bằng post thường, post reply/quote, like, repost, post khớp/không khớp watchlist, thiếu ngôn ngữ và metadata đích chưa có; phạm vi kiểm thử ở L.5.
 - [ ] Mở rộng rollup cho các BR còn lại sau khi input chuẩn hóa đã được kiểm chứng; chưa triển khai API/dashboard trong module processing.
 
-Checkpoint phục vụ tiếp tục đọc sau restart; chưa được coi là cam kết exactly-once giữa Kafka, Parquet và ClickHouse. Đường dẫn lưu trữ, schema nhóm chờ và cấu hình runtime của processing sẽ được xác định khi triển khai.
+Checkpoint phục vụ tiếp tục đọc sau restart; chưa được coi là cam kết exactly-once giữa Kafka, Parquet và ClickHouse. State nhóm chờ/cache/outbox hiện có ở L.2.
 
 ## B. Chạy collector cho input của processing
 
@@ -517,7 +520,7 @@ docker compose --env-file .env -f infra/docker-compose.yml exec processing pytho
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-clickhouse
 ```
 
-Migration `clickhouse/migrations/001_normalized_tables.sql` được mount read-only vào container. Lệnh `init-clickhouse` tạo bảng `post_changes` trong database đã cấu hình; không ghi đè dữ liệu và không tự sửa bảng cũ có schema khác. Bảng hiện tại lưu record post đã chuẩn hóa và metadata truy vết. Lệnh init cũng chạy 002 để tạo rollup hashtag BR1; 003 tạo topic BR1, 004 tạo watchlist BR2; 005 tạo interaction_changes; hướng dẫn worker ở L.
+Migration `clickhouse/migrations/001_normalized_tables.sql` được mount read-only vào container. Lệnh `init-clickhouse` tạo ba bảng `post_changes`, `interaction_changes`, `post_watchlist_checks` trong database đã cấu hình, chỉ giữ field nghiệp vụ; không ghi đè dữ liệu và không tự sửa bảng cũ có schema khác. Lệnh init cũng chạy 002 để tạo rollup hashtag BR1, 003 tạo topic BR1, 004 tạo rollup watchlist BR2. Database cũ chạy thêm `python -m bluesky_processing migrate-clickhouse` sau khi dừng stream/worker; xem [nâng cấp schema](../clickhouse/README.md#b-khởi-tạo). Hướng dẫn worker ở L.
 
 | Lệnh | Cách bắt đầu | Checkpoint được lưu |
 |---|---|---|
@@ -626,12 +629,12 @@ Trong shell: `python -m bluesky_processing config`, `python -m bluesky_processin
 
 Silver được tạo từ chính micro-batch Kafka trong bộ nhớ, sau khi raw của batch được archive. Writer HTTP gửi synchronous `JSONEachRow` theo chunk tối đa `PROCESSING_CLICKHOUSE_BATCH_ROWS` (mặc định 1000). Không cần thêm connector Python/JDBC. Kafka `maxOffsetsPerTrigger` mặc định 10000 giới hạn input mỗi batch.
 
-Migration nằm tại [001_normalized_tables.sql](../clickhouse/migrations/001_normalized_tables.sql). Writer chỉ nạp `post_changes`; like/repost giữ trong Bronze để bổ sung nhánh tương tác sau. Reply/quote vẫn là post trong bảng này; quan hệ đích còn trong raw. `topic_ids` hiện được gắn từ snapshot dictionary PostgreSQL; không khớp thì mảng rỗng. `hashtags` trước khi ghi Silver chỉ giữ nhãn hợp lệ theo cấu hình PostgreSQL; raw Bronze giữ đủ nhãn.
+Migration nằm tại [001_normalized_tables.sql](../clickhouse/migrations/001_normalized_tables.sql). Stream nạp `post_changes` và checks; worker ở L nạp `interaction_changes`. Reply/quote vẫn là post trong bảng bài, quan hệ đích được tách sang nhánh tương tác. `topic_ids` hiện được gắn từ snapshot dictionary PostgreSQL; không khớp thì mảng rỗng. `hashtags` trước khi ghi Silver chỉ giữ nhãn hợp lệ theo cấu hình PostgreSQL; raw Bronze giữ đủ nhãn.
 
 ### H.2. Schema và quy ước thời gian
 
 - Business fields: URI, operation, tác giả, event_time, post_created_at, text_raw/text_match, lang, hashtags, topic_ids theo thiết kế 03.
-- Metadata đi kèm: source/mode/job/sequence, source_time/source_witnessed_at, collector_ingest_time, Kafka topic/partition/offset/timestamp và ingested_at. Raw trong Bronze là nguồn truy vết.
+- Bảng ClickHouse không lưu source/mode/job/sequence, timestamp tiếp nhận/xử lý hoặc field Kafka. Bronze giữ nguyên raw và metadata để truy vết. Kafka topic/partition/offset vẫn có trong DataFrame nội bộ và state để sắp chunk/retry; writer chỉ chiếu field nghiệp vụ.
 - `event_time=post_created_at=record.createdAt` của post. Parse offset nguồn, chuyển UTC và giữ microsecond. Timestamp gửi HTTP có `Z`; ClickHouse dùng `DateTime64(6, 'UTC')`, không dựa vào timezone host. Frontend tự đổi múi giờ hiển thị.
 - Không dùng giờ nguồn/nhận/xử lý hoặc giờ hiện tại để bù createdAt. Không thêm lọc create hoặc nhánh tách dữ liệu lỗi ở processing.
 
@@ -871,9 +874,9 @@ API phải trả bài có URI khớp, tác giả, text và createdAt hợp lệ 
 
 Request, response_body, HTTP status hoặc lỗi network và fetched_at được lưu tại `data/bronze/appview/<ngày UTC>/<request-id>.json`. Đây là raw L4 riêng với Bronze Jetstream, kể cả response lỗi hoặc không parse được. Metadata chuẩn chỉ được chấp nhận sau khi response đã được lưu.
 
-[005_interaction_changes.sql](../clickhouse/migrations/005_interaction_changes.sql) tạo interaction_changes theo 04/A, thêm kafka_topic/partition/offset để truy vết. Khóa sắp xếp (source_record_uri,interaction_type,event_time), chưa có partition/TTL/index phụ. Cửa sổ dedup 10000 block hỗ trợ retry cùng outbox token; không phải unique constraint hoặc dedup nghiệp vụ cross-run vô hạn. Writer synchronous JSONEachRow; outbox chưa được ack sẽ gửi lại đúng nội dung và token trước khi nhận chunk mới.
+[001_normalized_tables.sql](../clickhouse/migrations/001_normalized_tables.sql) tạo interaction_changes theo 04/A, chỉ gồm field nghiệp vụ; tọa độ Kafka nằm trong Bronze/state, không lưu ở bảng này. Khóa sắp xếp (source_record_uri,interaction_type,event_time), chưa có partition/TTL/index phụ. Cửa sổ dedup 10000 block hỗ trợ retry cùng outbox token; không phải unique constraint hoặc dedup nghiệp vụ cross-run vô hạn. Writer synchronous JSONEachRow; outbox chưa được ack sẽ gửi lại đúng nội dung nghiệp vụ và token trước khi nhận chunk mới.
 
-**Checkpoint v5** từ chối resume v1–v4 vì pipeline cũ chưa enqueue tương tác. Không tự chuyển hoặc replay checkpoint cũ; lượt stream mới vẫn mặc định latest. Khởi tạo migration 005 một lần cho database môi trường này; không phải chạy init mỗi lần restart.
+**Checkpoint v5** từ chối resume v1–v4 vì pipeline cũ chưa enqueue tương tác. Không tự chuyển hoặc replay checkpoint cũ; lượt stream mới vẫn mặc định latest. Khởi tạo migration 001 một lần cho database môi trường này; không phải chạy init mỗi lần restart. Bản rút gọn schema vẫn dùng v5 và giữ thứ tự/chunk/token; database cũ chạy `migrate-clickhouse` trước khi resume.
 
 ### L.4. Chạy trong Compose
 

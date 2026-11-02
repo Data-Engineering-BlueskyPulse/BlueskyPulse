@@ -14,18 +14,15 @@ if TYPE_CHECKING:
 
 POST_COLUMNS = (
     "record_uri", "operation", "author_did", "event_time", "post_created_at",
-    "text_raw", "text_match", "lang", "hashtags", "topic_ids", "source", "ingest_mode",
-    "job_id", "source_seq", "source_time", "source_witnessed_at", "collector_ingest_time",
-    "kafka_topic", "kafka_partition", "kafka_offset", "kafka_timestamp", "ingested_at",
+    "text_raw", "text_match", "lang", "hashtags", "topic_ids",
 )
 INTERACTION_COLUMNS = (
     "source_record_uri", "operation", "interaction_type", "actor_did", "subject_uri", "event_time",
     "subject_author_did", "subject_created_at", "subject_text", "subject_lang", "subject_hashtags",
-    "subject_topic_ids", "kafka_topic", "kafka_partition", "kafka_offset",
+    "subject_topic_ids",
 )
 TIME_COLUMNS = {
-    "event_time", "post_created_at", "source_time", "source_witnessed_at",
-    "collector_ingest_time", "kafka_timestamp", "ingested_at",
+    "event_time", "post_created_at",
 }
 
 
@@ -62,7 +59,9 @@ class ClickHouseClient:
         self.execute(f"SELECT {', '.join(INTERACTION_COLUMNS)} FROM interaction_changes LIMIT 0")
 
     def insert_interaction_rows(self, rows: list[dict], token: str) -> None:
-        payload = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
+        # Old persisted outboxes can still carry Kafka metadata. Keep their token.
+        payload = "\n".join(json.dumps({name: row[name] for name in INTERACTION_COLUMNS},
+                                      ensure_ascii=False) for row in rows) + "\n"
         self.execute(
             f"INSERT INTO interaction_changes ({', '.join(INTERACTION_COLUMNS)}) FORMAT JSONEachRow",
             payload.encode("utf-8"), async_insert="0", deduplicate_insert="enable",

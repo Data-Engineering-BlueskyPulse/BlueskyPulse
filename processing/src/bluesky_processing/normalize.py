@@ -101,9 +101,8 @@ def to_post_changes(events: "DataFrame", tracked_bounds: dict | None = None, top
         "_content.text_raw", "_content.text_match", "_content.lang",
         tracked(F.col("_content.hashtags"), F.unix_micros("event_time")).alias("hashtags"),
         "topic_ids",
-        "source", "ingest_mode", "job_id", "source_seq", "source_time", "source_witnessed_at",
-        "collector_ingest_time", "kafka_topic", "kafka_partition", "kafka_offset",
-        "kafka_timestamp", "ingested_at",
+        # Internal ordering only; the ClickHouse writer projects business columns.
+        "kafka_topic", "kafka_partition", "kafka_offset",
         F.to_date("event_time").alias("event_date"),
     )
 

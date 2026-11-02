@@ -13,7 +13,7 @@ from bluesky_processing.config import MODULE_ROOT, Settings
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=[
-        "config", "check-spark", "prepare-kafka", "init-clickhouse", "stream", "inspect-bronze",
+        "config", "check-spark", "prepare-kafka", "init-clickhouse", "migrate-clickhouse", "stream", "inspect-bronze",
         "init-postgres", "track-hashtag", "untrack-hashtag", "list-hashtags",
         "set-topic", "enable-topic", "disable-topic", "list-topics",
         "enrich-pending", "enrichment-status",
@@ -135,11 +135,14 @@ def main() -> None:
             parser.exit(2, f"{exc}\n")
         return
 
-    if args.command == "init-clickhouse":
+    if args.command in {"init-clickhouse", "migrate-clickhouse"}:
         from bluesky_processing.clickhouse import ClickHouseClient
 
         directory = MODULE_ROOT.parent / "clickhouse" / "migrations"
-        migrations = [directory / name for name in ("001_normalized_tables.sql", "002_tag_rollups.sql", "003_topic_rollups.sql", "004_watchlist_rollups.sql", "005_interaction_changes.sql")]
+        names = ("001_normalized_tables.sql", "002_tag_rollups.sql", "003_topic_rollups.sql", "004_watchlist_rollups.sql")
+        if args.command == "migrate-clickhouse":
+            names = ("upgrades/001_remove_ingestion_metadata.sql",)
+        migrations = [directory / name for name in names]
         if not all(path.is_file() for path in migrations):
             parser.exit(2, "ClickHouse migration is missing; use the Compose migration mount\n")
         try:
@@ -149,6 +152,10 @@ def main() -> None:
                         ClickHouseClient(settings).execute(statement)
         except RuntimeError as exc:
             parser.exit(2, f"{exc}\n")
+        if args.command == "migrate-clickhouse":
+            print(json.dumps({"database": settings.clickhouse_database,
+                              "upgrade": "001_remove_ingestion_metadata", "status": "applied"}))
+            return
         print(json.dumps({"database": settings.clickhouse_database,
                           "tables": ["post_changes", "tag_minute", "tag_hour", "topic_minute", "topic_hour",
                                      "post_watchlist_checks", "watchlist_minute", "watchlist_hour", "interaction_changes"]}))

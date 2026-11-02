@@ -55,6 +55,7 @@ def test_groups_uris_in_25_and_never_inserts_missing_metadata(tmp_path, appview_
     assert all(row["subject_hashtags"] == ["spark"] and row["subject_topic_ids"] == ["tech"] for row in submitted)
     assert all(row["event_time"].startswith("2026") and row["subject_created_at"].startswith("2020") for row in submitted)
     assert len({row["source_record_uri"] for row in submitted}) == 26
+    assert all(not any(name.startswith("kafka_") for name in row) for row in submitted)
     # Reopening state and retrying the Kafka batch cannot queue it a second time.
     restarted = EnrichmentState(settings)
     restarted.stage("run:0", rows, {})

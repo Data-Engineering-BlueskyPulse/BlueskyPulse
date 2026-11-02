@@ -106,7 +106,7 @@ def test_tracked_silver_bronze_and_minute_hour_rollups(tmp_path, monkeypatch):
         saved = snapshot_for_batch(store, run.checkpoint, 0)
         assert saved.intervals == snapshot.intervals
         posts = [json.loads(line) for line in client.execute(
-            "SELECT kafka_offset, hashtags, text_match FROM post_changes ORDER BY kafka_offset FORMAT JSONEachRow"
+            "SELECT record_uri, hashtags, text_match FROM post_changes ORDER BY record_uri FORMAT JSONEachRow"
         ).splitlines()]
         assert [post["hashtags"] for post in posts] == [["spark"], [], ["spark"], [], ["kafka", "spark"]]
         assert all(post["text_match"] == "học spark" for post in posts)
@@ -146,7 +146,8 @@ def test_tracked_silver_bronze_and_minute_hour_rollups(tmp_path, monkeypatch):
         ).withColumn("offset", F.lit(5).cast("long"))
         process_batch(next_records, 1, settings, run)
         assert int(client.execute("SELECT count() FROM post_changes")) == 6
-        assert client.execute("SELECT hashtags FROM post_changes WHERE kafka_offset = 5 FORMAT JSONEachRow").strip() == '{"hashtags":[]}'
+        assert client.execute("SELECT hashtags FROM post_changes WHERE record_uri = "
+                              "'at://did:plc:tags/app.bsky.feed.post/new-disabled' FORMAT JSONEachRow").strip() == '{"hashtags":[]}'
         assert rollup("tag_minute") == expected_minute
         assert rollup("tag_hour") == expected_hour
         assert snapshot_for_batch(store, run.checkpoint, 1).intervals != saved.intervals

@@ -93,8 +93,7 @@ def enrich_once(settings, *, state=None, appview=None, client=None, topics=None,
         for key, row, bounds in state.pending_rows(list(metadata), settings.enrichment_max_rows):
             post = metadata[row["subject_uri"]]
             output = {name: row[name] for name in (
-                "source_record_uri", "operation", "interaction_type", "actor_did", "subject_uri", "event_time",
-                "kafka_topic", "kafka_partition", "kafka_offset")}
+                "source_record_uri", "operation", "interaction_type", "actor_did", "subject_uri", "event_time")}
             output.update(subject_author_did=post["author_did"], subject_created_at=post["post_created_at"],
                           subject_text=post["text_raw"], subject_lang=post["lang"],
                           subject_hashtags=filter_hashtags(post["hashtags"], timestamp_micros(row["event_time"]), bounds),

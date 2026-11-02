@@ -1,15 +1,3 @@
--- Install before ingesting watchlist checks. No historical backfill.
-CREATE TABLE IF NOT EXISTS post_watchlist_checks
-(
-    record_uri String,
-    operation LowCardinality(String),
-    event_time DateTime64(6, 'UTC'),
-    matches Array(Tuple(watchlist_id String, matched_keywords Array(String)))
-)
-ENGINE = MergeTree
-ORDER BY (record_uri, event_time)
-SETTINGS non_replicated_deduplication_window = 10000;
-
 -- Install before ingesting classified posts. Existing Silver rows are not backfilled.
 CREATE TABLE IF NOT EXISTS watchlist_minute
 (

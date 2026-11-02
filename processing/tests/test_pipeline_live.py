@@ -145,11 +145,11 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
                     for watchlist_id, keywords in matches:
                         expected_rollup[(watchlist_id, created_at[offset].astimezone(timezone.utc).strftime(time_format))] += 1
                 assert actual_rollup == expected_rollup
-            result = client.execute("SELECT kafka_offset, hashtags, topic_ids, text_match, lang FROM post_changes "
-                                    "ORDER BY kafka_offset FORMAT JSONEachRow")
+            result = client.execute("SELECT record_uri, hashtags, topic_ids, text_match, lang FROM post_changes "
+                                    "ORDER BY record_uri FORMAT JSONEachRow")
             posts = list(map(json.loads, result.splitlines()))
-            assert {int(row["kafka_offset"]): row["hashtags"] for row in posts} == expected_tags
-            assert {int(row["kafka_offset"]): row["topic_ids"] for row in posts} == expected_topics
+            assert {int(row["record_uri"].rsplit("-", 1)[1]): row["hashtags"] for row in posts} == expected_tags
+            assert {int(row["record_uri"].rsplit("-", 1)[1]): row["topic_ids"] for row in posts} == expected_topics
             for table, time_format in [("topic_minute", "%Y-%m-%d %H:%M:00"), ("topic_hour", "%Y-%m-%d %H:00:00")]:
                 result = client.execute(f"SELECT topic_id, bucket_time, sumMerge(post_count_state) AS n "
                                         f"FROM {table} GROUP BY topic_id, bucket_time FORMAT JSONEachRow")
@@ -256,13 +256,12 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
         assert not (settings.data_dir / "silver").exists()
         business = json.loads(client.execute(
             "SELECT formatDateTime(event_time, '%Y-%m-%d %H:%i:%S', 'UTC') AS utc, "
-            "toUnixTimestamp64Micro(event_time) AS micros, "
-            "toUnixTimestamp64Micro(source_time) AS source_micros "
-            "FROM post_changes WHERE kafka_offset = 1 FORMAT JSONEachRow"
+            "toUnixTimestamp64Micro(event_time) AS micros "
+            "FROM post_changes WHERE record_uri = 'at://did:plc:acceptance/app.bsky.feed.post/record-1' FORMAT JSONEachRow"
         ))
         assert business["utc"] == first_created.strftime("%Y-%m-%d %H:%M:%S")
         assert int(business["micros"]) % 1000000 == 123456
-        assert business["micros"] != business["source_micros"]
+        assert first_created.isoformat() != original["message"]["payload"]["time"]
 
         # Replay the exact original Kafka batch with its original run/batch tokens.
         outputs = settings.bronze_raw_dir / f"run_id={first.run_id}"
@@ -311,7 +310,8 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
         assert int(client.execute("SELECT count() FROM interaction_changes")) == 4
         repost = json.loads(client.execute(
             "SELECT interaction_type, subject_topic_ids, subject_hashtags, subject_text "
-            "FROM interaction_changes WHERE kafka_offset=8 FORMAT JSONEachRow"))
+            "FROM interaction_changes WHERE source_record_uri = "
+            "'at://did:plc:acceptance/app.bsky.feed.repost/record-8' FORMAT JSONEachRow"))
         assert repost == {"interaction_type": "repost", "subject_topic_ids": ["tag_only", "tech"],
                           "subject_hashtags": ["kafka"], "subject_text": "HỌC Spark"}
         verify_posts_and_rollups(expected)

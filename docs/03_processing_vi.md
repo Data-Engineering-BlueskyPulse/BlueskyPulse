@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Record chuẩn hóa và cách gọi L4
 
-**Phiên bản:** 4.13.0
+**Phiên bản:** 4.14.0
 
 **Ngày cập nhật:** 2026-11-02
 
@@ -12,7 +12,7 @@ Tài liệu nối [raw L1/L2/L4 trong file 02](02_ingestion_vi.md) với dữ li
 
 `post_changes` biểu diễn post-create đã quan sát. `interaction_changes` chỉ biểu diễn like/repost/reply/quote, mỗi dòng là một tương tác được nhận diện; tạo post thường không sinh record loại này. `topic_dictionary` và watchlist do nhóm hoặc người dùng tạo qua ứng dụng, được lưu trong **Database ứng dụng của nhóm** (PostgreSQL theo file 01). Processing đọc bộ cấu hình áp dụng cho đợt xử lý: topic sinh nhãn `topic_ids`/`subject_topic_ids`, watchlist sinh record `post_watchlist_checks`. ID cấu hình lấy từ Database; quan hệ bài nào khớp ID nào do processing suy ra.
 
-**Quy ước:** JSON input là trích các field sử dụng từ `payload` nguồn; các giá trị `<...>` là ký hiệu minh họa. JSON output nhóm theo **bảng đích**, mỗi phần tử là một record chuẩn hóa. Theo [file 04 — các bảng thấp nhất](04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa), mỗi nhóm nạp vào bảng ClickHouse riêng cùng tên: `post_changes`, `interaction_changes`, `post_watchlist_checks`. Giữ nguyên field từng nhóm, kể cả `source_record_uri` của tương tác; không gom thành một bảng chung hay thêm `unit_type`. Spark chuẩn hóa trong bộ nhớ rồi insert trực tiếp vào ClickHouse; chỉ raw Bronze lưu Parquet theo file 01. Metadata tiếp nhận như nguồn/lô/giờ nhận/tham chiếu raw đi kèm quá trình nạp nhưng được lược khỏi ví dụ nghiệp vụ.
+**Quy ước:** JSON input là trích các field sử dụng từ `payload` nguồn; các giá trị `<...>` là ký hiệu minh họa. JSON output nhóm theo **bảng đích**, mỗi phần tử là một record chuẩn hóa. Theo [file 04 — các bảng thấp nhất](04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa), mỗi nhóm nạp vào bảng ClickHouse riêng cùng tên: `post_changes`, `interaction_changes`, `post_watchlist_checks`. Giữ nguyên field từng nhóm, kể cả `source_record_uri` của tương tác; không gom thành một bảng chung hay thêm `unit_type`. Spark chuẩn hóa trong bộ nhớ rồi insert trực tiếp vào ClickHouse; chỉ raw Bronze lưu Parquet theo file 01. Ba bảng normalized cùng [migration 001](../clickhouse/migrations/001_normalized_tables.sql); rollup/MV ở 002–004. Metadata tiếp nhận như nguồn/lô/giờ nhận/tọa độ Kafka giữ trong Bronze và state nội bộ, không nạp vào bảng normalized ClickHouse.
 
 **Phạm vi create-only:** collector nhận sự kiện nguồn rồi lọc phía client, chỉ publish commit-create thuộc post/like/repost sang Kafka nghiệp vụ; không giả định Bluesky có bộ lọc operation phía server. Processing tin cậy input này, không xử lý update/delete, không rút đóng góp khi bài hay tương tác bị xóa. Luồng live và tập backfill dùng cho demo cùng tuân theo ngữ nghĩa phát sinh create. Cơ chế dedup nghiệp vụ khi replay hoặc trộn live/backfill chưa chốt; retry insert có cửa sổ trong runtime không thay thế cơ chế đó.
 
@@ -43,6 +43,7 @@ Ví dụ post tạo lúc 09:00 UTC, like tạo lúc 10:00 UTC, collector nhận 
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 4.14.0 | 2026-11-02 | Nhóm BlueskyPulse | Ba bảng normalized cùng migration 001, chỉ lưu nghiệp vụ; metadata collector/Kafka giữ tại Bronze và state xử lý. |
 | 4.13.0 | 2026-11-02 | Nhóm BlueskyPulse | Chốt processing gọi getPosts và lưu raw L4 trực tiếp Bronze; triển khai tách tương tác, cache metadata chuẩn, nhóm chờ và worker gom tối đa một phút hoặc 25 URI. |
 | 4.12.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận watchlist PostgreSQL/CLI, snapshot batch và Silver checks BR2 đã triển khai. |
 | 4.11.0 | 2026-11-02 | Nhóm BlueskyPulse | Triển khai topic_dictionary và phân loại post từ snapshot batch; text/hashtag đầy đủ trước lọc, không đổi schema Silver. |
