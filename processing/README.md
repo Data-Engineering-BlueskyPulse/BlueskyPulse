@@ -1,14 +1,22 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Ghi chú triển khai Processing
 
-**Phiên bản:** 1.22.0
+**Phiên bản:** 1.26.0
 
-**Ngày cập nhật:** 2026-11-02
+**Ngày cập nhật:** 2026-11-03
 
 **Tác giả:** Nhóm BlueskyPulse
 
-**Trạng thái:** Luồng chính đọc Kafka một lần, lưu raw vào Bronze Parquet và chuẩn hóa post để insert trực tiếp ClickHouse. Không ghi hoặc đọc Silver Parquet. `event_time` lấy từ `record.createdAt`, mọi timestamp chuẩn hóa UTC (+00:00). Đã có lọc hashtag theo cấu hình PostgreSQL và rollup hashtag BR1; đã có phân loại topic cho post và rollup topic BR1; đã có watchlist/rollup mention BR2; đã có tách tương tác, nhóm chờ và worker enrichment L4. Demo collector live sẽ thực hiện khi hoàn thành pipeline; kiểm thử tình huống lỗi chuyên sâu để về sau.
+**Trạng thái:** Luồng chính đọc Kafka một lần, lưu raw vào Bronze Parquet và chuẩn hóa post để insert trực tiếp ClickHouse. Không ghi hoặc đọc Silver Parquet. `event_time` lấy từ `record.createdAt`, mọi timestamp chuẩn hóa UTC (+00:00). Đã có lọc hashtag theo cấu hình PostgreSQL và rollup hashtag BR1; đã có phân loại topic cho post và rollup topic BR1; đã có watchlist/rollup mention BR2; đã có tách tương tác, nhóm chờ và worker enrichment L4; đã triển khai rollup và SQL xếp hạng BR3 (mục M), thống kê ngôn ngữ/topic–ngôn ngữ BR4 (mục N), SQL dữ liệu hoạt động BR5 (mục O) và rollup/query tác giả–topic BR6 (mục P); tính heatmap/xếp hạng BR5 để giai đoạn backend/API. Demo collector live sẽ thực hiện khi hoàn thành pipeline; kiểm thử tình huống lỗi chuyên sâu để về sau.
 
 **Checkpoint:** luôn được lưu. `stream` mặc định tạo lượt mới từ `latest`; `stream --checkpoint` tiếp tục lượt gần nhất ở thư mục mặc định; `stream --checkpoint <PATH>` dùng thư mục riêng. Xem F.2–F.3. Kiểm thử dùng dữ liệu giả lập trên topic Kafka và database ClickHouse riêng, chưa phải Jetstream → collector → topic live.
+
+**Kiểm chứng rollup BR6 (2026-11-03):** full suite runtime đạt **123 passed, 1 deselected, 0 skipped** trong 119.91 giây; loại audit script `invalid_spark_archive` như trước. Bao gồm hai bảng/ba MV BR6, SQL ranking/diễn biến giờ, kiểm chứng loại self riêng BR6, distinct người tương tác và đối soát Kafka; regression BR1–BR5 pass. Database/topic test riêng, chưa chạy collector live hoặc API/UI. Chi tiết ở P.
+
+**Kiểm chứng SQL BR5 (2026-11-03):** full suite runtime đạt **122 passed, 1 deselected, 0 skipped** trong 117.95 giây; loại audit script `invalid_spark_archive` như trước. Bốn query hoạt động đã kiểm chứng trên ClickHouse ở cả mức giờ/phút; regression Kafka và BR1–BR4 pass. Phạm vi BR5 chỉ SQL/kiểm thử, chưa có tính toán heatmap/xếp hạng backend. Chi tiết ở O.
+
+**Kiểm chứng rollup BR4 (2026-11-03):** full suite runtime đạt **121 passed, 1 deselected, 0 skipped** trong 112.56 giây; loại audit script `invalid_spark_archive` như trước. Bao gồm sáu bảng/chín MV BR4, SQL so sánh ngôn ngữ/topic, Top hashtag, diễn biến giờ, đối soát Kafka và regression BR1–BR3. Database/topic test riêng, AppView HTTP fixture; chưa chạy collector live, benchmark hoặc API/UI. Chi tiết ở N.
+
+**Kiểm chứng rollup BR3 (2026-11-03):** suite runtime đạt **120 passed, 1 deselected, 0 skipped** trong 110.29 giây; loại audit script `invalid_spark_archive` như lần trước. Bao gồm ClickHouse thật với sáu bảng/sáu MV BR3, SQL Top N phút/giờ và Kafka → processing → enrichment → rollup. Database/topic riêng, AppView HTTP fixture; chưa chạy collector live hoặc benchmark. Chi tiết ở M.
 
 **Kiểm chứng schema normalized (2026-11-02):** suite hiện tại đạt **119 passed, 1 deselected, 0 skipped** trong Docker Compose, 77.25 giây; loại audit test `invalid_spark_archive` như phạm vi trước. Gồm Spark/Kafka/PostgreSQL/ClickHouse thật, AppView HTTP fixture; database/topic riêng. Test nâng cấp mô phỏng bảng cũ có metadata và dữ liệu, chạy `migrate-clickhouse` hai lần, đối chiếu field nghiệp vụ/rollup và retry token trước–sau; outbox cũ còn field Kafka vẫn gửi được. Database `bluesky` trên Docker Desktop đã init/nâng cấp và đối chiếu schema; trước nâng cấp chỉ có `post_changes`, 0 dòng. Artifact nghiệm thu và snapshot trước–sau trong `processing/data/acceptance-normalized-schema` đã được dọn theo yêu cầu để lần test sau bắt đầu sạch; chưa chạy collector live.
 
@@ -66,11 +74,19 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
 - [J. Dictionary topic và BR1](#j-dictionary-topic-và-br1)
 - [K. Watchlist và mention mới BR2](#k-watchlist-và-mention-mới-br2)
 - [L. Tương tác và enrichment L4](#l-tương-tác-và-enrichment-l4)
+- [M. Rollup tương tác và xếp hạng BR3](#m-rollup-tương-tác-và-xếp-hạng-br3)
+- [N. Hoạt động theo ngôn ngữ BR4](#n-hoạt-động-theo-ngôn-ngữ-br4)
+- [O. SQL dữ liệu hoạt động BR5](#o-sql-dữ-liệu-hoạt-động-br5)
+- [P. Tác giả và topic BR6](#p-tác-giả-và-topic-br6)
 
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 1.26.0 | 2026-11-03 | Nhóm BlueskyPulse | Rollup tác giả–topic BR6 phút/giờ, loại self-engagement, distinct người tương tác và SQL xếp hạng/diễn biến giờ. |
+| 1.25.0 | 2026-11-03 | Nhóm BlueskyPulse | SQL BR5 dùng lại rollup BR1/BR3/BR4 cho toàn tập/ngôn ngữ/hashtag/topic; tính heatmap, độ phủ và xếp hạng để backend/API. |
+| 1.24.0 | 2026-11-03 | Nhóm BlueskyPulse | Rollup BR4 toàn tập/topic–ngôn ngữ/hashtag, distinct trên cửa sổ, SQL so sánh/tỷ lệ và diễn biến giờ; chưa có API/UI. |
+| 1.23.0 | 2026-11-03 | Nhóm BlueskyPulse | Thêm ba cặp rollup tương tác phút/giờ, query Top N BR3 và kiểm thử ClickHouse/Kafka; API/dashboard chưa triển khai. |
 | 1.22.0 | 2026-11-02 | Nhóm BlueskyPulse | Gom bảng normalized vào migration 001; Silver chỉ giữ nghiệp vụ, metadata Kafka/collector ở Bronze và state; thêm migrate-clickhouse cho schema cũ. |
 | 1.21.0 | 2026-11-02 | Nhóm BlueskyPulse | Tách bốn loại tương tác, cache metadata đầy đủ và nhóm chờ bền; worker gom tối đa một phút hoặc 25 URI, Bronze L4 và Silver tương tác. |
 | 1.20.0 | 2026-11-02 | Nhóm BlueskyPulse | Watchlist PostgreSQL/CLI, snapshot theo batch, Silver checks và rollup mention BR2; checkpoint v4. |
@@ -133,7 +149,12 @@ Thực hiện từ trên xuống; mốc đầu tiên là hoàn thành nhánh pos
 - [x] Ghi tương tác đủ metadata trực tiếp vào `interaction_changes` trong ClickHouse; giữ `event_time` gốc khi phải chờ API.
 - [ ] Hoàn thiện load theo batch và checkpoint, ghi nhận tiến độ/lỗi từng nơi lưu. Kiểm thử tình huống lỗi chuyên sâu để giai đoạn sau.
 - [x] Kiểm chứng bằng post thường, post reply/quote, like, repost, post khớp/không khớp watchlist, thiếu ngôn ngữ và metadata đích chưa có; phạm vi kiểm thử ở L.5.
-- [ ] Mở rộng rollup cho các BR còn lại sau khi input chuẩn hóa đã được kiểm chứng; chưa triển khai API/dashboard trong module processing.
+- [x] Rollup BR3 phút/giờ theo bài, bài–hashtag và bài–topic; SQL Top N theo cửa sổ thời gian, giữ self-engagement. Xem M.
+- [x] Rollup BR4 phút/giờ theo ngôn ngữ, topic–ngôn ngữ, ngôn ngữ–hashtag; SQL distinct/tỷ lệ và diễn biến giờ. Xem N.
+- [x] SQL BR5 trả số bài mới/tương tác theo bucket cho toàn tập, ngôn ngữ, hashtag và topic; kiểm thử ClickHouse. Xem O.
+- [ ] BR5: tính heatmap/xếp hạng, kiểm tra tối thiểu 7 ngày, độ phủ và timezone ở backend/API.
+- [x] BR6: rollup tác giả–topic phút/giờ, loại self-engagement, SQL xếp hạng bài mới/tương tác/người tương tác và diễn biến giờ. Xem P.
+- [ ] API/dashboard và chỉ số trung bình BR6 cần thiết kế mẫu số riêng; chưa triển khai.
 
 Checkpoint phục vụ tiếp tục đọc sau restart; chưa được coi là cam kết exactly-once giữa Kafka, Parquet và ClickHouse. State nhóm chờ/cache/outbox hiện có ở L.2.
 
@@ -520,7 +541,7 @@ docker compose --env-file .env -f infra/docker-compose.yml exec processing pytho
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-clickhouse
 ```
 
-Migration `clickhouse/migrations/001_normalized_tables.sql` được mount read-only vào container. Lệnh `init-clickhouse` tạo ba bảng `post_changes`, `interaction_changes`, `post_watchlist_checks` trong database đã cấu hình, chỉ giữ field nghiệp vụ; không ghi đè dữ liệu và không tự sửa bảng cũ có schema khác. Lệnh init cũng chạy 002 để tạo rollup hashtag BR1, 003 tạo topic BR1, 004 tạo rollup watchlist BR2. Database cũ chạy thêm `python -m bluesky_processing migrate-clickhouse` sau khi dừng stream/worker; xem [nâng cấp schema](../clickhouse/README.md#b-khởi-tạo). Hướng dẫn worker ở L.
+Migration `clickhouse/migrations/001_normalized_tables.sql` được mount read-only vào container. Lệnh `init-clickhouse` tạo ba bảng `post_changes`, `interaction_changes`, `post_watchlist_checks` trong database đã cấu hình, chỉ giữ field nghiệp vụ; không ghi đè dữ liệu và không tự sửa bảng cũ có schema khác. Lệnh init cũng chạy 002 để tạo rollup hashtag BR1, 003 tạo topic BR1, 004 tạo rollup watchlist BR2, 005 tạo rollup tương tác BR3, 006 tạo rollup ngôn ngữ BR4 và 007 tạo rollup tác giả–topic BR6. Database cũ chạy thêm `python -m bluesky_processing migrate-clickhouse` sau khi dừng stream/worker; xem [nâng cấp schema](../clickhouse/README.md#b-khởi-tạo). Hướng dẫn worker ở L.
 
 | Lệnh | Cách bắt đầu | Checkpoint được lưu |
 |---|---|---|
@@ -644,7 +665,7 @@ Batch ghi Bronze trước, sau đó insert ClickHouse; Spark chỉ commit batch 
 
 [`ClickHouse: deduplicating inserts on retries`](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries) mô tả giới hạn token và cửa sổ dedup. Rollup/materialized view chưa được triển khai; không coi retry vào bảng post là bảo đảm đúng đắn cho MV tương lai.
 
-Đã bổ sung rollup hashtag BR1 theo I; topic BR1 đã có ở J; watchlist BR2 đã có ở K; enrichment và bảng tương tác đã có ở L; rollup tương tác chưa triển khai. Demo collector live và kiểm thử lỗi chuyên sâu tiếp tục hoãn theo phạm vi đã thống nhất.
+Đã bổ sung rollup hashtag BR1 theo I; topic BR1 đã có ở J; watchlist BR2 đã có ở K; enrichment và bảng tương tác đã có ở L; rollup tương tác BR3 đã có ở M; BR4 đã có ở N; rollup/query BR6 đã có ở P. Demo collector live và kiểm thử lỗi chuyên sâu tiếp tục hoãn theo phạm vi đã thống nhất.
 
 ## I. Hashtag theo dõi và rollup BR1
 
@@ -905,7 +926,7 @@ Biến môi trường có trong .env.example và Compose: PROCESSING_APPVIEW_URL
 
 Suite Docker: **117 passed, 1 deselected, 0 skipped**, 106.75 giây trong Docker. Audit test invalid_spark_archive bị loại theo phạm vi đã thống nhất. Source/tests/migration mount read-only; thư mục processing/data mount ra host để giữ artifact ở processing/data/acceptance-interactions. Kafka/PostgreSQL/ClickHouse riêng; AppView là HTTP fixture trong container, chưa gọi endpoint Bluesky thật và chưa chạy collector live. Không cài pip hoặc chạy pytest trên host.
 
-Các bước tiếp theo là rollup tương tác BR3/BR4/BR6 và query BR5; baseline/cảnh báo BR1/BR2, API/UI vẫn chưa triển khai. Không sửa docs/visualization.md đã bàn giao.
+Rollup BR3 và SQL xếp hạng đã có ở M. BR4 đã có ở N. SQL BR5 đã có ở O; phần tính toán để backend/API. Rollup/query BR6 đã có ở P; baseline/cảnh báo BR1/BR2, API/UI và phần tính toán BR5 vẫn chưa triển khai. Không sửa docs/visualization.md đã bàn giao.
 
 
 Lệnh nghiệm thu đã chạy:
@@ -932,3 +953,105 @@ docker start bp-interaction-postgres bp-interaction-clickhouse bp-interaction-ka
 Chỉ stop sau khi dùng, không docker rm hoặc xóa network. Database/topic kiểm thử là tạm và được fixture dọn, không giữ kết quả Silver trong database sau mỗi test.
 
 Các liên kết/anchor Markdown và tham chiếu participant/nhánh Mermaid đã được kiểm tra tĩnh. Chưa preview sơ đồ trực quan bằng VS Code.
+
+
+## M. Rollup tương tác và xếp hạng BR3
+
+### M.1. Phạm vi triển khai
+
+[005_interaction_rollups.sql](../clickhouse/migrations/005_interaction_rollups.sql) tạo ba cặp bảng phút/giờ và sáu MV từ `interaction_changes`: `post_interaction_*`, `post_interaction_by_hashtag_*`, `post_interaction_by_topic_*`. Chạy lại `init-clickhouse` để tạo chúng trước khi mở worker enrichment. Bảng normalized vẫn ở migration 001; file 005 hiện tại chỉ tạo rollup BR3, thay cho số thứ tự của migration tương tác cũ đã được gộp vào 001.
+
+MV phút đếm create bằng `sumState(UInt64)`; MV giờ gộp state phút bằng `sumMergeState`. Giờ được tạo trước MV phút để nhận ngay dữ liệu mới. Bucket UTC lấy từ `event_time` của hoạt động nguồn, nên enrichment đến muộn bổ sung đúng phút/giờ cũ. Giữ riêng bốn loại tương tác trong khóa; tính cả self-engagement. Mảng hashtag/topic rỗng không sinh dòng ở nhánh nhãn nhưng vẫn đếm ở nhánh theo bài.
+
+### M.2. Query sử dụng
+
+SQL Top N ở [theo bài](../clickhouse/queries/br3_top_posts.sql), [theo hashtag](../clickhouse/queries/br3_top_hashtag.sql), [theo topic](../clickhouse/queries/br3_top_topic.sql). Tham số `date_from`, `date_to` là UTC, cửa sổ nửa mở `[from,to)` căn phút; `top_n` là số bài trả về. Query nhãn nhận thêm `hashtag` hoặc `topic_id`. Score mặc định là tổng like/repost/reply/quote, hệ số bằng 1; đồng điểm xếp URI tăng dần. Với cửa sổ căn giờ, dùng bảng tương ứng `_hour` thay `_minute`. Chưa có backend API/dashboard BR3.
+
+### M.3. Retry, dữ liệu cũ và kiểm chứng
+
+Mỗi bảng rollup giữ cửa sổ dedup 10000 như BR1/BR2. Worker tiếp tục gửi chunk/outbox token ổn định và bật dedup MV. Retry cùng token trong cửa sổ không tăng số đếm; đây không phải dedup nghiệp vụ cross-run hoặc cam kết exactly-once khi lỗi một phần chuỗi MV.
+
+Init không tính lại dữ liệu `interaction_changes` đã có; không dùng `POPULATE`, không tự replay Kafka/checkpoint để bù lịch sử. Backfill có kiểm soát là công việc riêng. Chưa thêm TTL/index phụ.
+
+Kiểm thử storage BR3 dùng database riêng: tạo/init lặp lại, đủ bốn loại tương tác, nhiều nhãn và nhãn rỗng, self-engagement, event đến muộn, biên phút/giờ, retry token, state sau merge, Top N và thứ tự khi đồng điểm. Test Kafka hiện có đối soát cả sáu bảng BR3 với `interaction_changes` sau các bước đổi cấu hình, enrichment, resume và retry. Suite runtime ngày 2026-11-03 đạt **120 passed, 1 deselected, 0 skipped** trong **110.29 giây**; loại audit script `invalid_spark_archive` ngoài runtime image. Hai test storage BR3/schema chạy riêng trước đó đạt **2 passed**. Log lượt full suite: `/tmp/blueskypulse-br3-suite.log`. Compose config cũng đã kiểm tra hợp lệ; chưa chạy collector live, backfill hoặc benchmark.
+
+Các JSON tại `tests/fixtures/br1_br3/` là snapshot đọc thêm của lượt test trước khi có rollup; `BR3_reference` trong `output.actual.json` vẫn chỉ là query trực tiếp trên normalized. Không diễn giải snapshot cũ thành bằng chứng đã chạy MV BR3.
+
+
+## N. Hoạt động theo ngôn ngữ BR4
+
+### N.1. Rollup và ngữ nghĩa
+
+[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` tạo đủ 001–006; chạy khi stream/worker dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
+
+Post-create đóng góp bài mới, URI bài và DID tác giả. Tương tác đóng góp URI/DID của **bài đích**, số tương tác và URI có phản hồi nếu là reply/quote. Không coi bài chỉ biết qua L4 là bài mới. Self-engagement vẫn được tính; tác giả ở đây là tác giả bài có hoạt động, không phải người like/repost. Bucket dùng event_time nguồn, kể cả khi enrichment đến muộn.
+
+`new_post_count` và `interaction_count` là tổng; số bài có hoạt động, tác giả và bài có phản hồi dùng `uniqExactMerge` trên cả cửa sổ. Không cộng distinct từng phút hoặc lấy trung bình tỷ lệ từng phút. Mẫu số của tương tác trung bình và tỷ lệ phản hồi là số bài có hoạt động trong cửa sổ; mẫu số 0 trả null. Post thiếu/ngôn ngữ rỗng về `unknown`; tương tác dùng `subject_lang` đã chuẩn hóa. URI chưa lấy được metadata vẫn pending, không gán unknown để ghi sớm.
+
+### N.2. Query và giới hạn phục vụ
+
+- [So sánh toàn tập](../clickhouse/queries/br4_compare_languages.sql) và [trong một topic](../clickhouse/queries/br4_compare_topic_languages.sql): số bài mới, bài có hoạt động, tác giả, tương tác, bài có phản hồi, tương tác trung bình và tỷ lệ phản hồi.
+- [Top hashtag theo ngôn ngữ](../clickhouse/queries/br4_top_hashtags.sql): số bài có hoạt động distinct chứa hashtag; chỉ hỗ trợ toàn tập.
+- [Diễn biến giờ toàn tập](../clickhouse/queries/br4_language_hourly.sql) và [trong topic](../clickhouse/queries/br4_topic_language_hourly.sql): bài mới/tương tác theo giờ, có thể làm nguồn cho BR5 sau này.
+
+Tham số UTC `date_from/date_to` dùng cửa sổ `[from,to)`, căn phút; thay `_minute` bằng `_hour` khi hai biên căn giờ. Query topic thêm `topic_id`; Top hashtag thêm `lang` và `top_n`. Distinct merge trên toàn cửa sổ ở cả hai grain. Một bài nhiều topic không được cộng chéo topic để suy toàn tập.
+
+Backend/UI chưa triển khai. Khi triển khai, tỷ lệ unknown phải tính từ active_post_count của mọi ngôn ngữ trong cùng scope trước khi lọc hiển thị. Không có Top hashtag theo topic; contract dự kiến trả null/unsupported_for_topic, không lấy danh sách toàn tập thay thế. Chưa có snapshot as-of, benchmark hoặc TTL/index phụ; retry token vẫn có giới hạn cửa sổ dedup, không dedup nghiệp vụ cross-run.
+
+### N.3. Kiểm chứng
+
+Test storage BR4 kiểm tra distinct qua nhiều phút/giờ, bài vừa mới vừa nhận tương tác, nhiều bài cùng tác giả, bài L4 từ 2020 nhận tương tác hiện tại, bốn loại tương tác, self-engagement, null/rỗng/unknown, mảng nhãn rỗng/nhiều topic, event đến muộn, retry và merge state. Đối chiếu các query bằng tập hợp Python độc lập, gồm biên `[from,to)`, scope topic, Top hashtag và số theo giờ. Test Kafka đối soát cả sáu bảng BR4 với hai bảng normalized sau các bước enrichment/resume/retry. Storage BR4 chạy riêng đạt **1 passed**; full suite runtime ngày 2026-11-03 đạt **121 passed, 1 deselected, 0 skipped** trong **112.56 giây**. Loại audit script `invalid_spark_archive` ngoài runtime image như trước. Log: `/tmp/blueskypulse-br4-suite.log`; báo cáo JUnit: `/tmp/blueskypulse-br4-suite.xml`. Compose config hợp lệ. Data/checkpoint test dùng thư mục tạm, `processing/data/` vẫn trống; chưa chạy collector live, backfill hoặc benchmark.
+
+
+## O. SQL dữ liệu hoạt động BR5
+
+### O.1. Phần đã triển khai
+
+BR5 không thêm bảng/MV hoặc migration. SQL đọc số bài mới và số tương tác phát sinh từ các rollup đã kiểm chứng:
+
+| Phạm vi | SQL | Nguồn |
+|---|---|---|
+| Toàn tập | [br5_activity_all.sql](../clickhouse/queries/br5_activity_all.sql) | language_hour của BR4, cộng qua ngôn ngữ. |
+| Một ngôn ngữ | [br5_activity_language.sql](../clickhouse/queries/br5_activity_language.sql) | language_hour, lọc lang. |
+| Một hashtag | [br5_activity_hashtag.sql](../clickhouse/queries/br5_activity_hashtag.sql) | tag_hour của BR1 và post_interaction_by_hashtag_hour của BR3. |
+| Một topic | [br5_activity_topic.sql](../clickhouse/queries/br5_activity_topic.sql) | topic_hour của BR1 và post_interaction_by_topic_hour của BR3. |
+
+Tham số `date_from/date_to` là UTC theo cửa sổ `[from,to)` căn giờ; query phạm vi thêm `lang`, `hashtag` hoặc `topic_id`. Mỗi dòng trả `bucket_time`, `new_post_count`, `interaction_count`, sắp thời gian tăng dần. SQL không có Top N và không dùng số bài có hoạt động distinct thay số bài mới. Hai nhánh hashtag/topic ghép bằng UNION ALL rồi cộng theo bucket; không JOIN từng post và không cộng chéo nhãn để suy toàn tập.
+
+Với timezone có biên giờ lệch 30/45 phút so với UTC, dùng các bảng `_minute` tương ứng thay `_hour` trong SQL và query biên căn phút. Khi đó mỗi dòng vẫn là một bucket phút để backend gom lại đúng giờ địa phương; không chia tỷ lệ số đếm của bucket giờ.
+
+### O.2. Phần để giai đoạn backend/API
+
+Đã thống nhất phạm vi hiện tại chỉ SQL và kiểm thử. **BR5 chưa hoàn tất toàn bộ nghiệp vụ:** backend sẽ kiểm tra khoảng quan sát tối thiểu 7 ngày, dựng đủ giờ, đọc độ phủ collector/pending enrichment, đổi timezone, tính covered_occurrences/trung bình và xếp hạng riêng theo số bài hoặc số tương tác.
+
+Không suy độ đầy đủ từ rollup: query không có dòng có thể là giờ không hoạt động hoặc thiếu dữ liệu. Chỉ điền 0 khi giờ được xác nhận đầy đủ; partial không tham gia xếp hạng chính thức. Không có lần đầy đủ thì trung bình null. Hiện chưa có nguồn dữ liệu độ phủ trong runtime để tự kết luận giờ nào đầy đủ.
+
+SQL giữ bucket UTC, kể cả các giờ DST có cùng nhãn giờ địa phương; backend phải giữ từng lần xuất hiện UTC riêng trước khi gom weekday/hour. Chưa có heatmap, ranking, score kết hợp bài+tương tác hoặc API/UI BR5; không hỗ trợ filter kết hợp topic/hashtag với ngôn ngữ.
+
+### O.3. Kiểm chứng
+
+Test `test_activity_queries.py` dùng ClickHouse/database riêng và dữ liệu normalized giả lập: đủ bốn loại tương tác, nhiều nhãn, ngôn ngữ unknown, bài L4 cũ nhận tương tác hiện tại, bucket chỉ có bài hoặc chỉ có tương tác, biên `[from,to)`, scope không khớp và retry cùng token. Đối chiếu độc lập mọi query với dữ liệu nguồn ở cả grain giờ và phút; các bucket UTC của ngày chuyển DST được giữ riêng. Đây là kiểm chứng SQL, chưa kiểm chứng phép tính timezone/coverage/heatmap backend. Storage SQL BR5 chạy riêng đạt **1 passed**; full suite runtime ngày 2026-11-03 đạt **122 passed, 1 deselected, 0 skipped** trong **117.95 giây**. Test bị loại là audit script `invalid_spark_archive` ngoài runtime image, như các lượt trước. Log `/tmp/blueskypulse-br5-suite.log`, báo cáo JUnit `/tmp/blueskypulse-br5-suite.xml`. Compose config hợp lệ, `processing/data/` vẫn trống; chưa chạy collector live hoặc benchmark.
+
+
+## P. Tác giả và topic BR6
+
+### P.1. Rollup và cách đếm
+
+[007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_rollups.sql) tạo `author_topic_minute/hour` cùng ba MV. `init-clickhouse` chạy 001–007; tạo đủ bảng/MV khi stream/worker dừng trước khi nạp dữ liệu mới. Không tự backfill dữ liệu normalized đã có.
+
+Post-create đóng góp một bài mới cho mỗi topic của tác giả. Tương tác create đóng góp một lần cho **tác giả bài đích**, dùng `subject_author_did` và `subject_topic_ids`; không phải người like/repost. BR6 loại `actor_did = subject_author_did` ngay ở MV; normalized và BR3/BR4 vẫn giữ/tính self-engagement. Topic rỗng không sinh dòng.
+
+Bucket UTC lấy từ event_time hoạt động nguồn; chờ enrichment không đổi mốc thời gian. Hai state sum giữ số bài mới và tương tác mới. State `uniqExact(Nullable(String))` giữ DID người tương tác; nhánh post đóng góp NULL, không làm tăng số người. Gộp distinct trên cả cửa sổ, không cộng distinct từng phút/giờ. Nhiều bài cùng tác giả và người tương tác lặp được gộp theo topic–tác giả.
+
+### P.2. SQL phục vụ
+
+- Top tác giả theo [tương tác mới](../clickhouse/queries/br6_top_authors_by_interactions.sql), [bài mới](../clickhouse/queries/br6_top_authors_by_posts.sql), [người tương tác khác nhau](../clickhouse/queries/br6_top_authors_by_engagers.sql).
+- [Diễn biến giờ của một tác giả](../clickhouse/queries/br6_author_hourly.sql) trong một topic.
+
+Query xếp hạng nhận topic_id, date_from/date_to UTC `[from,to)` căn phút, top_n UInt32. Đọc bảng `_hour` thay `_minute` nếu biên căn giờ. Mỗi kết quả giữ cả new_post_count, interaction_count, distinct_engagers; sắp giảm theo chỉ số của query rồi DID tăng khi đồng điểm. Query diễn biến giờ thêm author_did, trả số bài/tương tác từng bucket. Tác giả có thể có 0 bài mới nhưng vẫn có tương tác từ bài cũ trong cửa sổ.
+
+Đã có rollup/SQL, chưa có API/UI hoặc lấy hồ sơ hiển thị theo batch. Không chia interaction_count cho new_post_count để gọi là tương tác trung bình mỗi bài; mẫu số cho chỉ số đó cần thiết kế riêng. Chưa có lọc ngôn ngữ, TTL/index phụ, benchmark hoặc backfill. Retry token có cửa sổ dedup 10000 như các BR trước, không dedup nghiệp vụ cross-run/exactly-once toàn chuỗi.
+
+### P.3. Kiểm chứng
+
+Test ClickHouse BR6 đối chiếu bằng bộ đếm/tập hợp Python độc lập: đủ bốn loại tương tác, self ở nhiều tác giả, người tương tác lặp qua phút/giờ, nhiều bài cùng tác giả, nhiều topic/topic rỗng, tác giả chỉ có bài mới hoặc chỉ có tương tác trong cửa sổ, late event, biên thời gian, ba cách xếp hạng, đồng điểm, Top N, init lặp, retry và merge state. Đồng thời kiểm tra BR3 vẫn giữ toàn bộ tương tác. Test Kafka đối soát hai bảng BR6 với normalized trong flow enrichment/resume/retry. Storage BR6 chạy riêng đạt **1 passed**; full suite runtime ngày 2026-11-03 đạt **123 passed, 1 deselected, 0 skipped** trong **119.91 giây**. Loại audit script `invalid_spark_archive` ngoài runtime image như trước. Log `/tmp/blueskypulse-br6-suite.log`, báo cáo JUnit `/tmp/blueskypulse-br6-suite.xml`. Compose config hợp lệ; `processing/data/` vẫn trống. Chưa chạy collector live, backfill, API/UI hoặc benchmark.

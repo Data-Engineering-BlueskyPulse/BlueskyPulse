@@ -139,7 +139,9 @@ def main() -> None:
         from bluesky_processing.clickhouse import ClickHouseClient
 
         directory = MODULE_ROOT.parent / "clickhouse" / "migrations"
-        names = ("001_normalized_tables.sql", "002_tag_rollups.sql", "003_topic_rollups.sql", "004_watchlist_rollups.sql")
+        names = ("001_normalized_tables.sql", "002_tag_rollups.sql", "003_topic_rollups.sql",
+                 "004_watchlist_rollups.sql", "005_interaction_rollups.sql", "006_language_rollups.sql",
+                 "007_author_topic_rollups.sql")
         if args.command == "migrate-clickhouse":
             names = ("upgrades/001_remove_ingestion_metadata.sql",)
         migrations = [directory / name for name in names]
@@ -158,7 +160,13 @@ def main() -> None:
             return
         print(json.dumps({"database": settings.clickhouse_database,
                           "tables": ["post_changes", "tag_minute", "tag_hour", "topic_minute", "topic_hour",
-                                     "post_watchlist_checks", "watchlist_minute", "watchlist_hour", "interaction_changes"]}))
+                                     "post_watchlist_checks", "watchlist_minute", "watchlist_hour", "interaction_changes",
+                                     "post_interaction_minute", "post_interaction_hour",
+                                     "post_interaction_by_hashtag_minute", "post_interaction_by_hashtag_hour",
+                                     "post_interaction_by_topic_minute", "post_interaction_by_topic_hour",
+                                     "language_minute", "language_hour", "language_topic_minute", "language_topic_hour",
+                                     "language_hashtag_minute", "language_hashtag_hour",
+                                     "author_topic_minute", "author_topic_hour"]}))
         return
 
     if args.command == "prepare-kafka":

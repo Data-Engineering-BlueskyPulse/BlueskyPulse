@@ -198,6 +198,7 @@ services:
       - ../processing/data:/app/processing/data
       - ../processing/.cache:/app/processing/.cache
       - ../clickhouse/migrations:/app/clickhouse/migrations:ro
+      - ../clickhouse/queries:/app/clickhouse/queries:ro
       - ../backend/db:/app/backend/db:ro
 
 volumes:

@@ -127,7 +127,66 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
                                     f"FROM {table} GROUP BY tag, bucket_time FORMAT JSONEachRow")
             return {(r["tag"], r["bucket_time"]): int(r["n"]) for r in map(json.loads, result.splitlines())}
 
+        def verify_language_rollups():
+            source = """(
+                SELECT record_uri AS uri, author_did AS author,
+                       ifNull(nullIf(lang, ''), 'unknown') AS lang, event_time,
+                       hashtags, topic_ids, 1 AS is_post, 0 AS responded
+                FROM post_changes WHERE operation = 'create'
+                UNION ALL
+                SELECT subject_uri AS uri, subject_author_did AS author, subject_lang AS lang, event_time,
+                       subject_hashtags AS hashtags, subject_topic_ids AS topic_ids,
+                       0 AS is_post, interaction_type IN ('reply', 'quote') AS responded
+                FROM interaction_changes WHERE operation = 'create'
+            )"""
+            for suffix, label, array in [("", "", ""), ("_topic", "topic_id", "topic_ids"),
+                                         ("_hashtag", "hashtag", "hashtags")]:
+                prefix = label + ", " if label else ""
+                projection = f"arrayJoin({array}) AS {label}, " if label else ""
+                raw_stats = "uniqExact(uri) AS active_posts"
+                merged_stats = "uniqExactMerge(active_post_count_state) AS active_posts"
+                if suffix != "_hashtag":
+                    raw_stats += (", countIf(is_post = 1) AS new_posts, uniqExact(author) AS authors, "
+                                  "countIf(is_post = 0) AS interactions, uniqExactIf(uri, responded = 1) AS responded_posts")
+                    merged_stats += (", sumMerge(new_post_count_state) AS new_posts, uniqExactMerge(author_count_state) AS authors, "
+                                     "sumMerge(interaction_count_state) AS interactions, "
+                                     "uniqExactMerge(responded_post_count_state) AS responded_posts")
+                for grain, bucket in [("minute", "toStartOfMinute"), ("hour", "toStartOfHour")]:
+                    grouping = f"{prefix}lang, bucket_time"
+                    expected = client.execute(
+                        f"SELECT {projection}lang, {bucket}(event_time) AS bucket_time, {raw_stats} "
+                        f"FROM {source} GROUP BY {grouping} ORDER BY {grouping} FORMAT JSONEachRow")
+                    actual = client.execute(
+                        f"SELECT {grouping}, {merged_stats} FROM language{suffix}_{grain} "
+                        f"GROUP BY {grouping} ORDER BY {grouping} FORMAT JSONEachRow")
+                    assert actual == expected
+
+        def verify_author_topic_rollups():
+            source = """(
+                SELECT arrayJoin(topic_ids) AS topic_id, author_did, event_time,
+                       1 AS is_post, CAST(NULL AS Nullable(String)) AS engager
+                FROM post_changes WHERE operation = 'create'
+                UNION ALL
+                SELECT arrayJoin(subject_topic_ids) AS topic_id, subject_author_did AS author_did, event_time,
+                       0 AS is_post, CAST(actor_did AS Nullable(String)) AS engager
+                FROM interaction_changes WHERE operation = 'create' AND actor_did != subject_author_did
+            )"""
+            for grain, bucket in [("minute", "toStartOfMinute"), ("hour", "toStartOfHour")]:
+                grouping = "topic_id, author_did, bucket_time"
+                expected = client.execute(
+                    f"SELECT topic_id, author_did, {bucket}(event_time) AS bucket_time, "
+                    "countIf(is_post = 1) AS new_posts, countIf(is_post = 0) AS interactions, "
+                    f"uniqExact(engager) AS engagers FROM {source} "
+                    f"GROUP BY {grouping} ORDER BY {grouping} FORMAT JSONEachRow")
+                actual = client.execute(
+                    f"SELECT {grouping}, sumMerge(new_post_count_state) AS new_posts, "
+                    "sumMerge(interaction_count_state) AS interactions, uniqExactMerge(engager_count_state) AS engagers "
+                    f"FROM author_topic_{grain} GROUP BY {grouping} ORDER BY {grouping} FORMAT JSONEachRow")
+                assert actual == expected
+
         def verify_posts_and_rollups(expected_tags):
+            verify_language_rollups()
+            verify_author_topic_rollups()
             result = client.execute("SELECT record_uri, matches FROM post_watchlist_checks "
                                     "ORDER BY record_uri FORMAT JSONEachRow")
             checks = list(map(json.loads, result.splitlines()))
@@ -166,6 +225,24 @@ def test_direct_clickhouse_latest_resume_and_fresh_restart(tmp_path, monkeypatch
                     for tag in tags:
                         expected[(tag, created_at[offset].astimezone(timezone.utc).strftime(time_format))] += 1
                 assert rollup(table) == expected
+            for suffix, label, source in [
+                ("", "", ""), ("_by_hashtag", "hashtag", "subject_hashtags"),
+                ("_by_topic", "topic_id", "subject_topic_ids"),
+            ]:
+                prefix = label + ", " if label else ""
+                projection = f"arrayJoin({source}) AS {label}, " if label else ""
+                for grain in ("minute", "hour"):
+                    bucket = "toStartOfMinute" if grain == "minute" else "toStartOfHour"
+                    grouping = f"{prefix}subject_uri, interaction_type, bucket_time"
+                    expected = client.execute(
+                        f"SELECT {projection}subject_uri, interaction_type, {bucket}(event_time) AS bucket_time, "
+                        f"count() AS n FROM interaction_changes WHERE operation = 'create' "
+                        f"GROUP BY {grouping} ORDER BY {grouping} FORMAT JSONEachRow")
+                    actual = client.execute(
+                        f"SELECT {grouping}, sumMerge(interaction_count_state) AS n "
+                        f"FROM post_interaction{suffix}_{grain} "
+                        f"GROUP BY {grouping} ORDER BY {grouping} FORMAT JSONEachRow")
+                    assert actual == expected
 
         send(0, created=first_created)  # New queries must skip pre-existing backlog.
         first = prepare_run(settings)

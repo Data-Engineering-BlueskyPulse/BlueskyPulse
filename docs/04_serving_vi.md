@@ -1,12 +1,12 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 3.13.0
+**Phiên bản:** 3.17.0
 
-**Ngày cập nhật:** 2026-11-02
+**Ngày cập nhật:** 2026-11-03
 
 **Tác giả:** Nhóm BlueskyPulse
 
-**Trạng thái:** Đề xuất thiết kế; chưa triển khai hoặc benchmark.
+**Trạng thái:** Đã triển khai normalized, rollup đếm BR1/BR2 và rollup/query xếp hạng BR3, thống kê ngôn ngữ/topic–ngôn ngữ BR4; SQL dữ liệu hoạt động BR5 đã có; tính heatmap/xếp hạng BR5 phía backend, rollup/query tác giả–topic BR6 đã có; các chỉ số/cảnh báo còn thiếu vẫn là thiết kế. Chưa benchmark.
 
 Đọc tài liệu theo hai bước: **A xác định các bảng thấp nhất, mỗi bảng nhận một loại record chuẩn hóa trong file 03; B–G thiết kế riêng từng BR bằng chuỗi bảng nguồn → MV → bảng rollup → kết quả sử dụng**. Quy tắc cập nhật chung được đặt cuối ở H để không ngắt luồng đọc của từng BR.
 
@@ -28,6 +28,10 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 3.17.0 | 2026-11-03 | Nhóm BlueskyPulse | Triển khai migration 007 BR6, loại self riêng nhánh tác giả, distinct người tương tác, SQL ranking/diễn biến và kiểm thử. |
+| 3.16.0 | 2026-11-03 | Nhóm BlueskyPulse | Kiểm chứng SQL BR5 cho toàn tập/ngôn ngữ/hashtag/topic; phần tính heatmap, coverage và xếp hạng để backend/API. |
+| 3.15.0 | 2026-11-03 | Nhóm BlueskyPulse | Triển khai migration 006 và query BR4 toàn tập/topic/ngôn ngữ–hashtag; distinct/tỷ lệ theo cửa sổ và diễn biến giờ. |
+| 3.14.0 | 2026-11-03 | Nhóm BlueskyPulse | Triển khai migration 005 rollup BR3 phút/giờ theo bài/hashtag/topic, query Top N và kiểm thử storage/Kafka. |
 | 3.13.0 | 2026-11-02 | Nhóm BlueskyPulse | Gom DDL ba bảng normalized vào 001, tách rollup 002–004; bỏ field Kafka/collector khỏi Silver, thêm nâng cấp database cũ. |
 | 3.12.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận migration 005 interaction_changes và worker enrichment đủ metadata; rollup tương tác chưa triển khai. |
 | 3.11.0 | 2026-11-02 | Nhóm BlueskyPulse | Ghi nhận Silver checks và rollup watchlist BR2 migration 004 đã kiểm thử; baseline/cảnh báo vẫn chưa có. |
@@ -92,7 +96,7 @@ sequenceDiagram
 
 **Schema bảng chuẩn hóa**
 
-Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime 001](../clickhouse/migrations/001_normalized_tables.sql) tạo cả `post_changes`, `interaction_changes` và `post_watchlist_checks`, giữ cửa sổ dedup cho retry insert. Metadata collector/Kafka và giờ xử lý giữ ở Bronze/state nội bộ, không lưu trong ba bảng normalized. Tương tác chỉ nhận đủ metadata qua worker [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4); [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql) chỉ tạo rollup watchlist BR2. Database cũ nâng cấp bằng `migrate-clickhouse` theo [hướng dẫn ClickHouse](../clickhouse/README.md#b-khởi-tạo). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup BR3–BR6 vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
+Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime 001](../clickhouse/migrations/001_normalized_tables.sql) tạo cả `post_changes`, `interaction_changes` và `post_watchlist_checks`, giữ cửa sổ dedup cho retry insert. Metadata collector/Kafka và giờ xử lý giữ ở Bronze/state nội bộ, không lưu trong ba bảng normalized. Tương tác chỉ nhận đủ metadata qua worker [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4); [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql) chỉ tạo rollup watchlist BR2. Database cũ nâng cấp bằng `migrate-clickhouse` theo [hướng dẫn ClickHouse](../clickhouse/README.md#b-khởi-tạo). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup/query BR3 đã có ở D; BR4 đã có ở E; SQL BR5 đã có ở F; BR6 đã có ở G; phần tính toán BR5 ở backend vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
 
 ```sql
 CREATE TABLE post_changes
@@ -689,7 +693,7 @@ Score mặc định là tổng bốn loại, mọi hệ số bằng 1; trọng s
 
 - Chưa xử lý dedup/replay và không rút đóng góp khi delete. Chỉ đếm create đã thu thập, không dùng counter API bù vào tổng.
 - Các bảng hiện chỉ lọc nhãn và thời gian tương tác. Lọc ngôn ngữ, giờ tạo bài hoặc giao nhiều nhãn để thiết kế tiếp từ metadata bảng thấp; chưa có các bộ lọc đó trong query trên.
-- Tạo bảng/MV trước khi nạp dữ liệu mới; backfill dữ liệu cũ làm riêng. SQL chưa chạy trên ClickHouse; chưa chốt TTL/index phụ.
+- Runtime BR3 đã có [migration 005](../clickhouse/migrations/005_interaction_rollups.sql) và [query Top N](../clickhouse/queries/br3_top_topic.sql); kiểm chứng xem [processing/M](../processing/README.md#m-rollup-tương-tác-và-xếp-hạng-br3). Tạo bảng/MV trước khi nạp dữ liệu mới; backfill dữ liệu cũ làm riêng. Chưa có TTL/index phụ hoặc API/UI BR3.
 
 ## E. BR4 — So sánh hoạt động theo ngôn ngữ ở mức phút/giờ
 
@@ -1062,13 +1066,13 @@ ORDER BY bucket_time, lang;
 | Top hashtag | Toàn tập đọc `language_hashtag_*`. Khi chọn topic, trả `top_hashtags=null`, `top_hashtags_status=unsupported_for_topic`; UI ẩn chart và hiện “Top hashtag theo topic chưa hỗ trợ”. Không dùng danh sách toàn tập hoặc mảng rỗng để giả lập kết quả theo topic. |
 | Cấu hình | Chọn một topic chỉ query kết quả đã phân loại; không tự tạo topic, đổi rule hay xử lý lại lịch sử. |
 
-Tạo bảng và ba MV mới trước khi nạp dữ liệu cần kiểm chứng. Lịch sử đã có cần xây lại nhánh topic có kiểm soát, không cộng trùng live/backfill. Processing đã hiện thực dictionary cho post theo 03; nhánh tương tác/enrichment vẫn chưa triển khai. Các bảng/MV/query ở đây là thiết kế, chưa có migration hoặc kiểm thử ClickHouse cho nhánh BR4 topic. Nếu cần Top hashtag theo topic sau này phải thêm nguồn topic–ngôn ngữ–hashtag, chưa thuộc phạm vi này.
+Runtime BR4 đã có [migration 006](../clickhouse/migrations/006_language_rollups.sql) với sáu bảng/chín MV và [query so sánh topic–ngôn ngữ](../clickhouse/queries/br4_compare_topic_languages.sql); kiểm chứng xem [processing/N](../processing/README.md#n-hoạt-động-theo-ngôn-ngữ-br4). Tạo đủ bảng/MV trước khi nạp dữ liệu mới; lịch sử cần backfill có kiểm soát, không cộng trùng live/backfill. Post và tương tác đã có metadata từ processing/enrichment. API/UI và tỷ lệ unknown phía backend chưa triển khai. Nếu cần Top hashtag theo topic sau này phải thêm nguồn topic–ngôn ngữ–hashtag, chưa thuộc phạm vi này.
 
 **Các điểm để tính tiếp**
 
 - Đây là tập bài đã biết qua L1/L4 của demo. L4 thiên về bài đang nhận tương tác; cần nêu độ phủ và số tương tác còn chờ metadata. Thiếu ngôn ngữ là `unknown`; chưa lấy được bài đích thì chờ xử lý theo 03.
 - Giữ thống nhất ngôn ngữ/hashtag của cùng URI giữa L1/L4 theo 03. Sự kiện đến muộn hoặc chờ metadata được ghi về bucket `event_time` gốc, nên số của cửa sổ cũ có thể được bổ sung; tương tác phát sinh sau cửa sổ không cộng ngược vào đó. Chưa hỗ trợ snapshot as-of; lọc một topic dùng riêng `language_topic_*`, không dùng `language_*`.
-- Bỏ qua update/delete, chưa chốt dedup/replay. State distinct tránh lặp URI/DID nhưng state sum tương tác vẫn có thể đếm trùng khi replay. Chi phí state exact, TTL và backfill cần tính khi triển khai; SQL chưa chạy trên ClickHouse.
+- Bỏ qua update/delete; retry cùng token được kiểm chứng trong cửa sổ dedup 10000, chưa dedup nghiệp vụ cross-run hoặc bảo đảm exactly-once cho lỗi một phần MV. State distinct tránh lặp URI/DID nhưng state sum vẫn có thể đếm trùng khi replay khác run. Chi phí state exact, TTL và backfill chưa benchmark; SQL runtime đã được kiểm thử trên ClickHouse.
 
 ## F. BR5 — Dùng lại rollup để tìm khung giờ hoạt động cao điểm
 
@@ -1235,7 +1239,7 @@ Nếu múi giờ lệch nửa giờ/45 phút, dùng bảng `_minute` tương ứ
 
 Kết quả trả lời: **trong dữ liệu đã quan sát, khung thứ Hai 20:00–21:00 có mức hoạt động trung bình bao nhiêu và đứng ở đâu so với các khung khác**. Đây là xếp hạng khung giờ thường hoạt động nhiều, chưa phải phát hiện tăng đột biến so với baseline và không chứng minh đăng bài vào giờ đó sẽ nhận nhiều tương tác hơn.
 
-BR5 kế thừa giới hạn nguồn: không trừ delete theo BR1/BR3/BR4, dedup/replay chưa chốt, tương tác chờ L4 có thể bổ sung lại bucket cũ. Không cộng các hashtag/topic để suy tổng toàn tập vì một bài có thể thuộc nhiều nhãn. SQL chưa chạy trên ClickHouse.
+SQL BR5 đã có ở [clickhouse/queries](../clickhouse/queries/br5_activity_all.sql), kiểm chứng ClickHouse cả grain giờ/phút theo [processing/O](../processing/README.md#o-sql-dữ-liệu-hoạt-động-br5). Phạm vi hiện tại chỉ SQL và kiểm thử; heatmap/xếp hạng, dữ liệu độ phủ và timezone để giai đoạn backend/API. BR5 kế thừa giới hạn nguồn: không trừ delete, retry token có giới hạn cửa sổ, chưa dedup nghiệp vụ cross-run; tương tác chờ L4 có thể bổ sung bucket cũ. Không cộng chéo hashtag/topic để suy tổng toàn tập.
 
 ## G. BR6 — Bài mới và tương tác mới theo tác giả, chủ đề
 
@@ -1388,7 +1392,7 @@ ORDER BY bucket_time;
 
 - Không chia `interaction_count / new_post_count` rồi gọi là tương tác trung bình mỗi bài: tương tác trong cửa sổ có thể tới bài cũ, kể cả tác giả có 0 bài mới. Chỉ số trung bình trong BR gốc chưa được cung cấp bởi schema này; nếu cần sẽ thiết kế mẫu số riêng, không suy từ hai số đếm hiện tại.
 - Tên/handle lấy theo batch qua L4 khi cần hiển thị; thiếu hồ sơ vẫn trả DID. Các bảng hiện chưa lọc ngôn ngữ. Không cộng các topic để suy tổng toàn tập vì một bài có thể thuộc nhiều topic.
-- Update/delete không rút đóng góp; dedup/replay chưa chốt. Tương tác chờ metadata giữ event_time gốc khi được nạp. Cần tạo bảng/MV trước khi nạp; backfill làm riêng. SQL chưa chạy trên ClickHouse.
+- Runtime BR6 đã có [migration 007](../clickhouse/migrations/007_author_topic_rollups.sql), [SQL xếp hạng](../clickhouse/queries/br6_top_authors_by_interactions.sql) và kiểm thử theo [processing/P](../processing/README.md#p-tác-giả-và-topic-br6). Update/delete không rút đóng góp; retry cùng token trong cửa sổ dedup 10000, chưa dedup nghiệp vụ cross-run hoặc bảo đảm exactly-once toàn chuỗi. Tương tác chờ metadata giữ event_time gốc. Tạo đủ bảng/MV trước dữ liệu mới; backfill làm riêng, API/UI chưa triển khai.
 
 ## H. Cách cập nhật các bảng rollup
 

@@ -1,0 +1,1045 @@
+{
+  "provenance": {
+    "test": "test_pipeline_live.py::test_direct_clickhouse_latest_resume_and_fresh_restart",
+    "captured_at_utc": "2026-11-03T03:18:29.938535+00:00",
+    "kafka_topic": "bsky.acceptance.direct.10a99bee034b",
+    "clickhouse_database": "acceptance_10a99bee034b",
+    "timestamp_timezone": "UTC"
+  },
+  "description": "Actual Kafka values in send order; configuration_at_send is context, not a Kafka field.",
+  "scenario": [
+    {
+      "offsets": [
+        0
+      ],
+      "action": "Send backlog before first latest run; excluded from processing."
+    },
+    {
+      "offsets": [
+        1,
+        2
+      ],
+      "action": "Start latest; post and self-like; retry lost interaction insert acknowledgement."
+    },
+    {
+      "offsets": [
+        3,
+        4
+      ],
+      "action": "Change dictionaries, disable spark, enable kafka; post 3 replies and quotes; post 4 is late."
+    },
+    {
+      "offsets": [
+        5
+      ],
+      "action": "Stop stream, restore tech/second rules, send post, resume checkpoint."
+    },
+    {
+      "offsets": [],
+      "action": "Supply missing remote target through AppView fixture, enrich, then replay original Kafka batch."
+    },
+    {
+      "offsets": [
+        6
+      ],
+      "action": "Send backlog before a fresh latest run; excluded from processing."
+    },
+    {
+      "offsets": [
+        7,
+        8
+      ],
+      "action": "Start fresh latest; send post and self-repost."
+    }
+  ],
+  "kafka_messages": [
+    {
+      "offset": 0,
+      "value": {
+        "schema_version": 1,
+        "ingest": {
+          "source": "jetstream",
+          "mode": "realtime",
+          "job_id": 0,
+          "ingest_time": "2026-01-01T03:00:00.654321Z"
+        },
+        "message": {
+          "payload": {
+            "seq": 0,
+            "did": "did:plc:acceptance",
+            "collection": "app.bsky.feed.post",
+            "rkey": "record-0",
+            "operation": "create",
+            "time": "2026-01-01T02:00:00.222222Z",
+            "record": {
+              "text": "HỌC Spark",
+              "langs": [
+                "vi-VN"
+              ],
+              "tags": [
+                "SPARK",
+                "Spark",
+                "Kafka",
+                "other"
+              ],
+              "createdAt": "2026-11-03T03:17:39.123456+00:00"
+            }
+          }
+        }
+      },
+      "configuration_at_send": {
+        "hashtags": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:17:48.144376+00:00",
+          "intervals": [
+            [
+              "spark",
+              "2026-11-03T03:17:38.097009+00:00",
+              null
+            ]
+          ]
+        },
+        "topics": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:17:48.173474+00:00",
+          "topics": [
+            {
+              "topic_id": "tag_only",
+              "name": "Untracked hashtag topic",
+              "keywords": [],
+              "hashtags": [
+                "other"
+              ],
+              "enabled": true
+            },
+            {
+              "topic_id": "tech",
+              "name": "Technology",
+              "keywords": [
+                "spark"
+              ],
+              "hashtags": [
+                "kafka"
+              ],
+              "enabled": true
+            }
+          ]
+        },
+        "watchlists": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:17:48.210314+00:00",
+          "watchlists": [
+            {
+              "watchlist_id": "brand",
+              "name": "Brand",
+              "keywords": [
+                "học spark",
+                "spark"
+              ],
+              "enabled": true
+            },
+            {
+              "watchlist_id": "second",
+              "name": "Second",
+              "keywords": [
+                "spark"
+              ],
+              "enabled": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "offset": 1,
+      "value": {
+        "schema_version": 1,
+        "ingest": {
+          "source": "jetstream",
+          "mode": "realtime",
+          "job_id": 0,
+          "ingest_time": "2026-01-01T03:00:00.654321Z"
+        },
+        "message": {
+          "payload": {
+            "seq": 1,
+            "did": "did:plc:acceptance",
+            "collection": "app.bsky.feed.post",
+            "rkey": "record-1",
+            "operation": "create",
+            "time": "2026-01-01T02:00:00.222222Z",
+            "record": {
+              "text": "HỌC Spark",
+              "langs": [
+                "vi-VN"
+              ],
+              "tags": [
+                "SPARK",
+                "Spark",
+                "Kafka",
+                "other"
+              ],
+              "createdAt": "2026-11-03T03:17:39.123456+00:00"
+            }
+          }
+        }
+      },
+      "configuration_at_send": {
+        "hashtags": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:17:53.879979+00:00",
+          "intervals": [
+            [
+              "spark",
+              "2026-11-03T03:17:38.097009+00:00",
+              null
+            ]
+          ]
+        },
+        "topics": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:17:53.907983+00:00",
+          "topics": [
+            {
+              "topic_id": "tag_only",
+              "name": "Untracked hashtag topic",
+              "keywords": [],
+              "hashtags": [
+                "other"
+              ],
+              "enabled": true
+            },
+            {
+              "topic_id": "tech",
+              "name": "Technology",
+              "keywords": [
+                "spark"
+              ],
+              "hashtags": [
+                "kafka"
+              ],
+              "enabled": true
+            }
+          ]
+        },
+        "watchlists": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:17:53.937165+00:00",
+          "watchlists": [
+            {
+              "watchlist_id": "brand",
+              "name": "Brand",
+              "keywords": [
+                "học spark",
+                "spark"
+              ],
+              "enabled": true
+            },
+            {
+              "watchlist_id": "second",
+              "name": "Second",
+              "keywords": [
+                "spark"
+              ],
+              "enabled": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "offset": 2,
+      "value": {
+        "schema_version": 1,
+        "ingest": {
+          "source": "jetstream",
+          "mode": "realtime",
+          "job_id": 0,
+          "ingest_time": "2026-01-01T03:00:00.654321Z"
+        },
+        "message": {
+          "payload": {
+            "seq": 2,
+            "did": "did:plc:acceptance",
+            "collection": "app.bsky.feed.like",
+            "rkey": "record-2",
+            "operation": "create",
+            "time": "2026-01-01T02:00:00.222222Z",
+            "record": {
+              "text": "HỌC Spark",
+              "langs": [
+                "vi-VN"
+              ],
+              "tags": [
+                "SPARK",
+                "Spark",
+                "Kafka",
+                "other"
+              ],
+              "createdAt": "2026-11-03T03:17:39.123456+00:00",
+              "subject": {
+                "uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1"
+              }
+            }
+          }
+        }
+      },
+      "configuration_at_send": {
+        "hashtags": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:17:53.976558+00:00",
+          "intervals": [
+            [
+              "spark",
+              "2026-11-03T03:17:38.097009+00:00",
+              null
+            ]
+          ]
+        },
+        "topics": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:17:54.018943+00:00",
+          "topics": [
+            {
+              "topic_id": "tag_only",
+              "name": "Untracked hashtag topic",
+              "keywords": [],
+              "hashtags": [
+                "other"
+              ],
+              "enabled": true
+            },
+            {
+              "topic_id": "tech",
+              "name": "Technology",
+              "keywords": [
+                "spark"
+              ],
+              "hashtags": [
+                "kafka"
+              ],
+              "enabled": true
+            }
+          ]
+        },
+        "watchlists": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:17:54.045624+00:00",
+          "watchlists": [
+            {
+              "watchlist_id": "brand",
+              "name": "Brand",
+              "keywords": [
+                "học spark",
+                "spark"
+              ],
+              "enabled": true
+            },
+            {
+              "watchlist_id": "second",
+              "name": "Second",
+              "keywords": [
+                "spark"
+              ],
+              "enabled": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "offset": 3,
+      "value": {
+        "schema_version": 1,
+        "ingest": {
+          "source": "jetstream",
+          "mode": "realtime",
+          "job_id": 0,
+          "ingest_time": "2026-01-01T03:00:00.654321Z"
+        },
+        "message": {
+          "payload": {
+            "seq": 3,
+            "did": "did:plc:acceptance",
+            "collection": "app.bsky.feed.post",
+            "rkey": "record-3",
+            "operation": "create",
+            "time": "2026-01-01T02:00:00.222222Z",
+            "record": {
+              "text": "HỌC Spark",
+              "langs": [
+                "vi-VN"
+              ],
+              "tags": [
+                "SPARK",
+                "Spark",
+                "Kafka",
+                "other"
+              ],
+              "createdAt": "2026-11-03T03:18:08.504538+00:00",
+              "reply": {
+                "parent": {
+                  "uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1"
+                },
+                "root": {
+                  "uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1"
+                }
+              },
+              "embed": {
+                "$type": "app.bsky.embed.recordWithMedia",
+                "record": {
+                  "$type": "app.bsky.embed.record",
+                  "record": {
+                    "uri": "at://did:plc:remote/app.bsky.feed.post/q"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "configuration_at_send": {
+        "hashtags": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:08.546588+00:00",
+          "intervals": [
+            [
+              "kafka",
+              "2026-11-03T03:18:08.502419+00:00",
+              null
+            ],
+            [
+              "spark",
+              "2026-11-03T03:17:38.097009+00:00",
+              "2026-11-03T03:18:08.471784+00:00"
+            ]
+          ]
+        },
+        "topics": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:08.587741+00:00",
+          "topics": [
+            {
+              "topic_id": "tag_only",
+              "name": "Disabled remains disabled after edit",
+              "keywords": [],
+              "hashtags": [
+                "other"
+              ],
+              "enabled": false
+            },
+            {
+              "topic_id": "tech",
+              "name": "Technology changed",
+              "keywords": [
+                "never matches"
+              ],
+              "hashtags": [
+                "absent"
+              ],
+              "enabled": true
+            }
+          ]
+        },
+        "watchlists": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:08.618890+00:00",
+          "watchlists": [
+            {
+              "watchlist_id": "brand",
+              "name": "Changed",
+              "keywords": [
+                "absent"
+              ],
+              "enabled": true
+            },
+            {
+              "watchlist_id": "second",
+              "name": "Edited but stays disabled",
+              "keywords": [
+                "spark"
+              ],
+              "enabled": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "offset": 4,
+      "value": {
+        "schema_version": 1,
+        "ingest": {
+          "source": "jetstream",
+          "mode": "realtime",
+          "job_id": 0,
+          "ingest_time": "2026-01-01T03:00:00.654321Z"
+        },
+        "message": {
+          "payload": {
+            "seq": 4,
+            "did": "did:plc:acceptance",
+            "collection": "app.bsky.feed.post",
+            "rkey": "record-4",
+            "operation": "create",
+            "time": "2026-01-01T02:00:00.222222Z",
+            "record": {
+              "text": "HỌC Spark",
+              "langs": [
+                "vi-VN"
+              ],
+              "tags": [
+                "SPARK",
+                "Spark",
+                "Kafka",
+                "other"
+              ],
+              "createdAt": "2026-11-03T03:17:38.097008+00:00"
+            }
+          }
+        }
+      },
+      "configuration_at_send": {
+        "hashtags": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:08.657757+00:00",
+          "intervals": [
+            [
+              "kafka",
+              "2026-11-03T03:18:08.502419+00:00",
+              null
+            ],
+            [
+              "spark",
+              "2026-11-03T03:17:38.097009+00:00",
+              "2026-11-03T03:18:08.471784+00:00"
+            ]
+          ]
+        },
+        "topics": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:08.690448+00:00",
+          "topics": [
+            {
+              "topic_id": "tag_only",
+              "name": "Disabled remains disabled after edit",
+              "keywords": [],
+              "hashtags": [
+                "other"
+              ],
+              "enabled": false
+            },
+            {
+              "topic_id": "tech",
+              "name": "Technology changed",
+              "keywords": [
+                "never matches"
+              ],
+              "hashtags": [
+                "absent"
+              ],
+              "enabled": true
+            }
+          ]
+        },
+        "watchlists": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:08.727315+00:00",
+          "watchlists": [
+            {
+              "watchlist_id": "brand",
+              "name": "Changed",
+              "keywords": [
+                "absent"
+              ],
+              "enabled": true
+            },
+            {
+              "watchlist_id": "second",
+              "name": "Edited but stays disabled",
+              "keywords": [
+                "spark"
+              ],
+              "enabled": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "offset": 5,
+      "value": {
+        "schema_version": 1,
+        "ingest": {
+          "source": "jetstream",
+          "mode": "realtime",
+          "job_id": 0,
+          "ingest_time": "2026-01-01T03:00:00.654321Z"
+        },
+        "message": {
+          "payload": {
+            "seq": 5,
+            "did": "did:plc:acceptance",
+            "collection": "app.bsky.feed.post",
+            "rkey": "record-5",
+            "operation": "create",
+            "time": "2026-01-01T02:00:00.222222Z",
+            "record": {
+              "text": "HỌC Spark",
+              "langs": [
+                "vi-VN"
+              ],
+              "tags": [
+                "SPARK",
+                "Spark",
+                "Kafka",
+                "other"
+              ],
+              "createdAt": "2026-11-03T03:18:14.432944+00:00"
+            }
+          }
+        }
+      },
+      "configuration_at_send": {
+        "hashtags": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:14.463649+00:00",
+          "intervals": [
+            [
+              "kafka",
+              "2026-11-03T03:18:08.502419+00:00",
+              null
+            ],
+            [
+              "spark",
+              "2026-11-03T03:17:38.097009+00:00",
+              "2026-11-03T03:18:08.471784+00:00"
+            ]
+          ]
+        },
+        "topics": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:14.497136+00:00",
+          "topics": [
+            {
+              "topic_id": "tag_only",
+              "name": "Disabled remains disabled after edit",
+              "keywords": [],
+              "hashtags": [
+                "other"
+              ],
+              "enabled": false
+            },
+            {
+              "topic_id": "tech",
+              "name": "Technology",
+              "keywords": [
+                "spark"
+              ],
+              "hashtags": [
+                "kafka"
+              ],
+              "enabled": true
+            }
+          ]
+        },
+        "watchlists": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:14.523357+00:00",
+          "watchlists": [
+            {
+              "watchlist_id": "brand",
+              "name": "Changed",
+              "keywords": [
+                "absent"
+              ],
+              "enabled": true
+            },
+            {
+              "watchlist_id": "second",
+              "name": "Edited but stays disabled",
+              "keywords": [
+                "spark"
+              ],
+              "enabled": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "offset": 6,
+      "value": {
+        "schema_version": 1,
+        "ingest": {
+          "source": "jetstream",
+          "mode": "realtime",
+          "job_id": 0,
+          "ingest_time": "2026-01-01T03:00:00.654321Z"
+        },
+        "message": {
+          "payload": {
+            "seq": 6,
+            "did": "did:plc:acceptance",
+            "collection": "app.bsky.feed.post",
+            "rkey": "record-6",
+            "operation": "create",
+            "time": "2026-01-01T02:00:00.222222Z",
+            "record": {
+              "text": "HỌC Spark",
+              "langs": [
+                "vi-VN"
+              ],
+              "tags": [
+                "SPARK",
+                "Spark",
+                "Kafka",
+                "other"
+              ],
+              "createdAt": "2026-11-03T03:18:22.866664+00:00"
+            }
+          }
+        }
+      },
+      "configuration_at_send": {
+        "hashtags": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:22.894272+00:00",
+          "intervals": [
+            [
+              "kafka",
+              "2026-11-03T03:18:08.502419+00:00",
+              null
+            ],
+            [
+              "spark",
+              "2026-11-03T03:17:38.097009+00:00",
+              "2026-11-03T03:18:08.471784+00:00"
+            ]
+          ]
+        },
+        "topics": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:22.943860+00:00",
+          "topics": [
+            {
+              "topic_id": "remote",
+              "name": "Full metadata topic",
+              "keywords": [],
+              "hashtags": [
+                "fullonly"
+              ],
+              "enabled": true
+            },
+            {
+              "topic_id": "tag_only",
+              "name": "Disabled remains disabled after edit",
+              "keywords": [],
+              "hashtags": [
+                "other"
+              ],
+              "enabled": false
+            },
+            {
+              "topic_id": "tech",
+              "name": "Technology",
+              "keywords": [
+                "spark"
+              ],
+              "hashtags": [
+                "kafka"
+              ],
+              "enabled": true
+            }
+          ]
+        },
+        "watchlists": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:22.978199+00:00",
+          "watchlists": [
+            {
+              "watchlist_id": "brand",
+              "name": "Changed",
+              "keywords": [
+                "absent"
+              ],
+              "enabled": true
+            },
+            {
+              "watchlist_id": "second",
+              "name": "Edited but stays disabled",
+              "keywords": [
+                "spark"
+              ],
+              "enabled": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "offset": 7,
+      "value": {
+        "schema_version": 1,
+        "ingest": {
+          "source": "jetstream",
+          "mode": "realtime",
+          "job_id": 0,
+          "ingest_time": "2026-01-01T03:00:00.654321Z"
+        },
+        "message": {
+          "payload": {
+            "seq": 7,
+            "did": "did:plc:acceptance",
+            "collection": "app.bsky.feed.post",
+            "rkey": "record-7",
+            "operation": "create",
+            "time": "2026-01-01T02:00:00.222222Z",
+            "record": {
+              "text": "HỌC Spark",
+              "langs": [
+                "vi-VN"
+              ],
+              "tags": [
+                "SPARK",
+                "Spark",
+                "Kafka",
+                "other"
+              ],
+              "createdAt": "2026-11-03T03:18:23.689115+00:00"
+            }
+          }
+        }
+      },
+      "configuration_at_send": {
+        "hashtags": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:23.717444+00:00",
+          "intervals": [
+            [
+              "kafka",
+              "2026-11-03T03:18:08.502419+00:00",
+              null
+            ],
+            [
+              "spark",
+              "2026-11-03T03:17:38.097009+00:00",
+              "2026-11-03T03:18:08.471784+00:00"
+            ]
+          ]
+        },
+        "topics": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:23.752595+00:00",
+          "topics": [
+            {
+              "topic_id": "remote",
+              "name": "Full metadata topic",
+              "keywords": [],
+              "hashtags": [
+                "fullonly"
+              ],
+              "enabled": true
+            },
+            {
+              "topic_id": "tag_only",
+              "name": "Disabled remains disabled after edit",
+              "keywords": [],
+              "hashtags": [
+                "other"
+              ],
+              "enabled": false
+            },
+            {
+              "topic_id": "tech",
+              "name": "Technology",
+              "keywords": [
+                "spark"
+              ],
+              "hashtags": [
+                "kafka"
+              ],
+              "enabled": true
+            }
+          ]
+        },
+        "watchlists": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:23.777048+00:00",
+          "watchlists": [
+            {
+              "watchlist_id": "brand",
+              "name": "Changed",
+              "keywords": [
+                "absent"
+              ],
+              "enabled": true
+            },
+            {
+              "watchlist_id": "second",
+              "name": "Edited but stays disabled",
+              "keywords": [
+                "spark"
+              ],
+              "enabled": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "offset": 8,
+      "value": {
+        "schema_version": 1,
+        "ingest": {
+          "source": "jetstream",
+          "mode": "realtime",
+          "job_id": 0,
+          "ingest_time": "2026-01-01T03:00:00.654321Z"
+        },
+        "message": {
+          "payload": {
+            "seq": 8,
+            "did": "did:plc:acceptance",
+            "collection": "app.bsky.feed.repost",
+            "rkey": "record-8",
+            "operation": "create",
+            "time": "2026-01-01T02:00:00.222222Z",
+            "record": {
+              "text": "HỌC Spark",
+              "langs": [
+                "vi-VN"
+              ],
+              "tags": [
+                "SPARK",
+                "Spark",
+                "Kafka",
+                "other"
+              ],
+              "createdAt": "2026-11-03T03:18:26.781432+00:00",
+              "subject": {
+                "uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1"
+              }
+            }
+          }
+        }
+      },
+      "configuration_at_send": {
+        "hashtags": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:26.816910+00:00",
+          "intervals": [
+            [
+              "kafka",
+              "2026-11-03T03:18:08.502419+00:00",
+              null
+            ],
+            [
+              "spark",
+              "2026-11-03T03:17:38.097009+00:00",
+              "2026-11-03T03:18:08.471784+00:00"
+            ]
+          ]
+        },
+        "topics": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:26.850654+00:00",
+          "topics": [
+            {
+              "topic_id": "remote",
+              "name": "Full metadata topic",
+              "keywords": [],
+              "hashtags": [
+                "fullonly"
+              ],
+              "enabled": true
+            },
+            {
+              "topic_id": "tag_only",
+              "name": "Disabled remains disabled after edit",
+              "keywords": [],
+              "hashtags": [
+                "other"
+              ],
+              "enabled": false
+            },
+            {
+              "topic_id": "tech",
+              "name": "Technology",
+              "keywords": [
+                "spark"
+              ],
+              "hashtags": [
+                "kafka"
+              ],
+              "enabled": true
+            }
+          ]
+        },
+        "watchlists": {
+          "version": 1,
+          "captured_at": "2026-11-03T03:18:26.882299+00:00",
+          "watchlists": [
+            {
+              "watchlist_id": "brand",
+              "name": "Changed",
+              "keywords": [
+                "absent"
+              ],
+              "enabled": true
+            },
+            {
+              "watchlist_id": "second",
+              "name": "Edited but stays disabled",
+              "keywords": [
+                "spark"
+              ],
+              "enabled": true
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "appview_fixture_posts": {
+    "at://did:plc:remote/app.bsky.feed.post/q": {
+      "uri": "at://did:plc:remote/app.bsky.feed.post/q",
+      "author": {
+        "did": "did:plc:remote"
+      },
+      "record": {
+        "text": "Remote target",
+        "createdAt": "2020-01-01T00:00:00Z",
+        "langs": [
+          "en-US"
+        ],
+        "tags": [
+          "Kafka",
+          "fullonly"
+        ]
+      },
+      "likeCount": 90000
+    }
+  },
+  "appview_requests": [
+    [
+      "at://did:plc:remote/app.bsky.feed.post/q"
+    ],
+    [
+      "at://did:plc:remote/app.bsky.feed.post/q"
+    ]
+  ],
+  "enrichment_topic_configuration": {
+    "topics": [
+      {
+        "topic_id": "remote",
+        "name": "Full metadata topic",
+        "hashtags": [
+          "fullonly"
+        ],
+        "keywords": []
+      }
+    ],
+    "action": "Add this rule before hydrating the previously missing quote target."
+  }
+}
