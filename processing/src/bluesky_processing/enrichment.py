@@ -4,7 +4,7 @@ import fcntl
 import json
 import time
 from contextlib import contextmanager
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 
 from bluesky_processing.appview import AppViewClient, GET_POSTS_MAX_URIS
 from bluesky_processing.clickhouse import ClickHouseClient
@@ -27,10 +27,15 @@ def seed_post_metadata(events, state: EnrichmentState, topic_rules: list) -> dic
 
 
 def stage_interactions(events, state: EnrichmentState, tracking: dict, run_id: str, batch_id: int) -> int:
+    from pyspark.sql import functions as F
+
+    # Collect epoch microseconds to avoid Spark's naive, driver-local datetime conversion.
+    candidates = to_interaction_candidates(events).withColumn("event_time", F.unix_micros("event_time"))
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
     rows = []
-    for record in to_interaction_candidates(events).toLocalIterator():
+    for record in candidates.toLocalIterator():
         row = record.asDict()
-        row["event_time"] = row["event_time"].replace(tzinfo=timezone.utc).isoformat(timespec="microseconds")
+        row["event_time"] = (epoch + timedelta(microseconds=row["event_time"])).isoformat(timespec="microseconds")
         rows.append(row)
     state.stage(f"{run_id}:{batch_id}", rows, tracking)
     return len(rows)

@@ -2,7 +2,9 @@
 
 import json
 import os
+import time
 from datetime import datetime
+from unittest.mock import Mock
 
 import pytest
 
@@ -172,3 +174,51 @@ def test_canonical_l4_metadata_is_reused_when_source_post_arrives_later(spark):
     assert post.text_raw == "First metadata" and post.lang == "en"
     assert post.topic_ids == ["old"]
     assert post.hashtags == []
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="Changing the driver timezone requires time.tzset")
+@pytest.mark.parametrize("host_timezone", ["UTC", "Asia/Ho_Chi_Minh", "America/New_York"])
+@pytest.mark.parametrize("created_at", ["2026-11-02T03:00:00.123456Z", "2026-11-02T10:00:00.123456+07:00"])
+def test_staged_interactions_keep_utc_across_driver_timezones(spark, tmp_path, monkeypatch, host_timezone, created_at):
+    from bluesky_processing.enrichment import enrich_once, stage_interactions
+    from bluesky_processing.enrichment_state import EnrichmentState
+    from bluesky_processing.interactions import post_metadata
+
+    settings = Settings(_env_file=None, data_dir=tmp_path / "data")
+    state = EnrichmentState(settings)
+    targets = [f"at://did:plc:target/app.bsky.feed.post/{key}" for key in ("old", "parent", "quoted")]
+    for uri in targets:
+        state.remember([post_metadata(uri, "did:plc:target", {
+            "text": "Target", "createdAt": "2020-01-01T00:00:00Z", "tags": ["spark", "later"]}, [])])
+    bounds = HashtagSnapshot("2026-11-02T00:00:00Z", (
+        ("spark", "2026-11-02T03:00:00.123456Z", "2026-11-02T03:00:00.123457Z"),
+        ("later", "2026-11-02T10:00:00Z", None),
+    )).bounds()
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", host_timezone)
+        time.tzset()
+        try:
+            assert spark.conf.get("spark.sql.session.timeZone") == "UTC"
+            expected_hour = {"UTC": 3, "Asia/Ho_Chi_Minh": 10, "America/New_York": 22}[host_timezone]
+            reference = datetime.fromisoformat("2026-11-02T03:00:00+00:00")
+            assert datetime.fromtimestamp(reference.timestamp()).hour == expected_hour
+            events = parse_envelopes(bronze_records(spark, [
+                "app.bsky.feed.post", "app.bsky.feed.like", "app.bsky.feed.repost",
+            ], {"createdAt": created_at,
+                "reply": {"parent": {"uri": targets[1]}},
+                "embed": {"$type": "app.bsky.embed.record", "record": {"uri": targets[2]}}}))
+            assert stage_interactions(events, state, bounds, "timezone-run", 0) == 4
+            pending = state.pending_rows(targets, 10)
+            expected_time = "2026-11-02T03:00:00.123456+00:00"
+            assert {row["event_time"] for _, row, _ in pending} == {expected_time}
+            client = Mock()
+            appview = Mock()
+            report = enrich_once(settings, state=state, client=client, appview=appview)
+            submitted = client.insert_interaction_rows.call_args.args[0]
+            assert report["submitted_interactions"] == 4 and report["pending_interactions"] == 0
+            assert {row["interaction_type"] for row in submitted} == {"like", "repost", "reply", "quote"}
+            assert all(row["event_time"] == expected_time and row["subject_hashtags"] == ["spark"] for row in submitted)
+            appview.get_posts.assert_not_called()
+        finally:
+            patch.undo()
+            time.tzset()
