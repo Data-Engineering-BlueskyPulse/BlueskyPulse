@@ -4,6 +4,8 @@ Python service that collects Bluesky events from Jetstream v2 and publishes them
 
 A **job** is one collection request stored in PostgreSQL. A **worker** process polls that database, claims a job, and runs it. Creating a job does not start collection. The worker does.
 
+Chạy collector trên Linux bằng Docker Compose: xem [hướng dẫn build, migrate, tạo job realtime và mở shell](../infra/README.md). VS Code/Git tiếp tục chạy trên Windows; không cần Dev Container. Luồng demo hiện tại dùng `--kinds commit --operations create`.
+
 | Mode         | How data is read                                     | Kafka topic                   |
 | ------------ | ---------------------------------------------------- | ----------------------------- |
 | **Realtime** | WebSocket `subscribeEvents`                          | `bsky.raw.jetstream.live`     |

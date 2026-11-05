@@ -1,5 +1,3 @@
-version: "3.9"
-
 services:
   # ─── PostgreSQL 16 ──────────────────────────────────────────────────────────
   postgres:
@@ -10,7 +8,7 @@ services:
       POSTGRES_PASSWORD: bluesky
       POSTGRES_DB: bluesky
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -45,8 +43,8 @@ services:
       KAFKA_LOG_DIRS: /var/lib/kafka/data
       CLUSTER_ID: "MkU3OEVBNTcwNTJENDM2Qg"
     ports:
-      - "9092:9092"
-      - "9094:9094"
+      - "127.0.0.1:9092:9092"
+      - "127.0.0.1:9094:9094"
     volumes:
       - kafka-data:/var/lib/kafka/data
     healthcheck:
@@ -95,11 +93,115 @@ services:
       kafka-init:
         condition: service_completed_successfully
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
 
+  # ─── ClickHouse (local analytical storage) ──────────────────────────────────
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8.36.3@sha256:d426d2f612e1e189c90f9a3f8dcd85a03c6851273833817a296bb327e63aa7a7
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-bluesky}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports:
+      - "127.0.0.1:8123:8123"
+      - "127.0.0.1:9000:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$${CLICKHOUSE_USER}\" --password \"$${CLICKHOUSE_PASSWORD}\" --query 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  # Realtime collector running on Linux.
+  collector:
+    profiles: ["collector"]
+    image: blueskypulse-collector:local
+    build:
+      context: ../collector
+      dockerfile: Dockerfile
+    init: true
+    restart: "no"
+    stop_grace_period: 45s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      POSTGRES_DSN: postgresql://bluesky:bluesky@postgres:5432/bluesky
+      JETSTREAM_HOST: ${JETSTREAM_HOST:-jetstream.us-west.bsky.network}
+    entrypoint: []
+    command: ["sleep", "infinity"]
+    volumes:
+      - ../collector/src:/app/src
+      - ../collector/migrations:/app/migrations:ro
+      - ../collector/data:/app/data
+
+  # Linux runtime avoids native Hadoop requirements on Windows.
+  processing:
+    profiles: ["processing"]
+    image: blueskypulse-processing:local
+    build:
+      context: ../processing
+      dockerfile: Dockerfile
+      target: runtime
+    entrypoint: []
+    command: ["sleep", "infinity"]
+    init: true
+    restart: "no"
+    stop_grace_period: 45s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      clickhouse:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      POSTGRES_DSN: postgresql://bluesky:bluesky@postgres:5432/bluesky
+      KAFKA_TOPIC_LIVE: ${KAFKA_TOPIC_LIVE:-bsky.raw.jetstream.live}
+      PROCESSING_KAFKA_MAX_OFFSETS_PER_TRIGGER: ${PROCESSING_KAFKA_MAX_OFFSETS_PER_TRIGGER:-10000}
+      PROCESSING_DATA_DIR: ${PROCESSING_DATA_DIR:-data}
+      PROCESSING_CHECKPOINT_DIR: ${PROCESSING_CHECKPOINT_DIR:-data/checkpoints}
+      PROCESSING_CACHE_DIR: .cache/container
+      PROCESSING_SPARK_MASTER: ${PROCESSING_SPARK_MASTER:-local[2]}
+      PROCESSING_SPARK_APP_NAME: ${PROCESSING_SPARK_APP_NAME:-blueskypulse-processing}
+      PROCESSING_SPARK_SHUFFLE_PARTITIONS: ${PROCESSING_SPARK_SHUFFLE_PARTITIONS:-2}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-bluesky}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
+      PROCESSING_CLICKHOUSE_TIMEOUT_SECONDS: ${PROCESSING_CLICKHOUSE_TIMEOUT_SECONDS:-30}
+      PROCESSING_CLICKHOUSE_BATCH_ROWS: ${PROCESSING_CLICKHOUSE_BATCH_ROWS:-1000}
+      PROCESSING_APPVIEW_URL: ${PROCESSING_APPVIEW_URL:-https://public.api.bsky.app}
+      PROCESSING_APPVIEW_TIMEOUT_SECONDS: ${PROCESSING_APPVIEW_TIMEOUT_SECONDS:-15}
+      PROCESSING_APPVIEW_MIN_REQUEST_INTERVAL_SECONDS: ${PROCESSING_APPVIEW_MIN_REQUEST_INTERVAL_SECONDS:-1}
+      PROCESSING_ENRICHMENT_INTERVAL_SECONDS: ${PROCESSING_ENRICHMENT_INTERVAL_SECONDS:-60}
+      PROCESSING_ENRICHMENT_MAX_URIS: ${PROCESSING_ENRICHMENT_MAX_URIS:-250}
+      PROCESSING_ENRICHMENT_MAX_ROWS: ${PROCESSING_ENRICHMENT_MAX_ROWS:-10000}
+    volumes:
+      - ../processing/src:/app/processing/src
+      - ../processing/tests:/app/processing/tests
+      - ../processing/data:/app/processing/data
+      - ../processing/.cache:/app/processing/.cache
+      - ../clickhouse/migrations:/app/clickhouse/migrations:ro
+      - ../clickhouse/queries:/app/clickhouse/queries:ro
+      - ../backend/db:/app/backend/db:ro
+
 volumes:
   postgres-data:
   kafka-data:
+  clickhouse-data:

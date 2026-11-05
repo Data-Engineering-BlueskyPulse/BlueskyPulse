@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!pyproject.toml
+!src/
+!src/**
+!migrations/
+!migrations/**
+**/__pycache__/

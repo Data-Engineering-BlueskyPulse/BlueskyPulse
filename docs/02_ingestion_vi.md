@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Thu thập và tiếp nhận dữ liệu
 
-**Phiên bản:** 1.5.2
+**Phiên bản:** 1.6.0
 
-**Ngày cập nhật:** 2026-10-22
+**Ngày cập nhật:** 2026-11-02
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -36,10 +36,11 @@ Phần operation/delete của Jetstream và cấu trúc repost được đối c
 | 1.5.0 | 2026-10-22 | Nhóm BlueskyPulse | Gom URI tương tác theo một phút, chia request getPosts tối đa 25 URI; bổ sung metadata trước khi nạp interaction_changes và giữ chờ URI chưa lấy được. |
 | 1.5.1 | 2026-10-22 | Nhóm BlueskyPulse | Làm rõ cấu hình topic/watchlist do nhóm hoặc người dùng tạo, lưu ở Database ứng dụng; phân biệt với dữ liệu Bluesky và tham số query. |
 | 1.5.2 | 2026-10-22 | Nhóm BlueskyPulse | Bỏ diễn giải loại self-engagement ở BR3 khỏi mục đích lấy tác giả bài đích. |
+| 1.6.0 | 2026-11-02 | Nhóm BlueskyPulse | Đồng bộ ranh giới L4: processing gọi AppView và lưu raw trực tiếp Bronze, không chuyển L4 qua collector/Kafka; gom tối đa một phút hoặc 25 URI. |
 
 ## A. Sơ đồ các luồng dữ liệu cần thu thập
 
-Thiết kế demo dùng **L1 — bài đăng** và **L2 — like/repost** từ cùng luồng Jetstream. Tương tác được gom theo một phút để lấy metadata bài đích còn thiếu qua **L4 — AppView bằng HTTP** trước khi nạp bảng tương tác chuẩn hóa. Hồ sơ hiển thị vẫn bổ sung theo nhu cầu. Giữ nguyên tên L4 để thống nhất các tài liệu; bộ luồng nghiệp vụ hiện tại gồm **L1, L2 và L4**.
+Thiết kế demo dùng **L1 — bài đăng** và **L2 — like/repost** từ cùng luồng Jetstream. Processing gom tương tác tối đa một phút hoặc đủ 25 URI thiếu metadata để gọi **L4 — AppView bằng HTTP** trước khi nạp bảng tương tác chuẩn hóa. Hồ sơ hiển thị vẫn bổ sung theo nhu cầu. Giữ nguyên tên L4 để thống nhất các tài liệu; bộ luồng nghiệp vụ hiện tại gồm **L1, L2 và L4**.
 
 Luồng tài khoản/định danh đã được bỏ khỏi phạm vi demo. DID trong post/like/repost vẫn được giữ để nhận diện tác giả và người tương tác; bản demo chưa theo dõi thay đổi trạng thái tài khoản hoặc thông báo thay đổi handle từ Jetstream. Các thao tác xóa từng bài/like/repost trong L1/L2 vẫn phải tiếp nhận.
 
@@ -56,18 +57,18 @@ sequenceDiagram
         participant Kafka as Kafka
     end
     box rgb(192,229,232) Lưu dữ liệu thô
-        participant Spark as Spark
-        participant Archive as Parquet trên đĩa
+        participant Spark as Processing Spark và worker L4
+        participant Archive as Bronze trên đĩa
     end
     Jetstream->>Collector: WebSocket: commit của post, like và repost
     Collector->>Kafka: Publish: JSON gốc và metadata tiếp nhận
-    opt Đợt một phút cần bổ sung bài hoặc có yêu cầu hồ sơ
-        Collector->>AppView: HTTP: tra theo URI bài hoặc DID
-        AppView-->>Collector: JSON dữ liệu hiện có
-        Collector->>Kafka: Publish: kết quả bổ sung và nguồn lấy
-    end
     Kafka->>Spark: Đọc raw message
-    Spark->>Archive: Lưu raw và metadata trong file Parquet
+    Spark->>Archive: Lưu raw Jetstream trong Bronze Parquet
+    opt Processing cần bổ sung bài đích
+        Spark->>AppView: Worker enrichment: HTTP getPosts
+        AppView-->>Spark: Response bài đích
+        Spark->>Archive: Worker lưu request, response và fetched_at vào Bronze L4
+    end
 ```
 
 </div>
@@ -421,7 +422,7 @@ Nếu nguồn gửi `operation=update` cho like/repost, vẫn lưu nguyên thao 
 
 ### B.3. L4 — Bổ sung bài đích trước khi nạp tương tác
 
-**Mục đích:** URI trong L2 cho biết bài nào nhận like/repost nhưng không chứa text, hashtag, ngôn ngữ hay tác giả bài đó. Trong mỗi đợt một phút, gom URI bài đích của các tương tác, gọi `app.bsky.feed.getPosts`, rồi chuyển response cho bước 03 để gắn metadata **trước khi insert `interaction_changes` vào ClickHouse**. Reply/quote tách từ L1 cũng đi qua bước này, vì nội dung post nguồn không thay thế metadata của bài đích.
+**Mục đích:** URI trong L2 cho biết bài nào nhận like/repost nhưng không chứa text, hashtag, ngôn ngữ hay tác giả bài đó. Processing gom URI bài đích tối đa một phút hoặc đủ 25 URI khác nhau còn thiếu metadata, gọi `app.bsky.feed.getPosts` qua worker của mình rồi lưu raw L4 trực tiếp Bronze và gắn metadata theo 03 **trước khi insert `interaction_changes` vào ClickHouse**. Reply/quote tách từ L1 cũng đi qua bước này, vì nội dung post nguồn không thay thế metadata của bài đích.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
@@ -431,21 +432,21 @@ sequenceDiagram
         participant Processor as Bộ xử lý L1 và L2
     end
     box rgb(218,244,239) Bổ sung theo đợt
-        participant Collector as Collector
+        participant Worker as Worker L4 của processing
         participant AppView as AppView getPosts
     end
     box rgb(192,229,232) Chuẩn hóa và nạp
-        participant Raw as Kafka và Parquet raw L4
+        participant Raw as Bronze raw L4
         participant Ready as interaction_changes trong ClickHouse
     end
-    Processor->>Processor: Gom URI bài đích trong một phút và loại trùng
-    Processor->>Collector: URI còn thiếu metadata
+    Processor->>Processor: Tra cache và gom URI thiếu: 25 URI hoặc tối đa một phút
+    Processor->>Worker: URI còn thiếu metadata
     loop Mỗi nhóm tối đa 25 URI
-        Collector->>AppView: HTTP GET getPosts
-        AppView-->>Collector: Các post truy xuất được
-        Collector->>Raw: Response gốc và fetched_at
+        Worker->>AppView: HTTP GET getPosts
+        AppView-->>Worker: Các post truy xuất được
+        Worker->>Raw: Lưu request, response gốc và fetched_at
     end
-    Raw-->>Processor: Snapshot bài đích
+    Worker-->>Processor: Metadata từ response đã lưu raw
     Processor->>Processor: Gắn metadata vào từng tương tác
     alt Đủ metadata bắt buộc
         Processor->>Ready: Record tương tác đã bổ sung
@@ -456,9 +457,11 @@ sequenceDiagram
 
 </div>
 
+**Ranh giới triển khai:** collector nhận Jetstream/backfill; worker thuộc processing gọi AppView, lưu raw L4 trực tiếp Bronze rồi chuẩn hóa theo [03/D](03_processing_vi.md#d-l4--gom-một-phút-bổ-sung-trước-khi-nạp). Không publish request/response L4 qua Kafka.
+
 **Cách gom và gọi API**
 
-- Một đợt một phút là đơn vị gom yêu cầu, không phải cam kết chỉ có một HTTP request. `getPosts` nhận tối đa **25 URI/request**; 60 URI duy nhất cần ít nhất 3 request nếu đều phải lấy, chưa tính retry. [Schema getPosts](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/getPosts.json)
+- Đợt gom chờ tối đa một phút từ URI lâu nhất hoặc gửi sớm khi đủ 25 URI khác nhau còn thiếu metadata; không phải cam kết chỉ có một HTTP request. `getPosts` nhận tối đa **25 URI/request**; 60 URI duy nhất cần ít nhất 3 request nếu đều phải lấy, chưa tính retry. [Schema getPosts](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/getPosts.json)
 - Chỉ đưa URI **post đích** vào danh sách, không đưa URI bản ghi like/repost nguồn. 100 like và 30 repost tới cùng P chỉ cần một P trong danh sách.
 - Tận dụng snapshot đã có từ L1 hoặc L4 nếu đủ field theo contract 03; không yêu cầu lại P cho mỗi tương tác. Gộp cả yêu cầu đang chờ để tránh gọi song song trùng URI.
 - Mỗi tương tác vẫn giữ một record riêng sau khi gắn metadata; loại trùng URI cho API không phải dedup event.

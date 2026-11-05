@@ -1,0 +1,12 @@
+*
+!Dockerfile
+!requirements-build.lock
+!requirements-dev.lock
+!pyproject.toml
+!README.md
+!kafka-jars.lock
+!src/
+!src/**
+!tests/
+!tests/**
+**/__pycache__/

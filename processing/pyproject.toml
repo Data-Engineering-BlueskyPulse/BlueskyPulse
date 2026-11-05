@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bluesky-processing"
+version = "0.1.0"
+description = "Create-only realtime processing for BlueskyPulse"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic-settings==2.16.2",
+    "pyspark==4.2.1",
+    "psycopg==3.2.10",
+]
+
+[project.optional-dependencies]
+dev = [
+    "editables==0.5",
+    "hatchling==1.33.0",
+    "pip-audit==2.10.1",
+    "pip-tools==7.6.2",
+    "pytest==9.2.0",
+]
+
+[project.scripts]
+bluesky-processing = "bluesky_processing.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bluesky_processing"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

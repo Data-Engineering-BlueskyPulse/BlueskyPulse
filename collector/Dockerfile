@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Install Python package
 COPY pyproject.toml ./
 COPY src ./src
+COPY migrations ./migrations
 RUN pip install --no-cache-dir -e "."
 
 # Staging volume for .part downloads

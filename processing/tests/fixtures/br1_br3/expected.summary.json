@@ -1,0 +1,68 @@
+{
+  "description": "Hand-reviewed expectations for the existing Kafka integration scenario; this is not runtime output.",
+  "kafka_sent_count": 9,
+  "bronze_consumed_offsets": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    7,
+    8
+  ],
+  "excluded_backlog_offsets": [
+    0,
+    6
+  ],
+  "normalized": {
+    "post_changes_count": 5,
+    "post_watchlist_checks_count": 3,
+    "interaction_changes_count": 4
+  },
+  "BR1_totals_each_grain": {
+    "tag": {
+      "spark": 1,
+      "kafka": 3
+    },
+    "topic_id": {
+      "tag_only": 1,
+      "tech": 3
+    }
+  },
+  "BR2_totals_each_grain": {
+    "watchlist_id": {
+      "brand": 1,
+      "second": 3
+    }
+  },
+  "BR3_reference": {
+    "status": "Expected reference query results, not materialized BR3 rollup output",
+    "by_post": [
+      {
+        "subject_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+        "likes": 1,
+        "reposts": 1,
+        "replies": 1,
+        "quotes": 0,
+        "score": 3
+      },
+      {
+        "subject_uri": "at://did:plc:remote/app.bsky.feed.post/q",
+        "likes": 0,
+        "reposts": 0,
+        "replies": 0,
+        "quotes": 1,
+        "score": 1
+      }
+    ],
+    "scores_by_hashtag": {
+      "spark": 1,
+      "kafka": 3
+    },
+    "scores_by_topic": {
+      "tag_only": 3,
+      "tech": 4,
+      "remote": 1
+    }
+  }
+}
