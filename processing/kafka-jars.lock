@@ -1,0 +1,99 @@
+{
+  "spark_version": "4.2.1",
+  "scala_binary_version": "2.13",
+  "repository": "https://repo.maven.apache.org/maven2",
+  "artifacts": [
+    {
+      "name": "org.apache.spark:spark-sql-kafka-0-10_2.13",
+      "version": "4.2.1",
+      "file": "spark-sql-kafka-0-10_2.13-4.2.1.jar",
+      "sha256": "ea37e79382c7be77156f86862a37a305e050a2ddb7415f60e785bd62ca2dd1df",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/spark/spark-sql-kafka-0-10_2.13/4.2.1/spark-sql-kafka-0-10_2.13-4.2.1.jar",
+      "pom_url": "https://repo.maven.apache.org/maven2/org/apache/spark/spark-sql-kafka-0-10_2.13/4.2.1/spark-sql-kafka-0-10_2.13-4.2.1.pom"
+    },
+    {
+      "name": "org.apache.spark:spark-token-provider-kafka-0-10_2.13",
+      "version": "4.2.1",
+      "file": "spark-token-provider-kafka-0-10_2.13-4.2.1.jar",
+      "sha256": "930fd5a3460dce68e9560c5f90437400b357764a51830d1aaa000a3ef71a3dd7",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/spark/spark-token-provider-kafka-0-10_2.13/4.2.1/spark-token-provider-kafka-0-10_2.13-4.2.1.jar",
+      "pom_url": "https://repo.maven.apache.org/maven2/org/apache/spark/spark-token-provider-kafka-0-10_2.13/4.2.1/spark-token-provider-kafka-0-10_2.13-4.2.1.pom"
+    },
+    {
+      "name": "org.apache.kafka:kafka-clients",
+      "version": "3.9.2",
+      "file": "kafka-clients-3.9.2.jar",
+      "sha256": "014b4ef36884478a932641818b080c36a8f8e2e92dc771e800c9d2694f4f83d8",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2.jar",
+      "pom_url": "https://repo.maven.apache.org/maven2/org/apache/kafka/kafka-clients/3.9.2/kafka-clients-3.9.2.pom"
+    },
+    {
+      "name": "org.apache.commons:commons-pool2",
+      "version": "2.13.1",
+      "file": "commons-pool2-2.13.1.jar",
+      "sha256": "f77a5060d6936a9144023584232f9de3f2248f1abfe156e9d31795f18770674f",
+      "url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-pool2/2.13.1/commons-pool2-2.13.1.jar",
+      "pom_url": "https://repo.maven.apache.org/maven2/org/apache/commons/commons-pool2/2.13.1/commons-pool2-2.13.1.pom"
+    }
+  ],
+  "provided_by_pyspark": [
+    {
+      "name": "com.google.code.findbugs:jsr305",
+      "version": "3.0.0",
+      "file": "jsr305-3.0.0.jar",
+      "sha256": "bec0b24dcb23f9670172724826584802b80ae6cbdaba03bdebdef9327b962f6a"
+    },
+    {
+      "name": "org.scala-lang.modules:scala-parallel-collections_2.13",
+      "version": "1.2.0",
+      "file": "scala-parallel-collections_2.13-1.2.0.jar",
+      "sha256": "4eae6e68cf44e9f709970355590ae981883edf6484608d747376a56cbb285432"
+    },
+    {
+      "name": "org.scala-lang:scala-library",
+      "version": "2.13.18",
+      "file": "scala-library-2.13.18.jar",
+      "sha256": "4e85d96ff7bc7dc627985523c3541b9917aaa08e956391380c42db21a2c4e5a0"
+    },
+    {
+      "name": "org.apache.spark:spark-tags_2.13",
+      "version": "4.2.1",
+      "file": "spark-tags_2.13-4.2.1.jar",
+      "sha256": "bf2f488e0e819f726b3ba53702e18c0abcc444aa482e5e4527d169937d362f98"
+    },
+    {
+      "name": "org.apache.hadoop:hadoop-client-runtime",
+      "version": "3.5.0",
+      "file": "hadoop-client-runtime-3.5.0.jar",
+      "sha256": "b7db3e60c5df1cd37c2995b3e0142e57487260706834e5325bbe0a5e683eedf1"
+    },
+    {
+      "name": "com.github.luben:zstd-jni",
+      "version": "1.5.7-7",
+      "file": "zstd-jni-1.5.7-7.jar",
+      "sha256": "d4725bce2c3e4f3df54cbea8bf5966e240872bb7ba7658572ededaef28a01d83"
+    },
+    {
+      "name": "at.yawk.lz4:lz4-java",
+      "version": "1.11.0",
+      "file": "lz4-java-1.11.0.jar",
+      "sha256": "535c5578cab5dcd0a438e202df80091632b873c0370c25d9b1c1ad1d73577207"
+    },
+    {
+      "name": "org.xerial.snappy:snappy-java",
+      "version": "1.1.10.8",
+      "file": "snappy-java-1.1.10.8.jar",
+      "sha256": "50485d06037fea3d6e40c968386feeca6338cc9872e25549593ff3eb352cefcc"
+    },
+    {
+      "name": "org.slf4j:slf4j-api",
+      "version": "2.0.17",
+      "file": "slf4j-api-2.0.17.jar",
+      "sha256": "7b751d952061954d5abfed7181c1f645d336091b679891591d63329c622eb832"
+    }
+  ],
+  "notes": [
+    "Runtime dependencies reviewed from connector, token provider, Kafka client and Scala collection POMs; test, optional and provided Spark SQL dependencies are not downloaded.",
+    "Reuse the exact PySpark JAR versions of compression codecs, SLF4J, Scala and Hadoop; do not add older transitive copies. Existing Spark advisories remain in security/spark-audit.json."
+  ]
+}

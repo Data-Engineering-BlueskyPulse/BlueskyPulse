@@ -1,0 +1,410 @@
+{
+  "provenance": {
+    "test": "test_pipeline_live.py::test_direct_clickhouse_latest_resume_and_fresh_restart",
+    "captured_at_utc": "2026-11-03T03:18:29.938535+00:00",
+    "kafka_topic": "bsky.acceptance.direct.10a99bee034b",
+    "clickhouse_database": "acceptance_10a99bee034b",
+    "timestamp_timezone": "UTC"
+  },
+  "source": "Queries executed against ClickHouse after all existing integration assertions passed.",
+  "bronze_consumed_offsets": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    7,
+    8
+  ],
+  "excluded_backlog_offsets": [
+    0,
+    6
+  ],
+  "normalized": {
+    "post_changes": [
+      {
+        "record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+        "operation": "create",
+        "author_did": "did:plc:acceptance",
+        "event_time": "2026-11-03 03:17:39.123456",
+        "post_created_at": "2026-11-03 03:17:39.123456",
+        "text_raw": "HỌC Spark",
+        "text_match": "học spark",
+        "lang": "vi",
+        "hashtags": [
+          "spark"
+        ],
+        "topic_ids": [
+          "tag_only",
+          "tech"
+        ]
+      },
+      {
+        "record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-3",
+        "operation": "create",
+        "author_did": "did:plc:acceptance",
+        "event_time": "2026-11-03 03:18:08.504538",
+        "post_created_at": "2026-11-03 03:18:08.504538",
+        "text_raw": "HỌC Spark",
+        "text_match": "học spark",
+        "lang": "vi",
+        "hashtags": [
+          "kafka"
+        ],
+        "topic_ids": []
+      },
+      {
+        "record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-4",
+        "operation": "create",
+        "author_did": "did:plc:acceptance",
+        "event_time": "2026-11-03 03:17:38.097008",
+        "post_created_at": "2026-11-03 03:17:38.097008",
+        "text_raw": "HỌC Spark",
+        "text_match": "học spark",
+        "lang": "vi",
+        "hashtags": [],
+        "topic_ids": []
+      },
+      {
+        "record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-5",
+        "operation": "create",
+        "author_did": "did:plc:acceptance",
+        "event_time": "2026-11-03 03:18:14.432944",
+        "post_created_at": "2026-11-03 03:18:14.432944",
+        "text_raw": "HỌC Spark",
+        "text_match": "học spark",
+        "lang": "vi",
+        "hashtags": [
+          "kafka"
+        ],
+        "topic_ids": [
+          "tech"
+        ]
+      },
+      {
+        "record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-7",
+        "operation": "create",
+        "author_did": "did:plc:acceptance",
+        "event_time": "2026-11-03 03:18:23.689115",
+        "post_created_at": "2026-11-03 03:18:23.689115",
+        "text_raw": "HỌC Spark",
+        "text_match": "học spark",
+        "lang": "vi",
+        "hashtags": [
+          "kafka"
+        ],
+        "topic_ids": [
+          "tech"
+        ]
+      }
+    ],
+    "post_watchlist_checks": [
+      {
+        "record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+        "operation": "create",
+        "event_time": "2026-11-03 03:17:39.123456",
+        "matches": [
+          {
+            "watchlist_id": "brand",
+            "matched_keywords": [
+              "học spark",
+              "spark"
+            ]
+          },
+          {
+            "watchlist_id": "second",
+            "matched_keywords": [
+              "spark"
+            ]
+          }
+        ]
+      },
+      {
+        "record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-5",
+        "operation": "create",
+        "event_time": "2026-11-03 03:18:14.432944",
+        "matches": [
+          {
+            "watchlist_id": "second",
+            "matched_keywords": [
+              "spark"
+            ]
+          }
+        ]
+      },
+      {
+        "record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-7",
+        "operation": "create",
+        "event_time": "2026-11-03 03:18:23.689115",
+        "matches": [
+          {
+            "watchlist_id": "second",
+            "matched_keywords": [
+              "spark"
+            ]
+          }
+        ]
+      }
+    ],
+    "interaction_changes": [
+      {
+        "source_record_uri": "at://did:plc:acceptance/app.bsky.feed.like/record-2",
+        "operation": "create",
+        "interaction_type": "like",
+        "actor_did": "did:plc:acceptance",
+        "subject_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+        "event_time": "2026-11-03 03:17:39.123456",
+        "subject_author_did": "did:plc:acceptance",
+        "subject_created_at": "2026-11-03 03:17:39.123456",
+        "subject_text": "HỌC Spark",
+        "subject_lang": "vi",
+        "subject_hashtags": [
+          "spark"
+        ],
+        "subject_topic_ids": [
+          "tag_only",
+          "tech"
+        ]
+      },
+      {
+        "source_record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-3",
+        "operation": "create",
+        "interaction_type": "quote",
+        "actor_did": "did:plc:acceptance",
+        "subject_uri": "at://did:plc:remote/app.bsky.feed.post/q",
+        "event_time": "2026-11-03 03:18:08.504538",
+        "subject_author_did": "did:plc:remote",
+        "subject_created_at": "2020-01-01 00:00:00.000000",
+        "subject_text": "Remote target",
+        "subject_lang": "en",
+        "subject_hashtags": [
+          "kafka"
+        ],
+        "subject_topic_ids": [
+          "remote",
+          "tech"
+        ]
+      },
+      {
+        "source_record_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-3",
+        "operation": "create",
+        "interaction_type": "reply",
+        "actor_did": "did:plc:acceptance",
+        "subject_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+        "event_time": "2026-11-03 03:18:08.504538",
+        "subject_author_did": "did:plc:acceptance",
+        "subject_created_at": "2026-11-03 03:17:39.123456",
+        "subject_text": "HỌC Spark",
+        "subject_lang": "vi",
+        "subject_hashtags": [
+          "kafka"
+        ],
+        "subject_topic_ids": [
+          "tag_only",
+          "tech"
+        ]
+      },
+      {
+        "source_record_uri": "at://did:plc:acceptance/app.bsky.feed.repost/record-8",
+        "operation": "create",
+        "interaction_type": "repost",
+        "actor_did": "did:plc:acceptance",
+        "subject_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+        "event_time": "2026-11-03 03:18:26.781432",
+        "subject_author_did": "did:plc:acceptance",
+        "subject_created_at": "2026-11-03 03:17:39.123456",
+        "subject_text": "HỌC Spark",
+        "subject_lang": "vi",
+        "subject_hashtags": [
+          "kafka"
+        ],
+        "subject_topic_ids": [
+          "tag_only",
+          "tech"
+        ]
+      }
+    ]
+  },
+  "BR1": {
+    "tag_minute": [
+      {
+        "tag": "spark",
+        "bucket_time": "2026-11-03 03:17:00",
+        "post_count": 1
+      },
+      {
+        "tag": "kafka",
+        "bucket_time": "2026-11-03 03:18:00",
+        "post_count": 3
+      }
+    ],
+    "tag_hour": [
+      {
+        "tag": "kafka",
+        "bucket_time": "2026-11-03 03:00:00",
+        "post_count": 3
+      },
+      {
+        "tag": "spark",
+        "bucket_time": "2026-11-03 03:00:00",
+        "post_count": 1
+      }
+    ],
+    "topic_minute": [
+      {
+        "topic_id": "tag_only",
+        "bucket_time": "2026-11-03 03:17:00",
+        "post_count": 1
+      },
+      {
+        "topic_id": "tech",
+        "bucket_time": "2026-11-03 03:17:00",
+        "post_count": 1
+      },
+      {
+        "topic_id": "tech",
+        "bucket_time": "2026-11-03 03:18:00",
+        "post_count": 2
+      }
+    ],
+    "topic_hour": [
+      {
+        "topic_id": "tag_only",
+        "bucket_time": "2026-11-03 03:00:00",
+        "post_count": 1
+      },
+      {
+        "topic_id": "tech",
+        "bucket_time": "2026-11-03 03:00:00",
+        "post_count": 3
+      }
+    ]
+  },
+  "BR2": {
+    "watchlist_minute": [
+      {
+        "watchlist_id": "brand",
+        "bucket_time": "2026-11-03 03:17:00",
+        "mention_count": 1
+      },
+      {
+        "watchlist_id": "second",
+        "bucket_time": "2026-11-03 03:17:00",
+        "mention_count": 1
+      },
+      {
+        "watchlist_id": "second",
+        "bucket_time": "2026-11-03 03:18:00",
+        "mention_count": 2
+      }
+    ],
+    "watchlist_hour": [
+      {
+        "watchlist_id": "brand",
+        "bucket_time": "2026-11-03 03:00:00",
+        "mention_count": 1
+      },
+      {
+        "watchlist_id": "second",
+        "bucket_time": "2026-11-03 03:00:00",
+        "mention_count": 3
+      }
+    ]
+  },
+  "BR3_reference": {
+    "status": "reference_queries_on_normalized_rows_only; BR3 materialized rollups are not implemented",
+    "scope": "All observed fixture interactions, no time filter or Top N; self-engagement included; all weights equal 1.",
+    "queries": {
+      "by_post": "SELECT subject_uri, countIf(interaction_type = 'like') AS likes, countIf(interaction_type = 'repost') AS reposts, countIf(interaction_type = 'reply') AS replies, countIf(interaction_type = 'quote') AS quotes, count() AS score FROM interaction_changes  WHERE operation = 'create' GROUP BY subject_uri ORDER BY score DESC, subject_uri ASC",
+      "by_hashtag": "SELECT hashtag, subject_uri, countIf(interaction_type = 'like') AS likes, countIf(interaction_type = 'repost') AS reposts, countIf(interaction_type = 'reply') AS replies, countIf(interaction_type = 'quote') AS quotes, count() AS score FROM interaction_changes ARRAY JOIN subject_hashtags AS hashtag WHERE operation = 'create' GROUP BY hashtag, subject_uri ORDER BY hashtag, score DESC, subject_uri ASC",
+      "by_topic": "SELECT topic_id, subject_uri, countIf(interaction_type = 'like') AS likes, countIf(interaction_type = 'repost') AS reposts, countIf(interaction_type = 'reply') AS replies, countIf(interaction_type = 'quote') AS quotes, count() AS score FROM interaction_changes ARRAY JOIN subject_topic_ids AS topic_id WHERE operation = 'create' GROUP BY topic_id, subject_uri ORDER BY topic_id, score DESC, subject_uri ASC"
+    },
+    "results": {
+      "by_post": [
+        {
+          "subject_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+          "likes": 1,
+          "reposts": 1,
+          "replies": 1,
+          "quotes": 0,
+          "score": 3
+        },
+        {
+          "subject_uri": "at://did:plc:remote/app.bsky.feed.post/q",
+          "likes": 0,
+          "reposts": 0,
+          "replies": 0,
+          "quotes": 1,
+          "score": 1
+        }
+      ],
+      "by_hashtag": [
+        {
+          "hashtag": "kafka",
+          "subject_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+          "likes": 0,
+          "reposts": 1,
+          "replies": 1,
+          "quotes": 0,
+          "score": 2
+        },
+        {
+          "hashtag": "kafka",
+          "subject_uri": "at://did:plc:remote/app.bsky.feed.post/q",
+          "likes": 0,
+          "reposts": 0,
+          "replies": 0,
+          "quotes": 1,
+          "score": 1
+        },
+        {
+          "hashtag": "spark",
+          "subject_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+          "likes": 1,
+          "reposts": 0,
+          "replies": 0,
+          "quotes": 0,
+          "score": 1
+        }
+      ],
+      "by_topic": [
+        {
+          "topic_id": "remote",
+          "subject_uri": "at://did:plc:remote/app.bsky.feed.post/q",
+          "likes": 0,
+          "reposts": 0,
+          "replies": 0,
+          "quotes": 1,
+          "score": 1
+        },
+        {
+          "topic_id": "tag_only",
+          "subject_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+          "likes": 1,
+          "reposts": 1,
+          "replies": 1,
+          "quotes": 0,
+          "score": 3
+        },
+        {
+          "topic_id": "tech",
+          "subject_uri": "at://did:plc:acceptance/app.bsky.feed.post/record-1",
+          "likes": 1,
+          "reposts": 1,
+          "replies": 1,
+          "quotes": 0,
+          "score": 3
+        },
+        {
+          "topic_id": "tech",
+          "subject_uri": "at://did:plc:remote/app.bsky.feed.post/q",
+          "likes": 0,
+          "reposts": 0,
+          "replies": 0,
+          "quotes": 1,
+          "score": 1
+        }
+      ]
+    }
+  }
+}

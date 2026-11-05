@@ -8,3 +8,6 @@ dist/
 data/
 *.log
 .postman/
+processing/.cache/
+processing/.pytest_cache/
+processing/build/
