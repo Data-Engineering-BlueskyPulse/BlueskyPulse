@@ -42,4 +42,4 @@ Build/test có thể cần tải package/image; dùng escalation khi sandbox ch�
 
 ## Khâu commit (cần anh duyệt test trước)
 
-Tạo branch feature `feat/app-foundation` nếu chưa có; kiểm tra diff và stage đúng file trong ba plan, tài liệu folder feature và README quy trình. Không stage prototype/visualization/roadmap chưa track của user. Commit dự kiến `feat(app): bootstrap backend dashboard and Docker runtime`. Không push hoặc mở PR. Dừng để anh quyết định feature 02.
+Cập nhật quy trình sau feature 01: dùng một nhánh `App_Implement`, không tạo nhánh feature; kiểm tra diff và stage đúng file trong ba plan, tài liệu folder feature và README quy trình. Không stage prototype/visualization/roadmap chưa track của user. Commit dự kiến `feat(app): bootstrap backend dashboard and Docker runtime`. Không push hoặc mở PR. Dừng để anh quyết định feature 02.

@@ -1,0 +1,25 @@
+{
+  "result": "PASS",
+  "backend": {
+    "tests": 15,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "frontend": {
+    "tests": 27,
+    "lint": "PASS",
+    "typecheck": "PASS",
+    "build": "PASS"
+  },
+  "browser": {
+    "scenarios": 6,
+    "errors": 0,
+    "db_outage_expected_status": 503,
+    "db_outage_expected_code": "SERVICE_UNAVAILABLE"
+  },
+  "proxy_ip_change_tests": 1,
+  "regression_before_fix": "SessionFailureFilterTest: 4 tests, 1 error (CannotCreateTransactionException escapes)",
+  "regression_after_fix": "All 4 filter tests pass within the 15-test Maven suite",
+  "commit": "approved by user"
+}

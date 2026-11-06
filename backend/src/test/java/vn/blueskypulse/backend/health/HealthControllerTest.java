@@ -27,7 +27,7 @@ class HealthControllerTest {
     }
 
     @Test
-    void ac07_probesAreAvailableWithoutInfrastructure() throws Exception {
+    void ac14_probesAreAvailableWithDatabase() throws Exception {
         for (String probe : new String[]{"liveness", "readiness"}) {
             mvc.perform(get("/actuator/health/" + probe))
                 .andExpect(status().isOk())
@@ -39,6 +39,6 @@ class HealthControllerTest {
 
     @Test
     void ac02_environmentIsNotExposed() throws Exception {
-        mvc.perform(get("/actuator/env")).andExpect(status().isNotFound());
+        mvc.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
     }
 }

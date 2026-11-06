@@ -1,8 +1,16 @@
 services:
-  # Application foundation: no Kafka, Spark or database dependency yet.
+  # App metadata/session uses PostgreSQL schema app.
   backend:
     profiles: ["app"]
     image: blueskypulse-backend:local
+    environment:
+      APP_DB_URL: ${APP_DB_URL:-jdbc:postgresql://postgres:5432/bluesky?currentSchema=app}
+      APP_DB_USERNAME: ${APP_DB_USERNAME:-bluesky}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-bluesky}
+      APP_SESSION_COOKIE_SECURE: ${APP_SESSION_COOKIE_SECURE:-false}
+    depends_on:
+      postgres:
+        condition: service_healthy
     build:
       context: ../backend
       dockerfile: Dockerfile

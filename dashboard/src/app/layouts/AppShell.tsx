@@ -1,6 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
-import { getHealth } from './api/health';
+import { HealthStatus } from '../../features/health/components/HealthStatus';
+import { useAuth } from '../../features/auth/hooks/auth-context';
+import { WorkspaceSettingsPage } from '../../features/workspace/pages/WorkspaceSettingsPage';
+import { FormFeedback } from '../../components/shared/FormFeedback';
 
 const pages = [
   { path: '/', label: 'Tổng quan', mark: '◈', description: 'Theo dõi hoạt động trong không gian làm việc của bạn.' },
@@ -13,41 +16,17 @@ const pages = [
   { path: '/manage', label: 'Quản lý', mark: '⚙', description: 'Quản lý chủ đề, hashtag và watchlist của workspace.' },
 ];
 
-function HealthStatus() {
-  const [status, setStatus] = useState<'loading' | 'success' | 'error'>('loading');
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let active = true;
-    getHealth(controller.signal).then(
-      () => { if (active) setStatus('success'); },
-      () => { if (active) setStatus('error'); },
-    );
-    return () => { active = false; controller.abort(); };
-  }, [attempt]);
-
-  return <section className="connection" aria-labelledby="connection-title">
-    <div>
-      <h2 id="connection-title">Kết nối ứng dụng</h2>
-      <p>Trạng thái kết nối dịch vụ, chưa phản ánh dữ liệu thu thập.</p>
-    </div>
-    <div className="connection-result">
-      <span className={`status status-${status}`} role="status">
-        <span className="status-dot" aria-hidden="true" />
-        {status === 'loading' ? 'Đang kết nối' : status === 'success' ? 'Đã kết nối' : 'Không kết nối'}
-      </span>
-      {status === 'error' && <button type="button" className="button" onClick={() => {
-        setStatus('loading');
-        setAttempt(value => value + 1);
-      }}>Thử lại</button>}
-    </div>
-  </section>;
-}
-
-export default function App() {
+export default function AppShell() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const auth = useAuth();
+  const [logoutError, setLogoutError] = useState<unknown>();
+  const [loggingOut, setLoggingOut] = useState(false);
+  if (auth.state.status !== 'authenticated') return null;
+  const { session, workspace } = auth.state;
+  const permissions = session.workspace?.effective_permissions ?? [];
+  const allowed = (path: string) => path === '/manage' ? ['topics.read', 'hashtags.read', 'watchlists.read'].some(p => permissions.includes(p)) : permissions.includes('analytics.read');
+  const settings = location.pathname === '/workspace/settings';
   const page = pages.find(item => item.path === location.pathname);
 
   return <div className="app-shell">
@@ -59,16 +38,20 @@ export default function App() {
       <button type="button" className="menu-toggle" aria-expanded={menuOpen} aria-controls="main-nav"
         onClick={() => setMenuOpen(value => !value)}>{menuOpen ? 'Đóng menu' : 'Mở menu'}</button>
       <nav id="main-nav" className={menuOpen ? 'navigation is-open' : 'navigation'} aria-label="Điều hướng chính">
-        {pages.map(item => <NavLink key={item.path} to={item.path} end onClick={() => setMenuOpen(false)}>
+        {pages.filter(item => allowed(item.path)).map(item => <NavLink key={item.path} to={item.path} end onClick={() => setMenuOpen(false)}>
           <span className="nav-mark" aria-hidden="true">{item.mark}</span>
           <span>{item.label}</span>{item.br && <small>{item.br}</small>}
         </NavLink>)}
+        {permissions.includes('workspace.read') && <NavLink to="/workspace/settings" onClick={() => setMenuOpen(false)}>Cài đặt workspace</NavLink>}
       </nav>
       <div className="sidebar-note"><span className="sidebar-dot" />Bản phát triển nội bộ</div>
     </aside>
     <div className="workspace">
-      <header className="topbar"><span>Không gian phân tích</span><span className="development-badge">Đang xây dựng</span></header>
+      <header className="topbar"><span>{workspace?.name ?? 'Workspace'}</span><div className="account-actions"><span>{session.workspace?.role === 'ADMIN' ? 'Admin' : 'User'}</span><button className="button" disabled={loggingOut} onClick={() => { setLoggingOut(true); setLogoutError(undefined); void auth.logout().catch(setLogoutError).finally(() => setLoggingOut(false)); }}>{loggingOut ? 'Đang thoát…' : 'Đăng xuất'}</button></div></header>
       <main id="main-content" tabIndex={-1}>
+        <FormFeedback error={logoutError} />
+        <p className="pending-banner">Chưa kết nối nguồn dữ liệu</p>
+        {settings ? <WorkspaceSettingsPage /> : page && !allowed(page.path) ? <section className="empty-state"><h1>Không có quyền truy cập</h1><p>Liên hệ Admin của workspace để được hỗ trợ.</p></section> : <>
         <header className="page-heading">
           <div className="page-title"><h1>{page?.label ?? 'Không tìm thấy trang'}</h1>{page?.br && <span className="br-label">{page.br}</span>}</div>
           <p>{page?.description ?? 'Đường dẫn này không tồn tại trong ứng dụng.'}</p>
@@ -80,6 +63,7 @@ export default function App() {
           <p>Tính năng này sẽ được bổ sung trong các bước triển khai tiếp theo.</p>
           <p className="empty-note">Chưa có số liệu phân tích để hiển thị.</p>
         </section> : <section className="empty-state"><span className="empty-symbol" aria-hidden="true">?</span><h2>Trang không tồn tại</h2><p>Chọn một mục trong menu hoặc trở về trang Tổng quan.</p><Link className="button" to="/">Về Tổng quan</Link></section>}
+        </>}
         <HealthStatus />
         <footer className="page-footer">BlueskyPulse<span>Phân tích hoạt động trên Bluesky</span></footer>
       </main>

@@ -1,21 +1,29 @@
 # Backend
 
-Spring Boot application foundation (Java 21, Maven). The implemented API is process health only; authentication, workspace permissions, database repositories and BR APIs belong to later features. Existing `db/` migrations remain unchanged and are not run by this application yet.
+Spring Boot 3.5 / Java 21. Feature 02 adds registration, password login, PostgreSQL-backed sessions, one workspace per user and membership-scoped permissions. Analytics and collector provisioning remain future features.
 
-Run from repository root; Docker is sufficient, no host JDK/Maven required:
+Source follows `vn.blueskypulse.backend/modules/<feature>/{controller,service,repository,dto}` with `security` for session/filter configuration and `common/exception` for shared API errors and input validation. Only needed layers are created. Tests mirror modules; HTTP integration tests live under `integration`.
+
+## Run with Docker
+
+From repository root (no host JDK/Maven required):
 
 ```sh
-docker build --target test -t blueskypulse-backend:test backend
-docker build -t blueskypulse-backend:local backend
 docker compose --env-file .env -f infra/docker-compose.yml --profile app up -d --build backend dashboard
 ```
 
-GET `/api/v1/health` through the dashboard origin returns:
+Open http://localhost:3000. Register, log in, then create a workspace. Metadata and Spring Session tables are managed by Flyway exclusively in schema `app`. Existing `backend/db/` CLI migrations and pipeline tables in `public` are not run or modified by this app. Creating a workspace creates a pending pipeline binding only.
 
-```json
-{"status":"UP","service":"blueskypulse-backend"}
+Auth uses PBKDF2, HttpOnly `BSPSESSION`, SameSite=Lax, 30-minute idle timeout and CSRF on mutations, including register/login/logout. Set `APP_SESSION_COOKIE_SECURE=true` when serving over HTTPS. App accounts have workspace roles, not platform-wide admin authority. No invite, role-edit or override-edit API is exposed in this feature.
+
+GET `/api/v1/health` returns `{"status":"UP","service":"blueskypulse-backend"}` for the process. `/actuator/health/liveness` is process-only; readiness includes PostgreSQL. Other Actuator endpoints remain unexposed and protected. Backend has no published host port and runs non-root.
+
+## Development verification
+
+```sh
+docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test run --build --rm backend-tests
 ```
 
-This endpoint reports the application process, not database, pipeline or collection coverage. Container probes use `/actuator/health/liveness`; `/actuator/health/readiness` is also available internally. Other Actuator endpoints and health details are not exposed. Backend has no published host port. The container runs as a non-root user and shuts down gracefully.
+The backend Docker `test` target **compiles** tests and packages Maven dependencies; building it does not execute tests. The command above executes `mvn verify` against the standalone PostgreSQL tmpfs fixture. Test data must never use the demo database. Normal runtime builds package without running tests.
 
-Build the `test` Docker target explicitly to run tests. The normal runtime build packages without running tests; passing a runtime build alone does not mean tests passed. See [feature contract](../docs/features/01-app-foundation/2-contract.md) and [infra instructions](../infra/README.md).
+See [feature 02 contract](../docs/features/02-account-workspace/2-contract.md) and [infra lifecycle](../infra/README.md). Full browser/restart verification is recorded in the feature's test phase, separately from development checks.

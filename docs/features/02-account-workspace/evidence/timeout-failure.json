@@ -1,0 +1,17 @@
+{
+  "status": "FAIL_BEFORE_FIX",
+  "path": "GET /api/v1/auth/me with persisted session while PostgreSQL unavailable",
+  "expected": {
+    "status": 503,
+    "code": "SERVICE_UNAVAILABLE",
+    "content_type": "application/json"
+  },
+  "actual": {
+    "status": 504,
+    "body": "Nginx gateway timeout HTML"
+  },
+  "nginx_proxy_read_timeout_seconds": 5,
+  "hikari_connection_timeout_ms": 5000,
+  "evidence_log": "/private/tmp/bsp02-accept-browser-final.log",
+  "resolved_by": "Session transaction exception handling and proxy_read_timeout 8s; see current browser-results.json"
+}

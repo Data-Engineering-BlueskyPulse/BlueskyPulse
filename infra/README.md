@@ -138,7 +138,7 @@ docker compose --env-file .env -f infra/docker-compose.yml stop collector proces
 
 ## E. Backend và dashboard — app profile
 
-Feature nền tảng bổ sung `backend` và `dashboard`. Chưa có đăng nhập, truy vấn DB hoặc số liệu BR; UI hiển thị rõ phần chưa triển khai. App không có dependency vào Kafka/Spark/PostgreSQL/ClickHouse ở feature này. Không cần cài Java/Node trên host.
+Backend/dashboard đã có tài khoản, workspace và session PostgreSQL ở feature 02; UI phân tích vẫn hiển thị phần chưa triển khai. App dùng PostgreSQL schema app, chưa phụ thuộc Kafka/Spark/ClickHouse. Không cần cài Java/Node trên host.
 
 Từ repository root, dùng `.env` hiện có (máy mới tạo từ `.env.example` theo mục B):
 
@@ -169,20 +169,40 @@ Mỗi service mới có healthcheck, restart policy và log rotation 10 MB × 3.
 Các lệnh chạy test trong Docker:
 
 ```powershell
-docker build --target test -t blueskypulse-backend:test backend
+docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test run --build --rm backend-tests
 docker build --target test -t blueskypulse-dashboard:test dashboard
 docker compose --env-file .env -f infra/docker-compose.yml config --quiet
 ```
 
-Trạng thái build/kiểm chứng thực tế xem progress của [feature 01](../docs/features/01-app-foundation/0-idea.md); không xem hướng dẫn chạy là bằng chứng đã kiểm thử thành công.
+Trạng thái build/kiểm chứng thực tế xem progress của [feature 02](../docs/features/02-account-workspace/0-idea.md); không xem hướng dẫn chạy là bằng chứng đã kiểm thử thành công.
 
 Kiểm tra hồi quy proxy sau khi restart backend và đổi IP (Python 3 standard library + Docker CLI):
 
 ```powershell
-$env:DASHBOARD_PORT="13000"
-docker compose --env-file .env -f infra/docker-compose.yml -p blueskypulse-app-test --profile app up -d --build backend dashboard
+docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test up -d --build --wait backend dashboard
 python3 infra/tests/test_app_runtime.py -v
-Remove-Item Env:DASHBOARD_PORT
 ```
 
 Script chỉ tác động project kiểm thử cố định `blueskypulse-app-test`, dừng/khởi động backend test và giữ chỗ IP bằng container tạm rồi tự dọn container đó. Không chạy trên app/pipeline của nhóm. Sau kiểm tra, dừng và gỡ riêng backend/dashboard của project test khi không cần nữa.
+
+## Feature 02: account/workspace metadata and isolated tests
+
+Backend now depends on healthy PostgreSQL. `APP_DB_URL`, `APP_DB_USERNAME`, `APP_DB_PASSWORD` configure its JDBC datasource separately from Python DSNs. Default local URL ends with `?currentSchema=app`; Flyway owns only `app`, including session tables. Do not point a test command at the demo database. Secure cookies are controlled by `APP_SESSION_COOKIE_SECURE` (false for local HTTP).
+
+From the repository root, run backend tests before runtime/browser checks; do not run both against the fixture simultaneously:
+
+```sh
+docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test run --build --rm backend-tests
+docker build --target test -t blueskypulse-dashboard:test dashboard
+docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test up -d --build --wait backend dashboard
+```
+
+Fixture UI is http://localhost:13000. Test PostgreSQL uses tmpfs, no host database port and no named demo volumes. Backend test image compiles tests at build time; its container command runs Maven verification. Runtime images remain independent. Sessions survive backend restart while the same PostgreSQL is running. Restarting the disposable PostgreSQL fixture can lose its tmpfs data; it is not the demo service.
+
+After reviewing the fixture UI, clean up only this project:
+
+```sh
+docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test --profile test down
+```
+
+No `down -v`, volume prune, collector replay or rollup rebuild is part of this workflow.

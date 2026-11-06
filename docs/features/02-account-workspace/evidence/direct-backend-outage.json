@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "http_status": 503,
+  "code": "SERVICE_UNAVAILABLE",
+  "elapsed_seconds": 5.07,
+  "cookie_value_recorded": false,
+  "before_fix_http_status": 500
+}

@@ -6,15 +6,23 @@ import App from './App';
 
 const healthy = { status: 'UP', service: 'blueskypulse-backend' };
 const response = () => new Response(JSON.stringify(healthy));
+const workspace = { id: 'ws', name: 'Demo', description: '', role: 'ADMIN', effective_permissions: ['analytics.read', 'workspace.read', 'workspace.update', 'topics.read'], pipeline: { id: 'pipeline', status: 'pending' } };
+function mockFetch(health: typeof fetch) {
+  vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
+    if (url.endsWith('/auth/me')) return Promise.resolve(new Response(JSON.stringify({ user: { id: 'user', email: 'user@example.com', display_name: 'User' }, workspace })));
+    if (url.endsWith('/workspace')) return Promise.resolve(new Response(JSON.stringify(workspace)));
+    return health(url, options);
+  });
+}
 function renderApp(path = '/') {
   return render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>);
 }
 
 describe('foundation shell', () => {
   it('AC-03 renders a deep link and navigation without fake metrics', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response()));
+    mockFetch(vi.fn().mockResolvedValue(response()));
     renderApp('/topics');
-    expect(screen.getByRole('heading', { level: 1, name: 'Chủ đề & hashtag' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Chủ đề & hashtag' })).toBeVisible();
     expect(screen.getByRole('link', { name: /Chủ đề & hashtag/ })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('Chưa triển khai')).toBeVisible();
     await userEvent.click(screen.getByRole('link', { name: /Watchlist/ }));
@@ -24,18 +32,18 @@ describe('foundation shell', () => {
   });
 
   it('AC-03 shows not found and offers a route home', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response()));
+    mockFetch(vi.fn().mockResolvedValue(response()));
     renderApp('/missing');
-    expect(screen.getByRole('heading', { level: 1, name: 'Không tìm thấy trang' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Không tìm thấy trang' })).toBeVisible();
     await userEvent.click(screen.getByRole('link', { name: 'Về Tổng quan' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Tổng quan' })).toBeVisible();
     await screen.findByText('Đã kết nối');
   });
 
   it('AC-04 toggles the mobile navigation and closes it on selection', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response()));
+    mockFetch(vi.fn().mockResolvedValue(response()));
     renderApp();
-    const toggle = screen.getByRole('button', { name: 'Mở menu' });
+    const toggle = await screen.findByRole('button', { name: 'Mở menu' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
@@ -49,9 +57,9 @@ describe('foundation shell', () => {
     const fetch = vi.fn()
       .mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectFirst = reject; }))
       .mockResolvedValueOnce(response());
-    vi.stubGlobal('fetch', fetch);
+    mockFetch(fetch);
     renderApp();
-    expect(screen.getByRole('status')).toHaveTextContent('Đang kết nối');
+    expect(await screen.findByText('Đang kết nối')).toBeVisible();
     await act(async () => rejectFirst(new Error('offline')));
     expect(await screen.findByText('Không kết nối')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
@@ -61,9 +69,9 @@ describe('foundation shell', () => {
 
   it('AC-05 cancels the in-flight request when unmounted', async () => {
     let requestSignal: AbortSignal | undefined;
-    vi.stubGlobal('fetch', vi.fn((_url: string, options: RequestInit) => {
-      requestSignal = options.signal as AbortSignal;
-      return new Promise((_resolve, reject) => {
+    mockFetch(vi.fn((_url: RequestInfo | URL, options?: RequestInit) => {
+      requestSignal = options?.signal as AbortSignal;
+      return new Promise<Response>((_resolve, reject) => {
         requestSignal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
       });
     }));

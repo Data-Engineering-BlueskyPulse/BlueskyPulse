@@ -1,0 +1,59 @@
+# Disposable test project only: -p blueskypulse-app-test. No demo volumes.
+x-app-env: &app-env
+  APP_DB_URL: jdbc:postgresql://postgres:5432/blueskypulse_app_test?currentSchema=app
+  APP_DB_USERNAME: app_test
+  APP_DB_PASSWORD: app_test_only
+  APP_SESSION_COOKIE_SECURE: "false"
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: blueskypulse_app_test
+      POSTGRES_USER: app_test
+      POSTGRES_PASSWORD: app_test_only
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U app_test -d blueskypulse_app_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  backend-tests:
+    profiles: ["test"]
+    image: blueskypulse-backend:test
+    build:
+      context: ../backend
+      target: test
+    environment: *app-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+  backend:
+    image: blueskypulse-backend:feature02-test
+    build:
+      context: ../backend
+    environment: *app-env
+    init: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health/readiness"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+  dashboard:
+    image: blueskypulse-dashboard:feature02-test
+    build:
+      context: ../dashboard
+    init: true
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:13000:80"
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
