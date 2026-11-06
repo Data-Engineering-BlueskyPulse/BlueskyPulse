@@ -1,0 +1,27 @@
+# Feature delivery — mốc 1
+
+Nguồn phạm vi: [roadmap](../backend_dashboard_milestone1_plan_vi.md).
+
+## Quy trình đã chốt với anh
+
+Mỗi feature có folder riêng trong `docs/features/`, chứa idea, requirements, contract, plan theo service và progress.
+
+**plan code → implement → simplify → test → commit**. Sau mỗi khâu phải dừng, báo đầu ra và hỏi anh quyết định bước tiếp theo. Không tự commit/push/tạo PR hoặc chuyển sang feature tiếp theo. Approval một khâu không phải approval cho tất cả các khâu.
+
+Tham chiếu [P2](../prompts/P2-plan.md), [P4](../prompts/P4-implement.md), [P5](../prompts/P5-simplify.md), [P3](../prompts/P3-test.md). Quy trình rút gọn và đường dẫn ở đây được ưu tiên hơn thứ tự, giới hạn đọc file và lệnh tự commit/handoff trong template cũ. Chỉ thêm dependency đã ghi trong plan được duyệt. Test là khâu nghiệm thu sau simplify; implement có thể chạy build/kiểm tra mục tiêu để phát hiện lỗi, nhưng không được báo test hoàn tất hoặc tự chuyển khâu. Khâu simplify chỉ sửa diff của feature, không hoàn tác thay đổi có sẵn.
+
+Tại khâu commit: chỉ stage file của feature đã review, ghi kết quả test thực chạy/skip; không gộp thay đổi local có sẵn. Chưa push hoặc mở PR trừ khi có chỉ dẫn tương ứng. Khi dùng stacked PR, base là nhánh cha đã ghi, không mặc định main.
+
+## Thứ tự feature
+
+| Thứ tự | Feature | Trạng thái |
+|---|---|---|
+| 01 | [Nền tảng BE/FE và Docker](01-app-foundation/0-idea.md) | Hoàn tất test; anh đã duyệt commit |
+| 02 | Tài khoản, workspace duy nhất, nền phân quyền Admin/User | Chưa lập plan chi tiết |
+| 03 | Meta, fixture và BR1 xuyên suốt | Chưa lập plan chi tiết |
+| 04 | Onboarding và quản lý cấu hình | Chưa lập plan chi tiết |
+| 05–08 | BR2, BR3, BR4, BR6 — từng feature riêng | Chưa lập plan chi tiết |
+| 09 | BR5 trạng thái chưa khả dụng và Tổng quan | Chưa lập plan chi tiết |
+| 10 | CI và nghiệm thu Docker toàn ứng dụng | Chưa lập plan chi tiết |
+
+Chỉ tạo folder/tài liệu chi tiết khi bắt đầu feature để không cố định contract quá sớm. Các kiểm thử và hướng dẫn riêng từng feature vẫn làm ngay trong feature đó; feature 10 kiểm tra toàn bộ ứng dụng.

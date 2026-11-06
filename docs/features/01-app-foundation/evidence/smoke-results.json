@@ -1,0 +1,18 @@
+[
+  {
+    "check": "AC-02 API through Nginx",
+    "status": "PASS"
+  },
+  {
+    "check": "AC-03 SPA fallback for known and unknown UI routes",
+    "status": "PASS"
+  },
+  {
+    "check": "AC-03 unknown API never falls back to SPA",
+    "status": "PASS"
+  },
+  {
+    "check": "AC-07 Nginx healthz",
+    "status": "PASS"
+  }
+]

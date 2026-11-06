@@ -13,7 +13,7 @@ processing/.pytest_cache/
 processing/build/
 .claude/
 docs/prompts
-docs/features
+dashboard/coverage/
 AGENTS.md
 processing/.cache/
 processing/.pytest_cache/

@@ -1,0 +1,4 @@
+{
+  "check": "AC-05 real backend outage, shell stays usable, manual retry after restart",
+  "status": "PASS"
+}

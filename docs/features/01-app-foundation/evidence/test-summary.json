@@ -1,0 +1,43 @@
+{
+  "date_local": "2026-11-07",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "platform": "OrbStack Linux ARM64",
+  "backend": {
+    "command": "docker build --target test -t blueskypulse-backend:test backend",
+    "tests": 3,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0
+  },
+  "frontend": {
+    "command": "docker build --target test -t blueskypulse-dashboard:test dashboard",
+    "tests": 15,
+    "failures": 0,
+    "test_files": 2,
+    "lint": "PASS",
+    "typecheck": "PASS",
+    "production_build": "PASS"
+  },
+  "runtime_regression": {
+    "command": "python3 infra/tests/test_app_runtime.py -v",
+    "tests": 1,
+    "before_fix": "FAIL: proxy kept the old backend IP after restart",
+    "after_fix": "PASS"
+  },
+  "browser": {
+    "engine": "Chromium 141 via Playwright 1.56.1 Docker",
+    "viewports": [
+      "1440x1000",
+      "375x812"
+    ],
+    "scenarios": 6,
+    "status": "PASS"
+  },
+  "not_verified": [
+    "Windows/PowerShell execution",
+    "AMD64 image build",
+    "Safari/Firefox",
+    "independent fresh-machine setup"
+  ],
+  "commit_created": false
+}

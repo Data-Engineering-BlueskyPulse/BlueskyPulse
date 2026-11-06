@@ -134,3 +134,55 @@ docker compose --env-file .env -f infra/docker-compose.yml stop collector proces
 ```
 
 Đã kiểm tra cấu hình Compose và đường dẫn tĩnh. Chưa build/chạy image hoặc kiểm chứng end-to-end. Cấu hình F5 attach debugger không nằm trong bước Compose này.
+
+
+## E. Backend và dashboard — app profile
+
+Feature nền tảng bổ sung `backend` và `dashboard`. Chưa có đăng nhập, truy vấn DB hoặc số liệu BR; UI hiển thị rõ phần chưa triển khai. App không có dependency vào Kafka/Spark/PostgreSQL/ClickHouse ở feature này. Không cần cài Java/Node trên host.
+
+Từ repository root, dùng `.env` hiện có (máy mới tạo từ `.env.example` theo mục B):
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml --profile app up -d --build backend dashboard
+docker compose --env-file .env -f infra/docker-compose.yml ps backend dashboard
+docker compose --env-file .env -f infra/docker-compose.yml logs --tail 100 backend dashboard
+```
+
+Mở http://localhost:3000. Backend chỉ có port nội bộ 8080, Nginx proxy `/api`. Dashboard chỉ bind `127.0.0.1`; Kafka UI hiện tại vẫn dùng cổng 8080 của host.
+
+Đổi port trong PowerShell khi cần:
+
+```powershell
+$env:DASHBOARD_PORT="13000"
+docker compose --env-file .env -f infra/docker-compose.yml --profile app up -d --build backend dashboard
+Remove-Item Env:DASHBOARD_PORT
+```
+
+Chỉ dừng app, giữ các container dữ liệu/pipeline khác:
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml stop dashboard backend
+```
+
+Mỗi service mới có healthcheck, restart policy và log rotation 10 MB × 3. `/api/v1/health` báo process backend hoạt động; `/healthz` báo Nginx hoạt động, không chứng minh pipeline hoặc DB sẵn sàng. Kiểm thử feature dùng project riêng, không dùng/xóa named volume hoặc checkpoint demo.
+
+Các lệnh chạy test trong Docker:
+
+```powershell
+docker build --target test -t blueskypulse-backend:test backend
+docker build --target test -t blueskypulse-dashboard:test dashboard
+docker compose --env-file .env -f infra/docker-compose.yml config --quiet
+```
+
+Trạng thái build/kiểm chứng thực tế xem progress của [feature 01](../docs/features/01-app-foundation/0-idea.md); không xem hướng dẫn chạy là bằng chứng đã kiểm thử thành công.
+
+Kiểm tra hồi quy proxy sau khi restart backend và đổi IP (Python 3 standard library + Docker CLI):
+
+```powershell
+$env:DASHBOARD_PORT="13000"
+docker compose --env-file .env -f infra/docker-compose.yml -p blueskypulse-app-test --profile app up -d --build backend dashboard
+python3 infra/tests/test_app_runtime.py -v
+Remove-Item Env:DASHBOARD_PORT
+```
+
+Script chỉ tác động project kiểm thử cố định `blueskypulse-app-test`, dừng/khởi động backend test và giữ chỗ IP bằng container tạm rồi tự dọn container đó. Không chạy trên app/pipeline của nhóm. Sau kiểm tra, dừng và gỡ riêng backend/dashboard của project test khi không cần nữa.

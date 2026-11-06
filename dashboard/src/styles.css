@@ -1,0 +1,84 @@
+/* Retain the prototype's navy navigation and cool grey workspace. */
+:root {
+  font-family: 'Be Vietnam Pro', 'Segoe UI', system-ui, sans-serif;
+  color: #0f1b2d;
+  background: #f4f6f9;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  --ink: #0f1b2d;
+  --muted: #5e6a79;
+  --line: #e3e8ef;
+  --accent: #1f5fd6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; }
+button, a { -webkit-tap-highlight-color: transparent; }
+button { font: inherit; cursor: pointer; }
+a { color: inherit; }
+:focus-visible { outline: 3px solid #3987e5; outline-offset: 4px; }
+.app-shell { min-height: 100dvh; display: grid; grid-template-columns: 256px minmax(0, 1fr); }
+.skip-link { position: fixed; top: 8px; left: 8px; z-index: 10; padding: 12px; background: white; transform: translateY(-200%); }
+.skip-link:focus { transform: translateY(0); }
+.sidebar { background: #0f1b2d; color: #e8eef7; padding: 30px 16px 20px; display: flex; flex-direction: column; gap: 38px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 12px; text-decoration: none; font-size: 21px; font-weight: 750; letter-spacing: -.6px; }
+.brand-symbol { display: grid; place-items: center; width: 31px; height: 31px; border-radius: 9px; background: #2467dd; color: white; font-size: 27px; }
+.navigation { display: flex; flex-direction: column; gap: 7px; }
+.navigation a { display: flex; gap: 11px; align-items: center; padding: 13px 12px; min-height: 46px; color: #a9b6c8; text-decoration: none; border-radius: 7px; font-size: 13px; }
+.navigation a:hover { color: white; background: #16243b; }
+.navigation a.active { background: #1c2b44; color: white; box-shadow: inset 3px 0 #6e9bf2; }
+.nav-mark { width: 20px; text-align: center; font-size: 19px; }
+.navigation small { margin-left: auto; color: #9eafc7; font-size: 10px; }
+.sidebar-note { margin-top: auto; display: flex; align-items: center; gap: 8px; padding: 20px 12px 0; color: #a9b6c8; font-size: 12px; border-top: 1px solid #27334a; }
+.sidebar-dot { width: 6px; height: 6px; border-radius: 50%; background: #7fa9f3; }
+.workspace { min-width: 0; }
+.topbar { min-height: 74px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 36px; background: white; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.development-badge { font-size: 11px; color: #7a5200; background: #fff8e6; border: 1px solid #f0d899; padding: 5px 9px; border-radius: 5px; white-space: nowrap; }
+main { max-width: 1400px; margin: auto; padding: 38px 36px 20px; }
+.page-heading { margin-bottom: 28px; }
+.page-title { display: flex; align-items: center; gap: 12px; }
+h1 { font-size: clamp(25px, 2.5vw, 32px); line-height: 1.25; letter-spacing: -.8px; margin: 0; }
+.page-heading p { margin: 12px 0 0; color: var(--muted); font-size: 14px; max-width: 68ch; line-height: 1.7; }
+.br-label { color: var(--accent); background: #e8effc; font-size: 11px; padding: 4px 7px; border-radius: 5px; }
+.empty-state { min-height: 360px; background: white; border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 42px 24px; text-align: center; }
+.empty-symbol { display: grid; place-items: center; width: 64px; height: 64px; background: #f0f5fd; border-radius: 18px; color: #5378ad; font-size: 32px; margin-bottom: 20px; }
+.availability { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+.empty-state h2 { font-size: 20px; font-weight: 650; letter-spacing: -.4px; margin: 0 0 12px; }
+.empty-state p { font-size: 14px; color: var(--muted); max-width: 58ch; line-height: 1.7; margin: 0; }
+.empty-state .empty-note { font-size: 12px; margin-top: 18px; color: #657286; }
+.connection { margin-top: 22px; background: white; border: 1px solid var(--line); border-radius: 9px; padding: 22px 24px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.connection h2 { font-size: 14px; margin: 0 0 8px; font-weight: 650; }
+.connection p { font-size: 12px; color: var(--muted); margin: 0; line-height: 1.7; max-width: 60ch; }
+.connection-result { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
+.status { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; white-space: nowrap; }
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: #8d99aa; }
+.status-success { color: #16724e; }
+.status-success .status-dot { background: #258862; }
+.status-error { color: #a33131; }
+.status-error .status-dot { background: #bd4141; }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 9px 14px; background: white; color: var(--accent); border: 1px solid #ccd7e7; border-radius: 6px; text-decoration: none; font-size: 12px; font-weight: 600; }
+.button:hover { background: #f0f5fd; }
+.empty-state .button { margin-top: 20px; }
+.page-footer { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; color: var(--muted); font-size: 11px; padding: 26px 0 0; }
+.menu-toggle { display: none; }
+@media (max-width: 900px) {
+  .app-shell { grid-template-columns: 224px minmax(0, 1fr); }
+  .sidebar { padding-inline: 12px; }
+  .brand { font-size: 19px; }
+  main { padding: 28px 24px 20px; }
+  .topbar { padding-inline: 24px; }
+  .connection { align-items: flex-start; flex-direction: column; }
+}
+@media (max-width: 640px) {
+  .app-shell { display: block; }
+  .sidebar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 10px; padding: 18px 16px; }
+  .brand { padding: 0; font-size: 20px; }
+  .menu-toggle { display: block; background: transparent; color: #e8eef7; border: 1px solid #465875; border-radius: 6px; padding: 8px 10px; min-height: 42px; font-size: 12px; }
+  .navigation { display: none; grid-column: 1 / -1; }
+  .navigation.is-open { display: flex; }
+  .sidebar-note { display: none; }
+  .topbar { min-height: 60px; padding: 14px 18px; }
+  main { padding: 28px 18px 20px; }
+  .empty-state { min-height: 320px; padding: 32px 18px; }
+  .empty-state h2 { font-size: 18px; }
+  .connection { padding: 20px 18px; }
+}
