@@ -206,3 +206,7 @@ docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-
 ```
 
 No `down -v`, volume prune, collector replay or rollup rebuild is part of this workflow.
+
+## Feature03 BR1
+
+`APP_ANALYTICS_MODE=live` is the default and reports SOURCE_NOT_CONNECTED. Set `APP_ANALYTICS_MODE=fixture` explicitly on the backend to serve the marked BR1 demo. Fixture bounds are 2026-10-26 to 2026-11-02 UTC; default window is the last24 hours of those bounds, independent of the machine date. Synthetic posts never enter PG/ClickHouse, and pipeline binding stays pending. No live adapter is implemented yet.

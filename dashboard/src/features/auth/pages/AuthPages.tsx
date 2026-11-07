@@ -14,8 +14,8 @@ export function AuthPage({ registration = false }: { registration?: boolean }) {
       else await auth.login(credentials);
     } catch (e) { setError(e); } finally { setBusy(false); }
   }
-  return <main className="auth-layout"><section className="auth-intro"><Link className="brand" to="/">⌁ BlueskyPulse</Link><h1>Không gian của bạn.<br />Góc nhìn của bạn.</h1><p>Theo dõi những chủ đề bạn quan tâm trên Bluesky.</p><span>Bản phát triển nội bộ</span></section>
-    <section className="auth-card"><h2>{registration ? 'Tạo tài khoản' : 'Đăng nhập'}</h2><p>{registration ? 'Bắt đầu với một workspace dành riêng cho bạn.' : 'Tiếp tục vào không gian làm việc của bạn.'}</p>
+  return <main className="auth-layout"><section className="auth-intro"><Link className="brand" to="/"><span className="brand-symbol" aria-hidden="true">⌁</span>BlueskyPulse</Link><h1>Theo dõi thảo luận<br />trên Bluesky, có<br />bài làm căn cứ.</h1><p>Chọn chủ đề bạn quan tâm. Khám phá các bài mới theo thời gian và mở những bài phía sau mỗi con số.</p><span>Bản phát triển nội bộ</span></section>
+    <section className="auth-card"><nav className="auth-tabs" aria-label="Tài khoản"><Link to="/register" aria-current={registration ? 'page' : undefined}>Tạo tài khoản</Link><Link to="/login" aria-current={!registration ? 'page' : undefined}>Đăng nhập</Link></nav><h2>{registration ? 'Tạo tài khoản' : 'Đăng nhập'}</h2><p>{registration ? 'Bắt đầu với một workspace dành riêng cho bạn.' : 'Tiếp tục vào không gian làm việc của bạn.'}</p>
       {!registration && location.state?.registered && <p role="status" className="notice">Đã tạo tài khoản. Anh/chị có thể đăng nhập.</p>}
       <form onSubmit={submit} aria-busy={busy}><fieldset disabled={busy}>
         {registration && <label>Tên hiển thị<input name="display_name" autoComplete="name" required maxLength={80} aria-describedby="error-display_name" /></label>}

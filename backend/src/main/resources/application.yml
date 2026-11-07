@@ -45,5 +45,7 @@ management:
         enabled: true
 
 app:
+  analytics:
+    mode: ${APP_ANALYTICS_MODE:live}
   session:
     cookie-secure: ${APP_SESSION_COOKIE_SECURE:false}

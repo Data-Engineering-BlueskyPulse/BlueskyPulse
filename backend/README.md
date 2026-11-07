@@ -1,6 +1,6 @@
 # Backend
 
-Spring Boot 3.5 / Java 21. Feature 02 adds registration, password login, PostgreSQL-backed sessions, one workspace per user and membership-scoped permissions. Analytics and collector provisioning remain future features.
+Spring Boot 3.5 / Java 21. Feature 02 adds registration, password login, PostgreSQL-backed sessions, one workspace per user and membership-scoped permissions. Fixture BR1 analytics is implemented; live analytics and collector provisioning remain future features.
 
 Source follows `vn.blueskypulse.backend/modules/<feature>/{controller,service,repository,dto}` with `security` for session/filter configuration and `common/exception` for shared API errors and input validation. Only needed layers are created. Tests mirror modules; HTTP integration tests live under `integration`.
 
@@ -27,3 +27,7 @@ docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-
 The backend Docker `test` target **compiles** tests and packages Maven dependencies; building it does not execute tests. The command above executes `mvn verify` against the standalone PostgreSQL tmpfs fixture. Test data must never use the demo database. Normal runtime builds package without running tests.
 
 See [feature 02 contract](../docs/features/02-account-workspace/2-contract.md) and [infra lifecycle](../infra/README.md). Full browser/restart verification is recorded in the feature's test phase, separately from development checks.
+
+## Feature03 BR1
+
+`APP_ANALYTICS_MODE=live` is the default and reports SOURCE_NOT_CONNECTED. Set `APP_ANALYTICS_MODE=fixture` explicitly on the backend to serve the marked BR1 demo. Fixture bounds are 2026-10-26 to 2026-11-02 UTC; default window is the last24 hours of those bounds, independent of the machine date. Synthetic posts never enter PG/ClickHouse, and pipeline binding stays pending. No live adapter is implemented yet.

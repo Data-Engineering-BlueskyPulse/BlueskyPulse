@@ -4,9 +4,12 @@ export class ApiError extends Error {
 let csrf: { token: string; header_name: string } | undefined;
 let generation = 0;
 export function clearCsrf() { csrf = undefined; generation++; }
-async function send<T>(path: string, options: RequestInit): Promise<T> {
+async function send<T>(path: string, options: RequestInit, signal?: AbortSignal): Promise<T> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10000);
+  const abort = () => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  if (signal?.aborted) controller.abort();
+  const timeout = setTimeout(abort, 10000);
   try {
     const response = await fetch(`/api/v1${path}`, { ...options, credentials: 'same-origin', signal: controller.signal, cache: 'no-store' });
     if (!response.ok) {
@@ -18,7 +21,7 @@ async function send<T>(path: string, options: RequestInit): Promise<T> {
   } catch (error) {
     if (error instanceof ApiError) throw error;
     throw new ApiError(0, 'NETWORK_ERROR', 'Không thể kết nối. Vui lòng thử lại.');
-  } finally { clearTimeout(timeout); }
+  } finally { clearTimeout(timeout); signal?.removeEventListener('abort', abort); }
 }
 async function token() {
   if (csrf) return csrf;
@@ -28,12 +31,12 @@ async function token() {
   if (current === generation) csrf = value;
   return value;
 }
-export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+export async function request<T>(path: string, method = 'GET', body?: unknown, signal?: AbortSignal): Promise<T> {
   for (let attempt = 0; ; attempt++) {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (method !== 'GET') { const value = await token(); headers[value.header_name] = value.token; }
-    try { return await send<T>(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); }
+    try { return await send<T>(path, { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, signal); }
     catch (error) {
       if (method !== 'GET' && attempt === 0 && error instanceof ApiError && error.status === 403 && error.code === 'CSRF_INVALID') { clearCsrf(); continue; }
       throw error;

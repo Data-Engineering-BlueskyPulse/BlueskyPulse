@@ -29,10 +29,12 @@ services:
       postgres:
         condition: service_healthy
   backend:
-    image: blueskypulse-backend:feature02-test
+    image: blueskypulse-backend:feature03-test
     build:
       context: ../backend
-    environment: *app-env
+    environment:
+      <<: *app-env
+      APP_ANALYTICS_MODE: ${APP_ANALYTICS_MODE:-fixture}
     init: true
     depends_on:
       postgres:
@@ -43,7 +45,7 @@ services:
       timeout: 5s
       retries: 30
   dashboard:
-    image: blueskypulse-dashboard:feature02-test
+    image: blueskypulse-dashboard:feature03-test
     build:
       context: ../dashboard
     init: true

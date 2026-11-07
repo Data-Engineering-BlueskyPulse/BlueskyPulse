@@ -1,6 +1,6 @@
 # Dashboard
 
-React/TypeScript/Vite application shell, served by Nginx. The sidebar follows the prototype navigation; all business pages explicitly show “Chưa triển khai”. Register/login, workspace onboarding, settings and logout use the real backend. Analytical metrics remain unavailable.
+React/TypeScript/Vite application shell, served by Nginx. The sidebar follows the prototype navigation; BR1 at /topics supports fixture analytics, while other business pages show “Chưa triển khai”. Register/login, workspace onboarding, settings and logout use the real backend. BR1 fixture metrics are marked as illustrative; live analytics remains unavailable.
 
 From repository root:
 
@@ -27,6 +27,12 @@ See [feature requirements](../docs/features/01-app-foundation/1-requirements.md)
 
 ## Source layout and account state
 
-`src/app` assembles providers, route guards and layouts. `src/features/{auth,workspace,health}` owns its API, types, hooks, pages/components. `src/lib/http.ts` handles same-origin cookies, typed errors and memory-only CSRF. Shared form feedback is in `components/shared`, global CSS in `styles/globals.css`. No auth token is stored in localStorage.
+`src/app` assembles providers, route guards and layouts. `src/features/{auth,workspace,health,br1}` owns its API, types, hooks, pages/components. `src/lib/http.ts` handles same-origin cookies, typed errors and memory-only CSRF. Shared form feedback is in `components/shared`, global CSS in `styles/globals.css`. No auth token is stored in localStorage.
 
 The bootstrap distinguishes loading, anonymous, authenticated and unavailable. A failed database/network request offers retry instead of falsely signing out. A protected action returning 401 clears account/workspace state. Register does not sign in automatically. Settings honor server permissions; backend enforces them independently. Each workspace displays a pending source notice; no invitations, workspace switcher or permission editor yet.
+
+## Feature03 BR1
+
+`APP_ANALYTICS_MODE=live` is the default and reports SOURCE_NOT_CONNECTED. Set `APP_ANALYTICS_MODE=fixture` explicitly on the backend to serve the marked BR1 demo. Fixture bounds are 2026-10-26 to 2026-11-02 UTC; default window is the last24 hours of those bounds, independent of the machine date. Synthetic posts never enter PG/ClickHouse, and pipeline binding stays pending. No live adapter is implemented yet.
+
+The application uses a shared navy-black theme for account flows, workspace settings, shell and analytical views. Colors live in semantic CSS variables in src/styles/globals.css; use those variables for new surfaces and chart grid colors.

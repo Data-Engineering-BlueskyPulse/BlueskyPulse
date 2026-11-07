@@ -1,0 +1,158 @@
+{
+  "id": "br1-demo-v1",
+  "from": "2026-10-26T00:00:00Z",
+  "to": "2026-11-02T00:00:00Z",
+  "topics": [
+    {
+      "id": "tech",
+      "name": "Công nghệ"
+    },
+    {
+      "id": "news",
+      "name": "Tin tức"
+    },
+    {
+      "id": "quiet",
+      "name": "Chủ đề chưa có bài"
+    }
+  ],
+  "hashtags": [
+    {
+      "id": "alpha",
+      "name": "#alpha"
+    },
+    {
+      "id": "beta",
+      "name": "#beta"
+    },
+    {
+      "id": "untracked",
+      "name": "#untracked"
+    }
+  ],
+  "tracking": {
+    "alpha": [
+      {
+        "from": "2026-11-01T00:00:00Z",
+        "to": "2026-11-02T00:00:00Z"
+      }
+    ],
+    "beta": [
+      {
+        "from": "2026-11-01T00:30:00Z",
+        "to": "2026-11-01T01:30:00Z"
+      },
+      {
+        "from": "2026-11-01T03:00:00Z",
+        "to": "2026-11-02T00:00:00Z"
+      }
+    ]
+  },
+  "posts": [
+    {
+      "record_uri": "at://did:example:fixture/app.bsky.feed.post/p1",
+      "author_did": "did:example:author1",
+      "event_time": "2026-11-01T00:00:00.000000Z",
+      "text": "Bài minh họa 1 — Thảo luận về chủ đề hôm nay.",
+      "lang": "vi",
+      "topic_ids": [
+        "tech"
+      ],
+      "hashtags": [
+        "alpha"
+      ]
+    },
+    {
+      "record_uri": "at://did:example:fixture/app.bsky.feed.post/p2",
+      "author_did": "did:example:author2",
+      "event_time": "2026-11-01T00:29:59.999999Z",
+      "text": "Bài minh họa 2 — #beta",
+      "lang": "vi",
+      "topic_ids": [
+        "tech"
+      ],
+      "hashtags": [
+        "alpha"
+      ]
+    },
+    {
+      "record_uri": "at://did:example:fixture/app.bsky.feed.post/p3",
+      "author_did": "did:example:author3",
+      "event_time": "2026-11-01T00:30:00.000000Z",
+      "text": "Bài minh họa 3 — Thảo luận về chủ đề hôm nay.",
+      "lang": "vi",
+      "topic_ids": [
+        "tech",
+        "news"
+      ],
+      "hashtags": [
+        "alpha",
+        "beta"
+      ]
+    },
+    {
+      "record_uri": "at://did:example:fixture/app.bsky.feed.post/p4",
+      "author_did": "did:example:author4",
+      "event_time": "2026-11-01T01:00:00.000000Z",
+      "text": "Bài minh họa 4 — Thảo luận về chủ đề hôm nay.",
+      "lang": "vi",
+      "topic_ids": [
+        "news"
+      ],
+      "hashtags": [
+        "beta"
+      ]
+    },
+    {
+      "record_uri": "at://did:example:fixture/app.bsky.feed.post/p5",
+      "author_did": "did:example:author5",
+      "event_time": "2026-11-01T01:30:00.000000Z",
+      "text": "Bài minh họa 5 — #beta",
+      "lang": "vi",
+      "topic_ids": [
+        "news"
+      ],
+      "hashtags": []
+    },
+    {
+      "record_uri": "at://did:example:fixture/app.bsky.feed.post/p6",
+      "author_did": "did:example:author6",
+      "event_time": "2026-11-01T03:00:00.000000Z",
+      "text": "Bài minh họa 6 — Thảo luận về chủ đề hôm nay.",
+      "lang": "vi",
+      "topic_ids": [
+        "tech"
+      ],
+      "hashtags": [
+        "beta"
+      ]
+    },
+    {
+      "record_uri": "at://did:example:fixture/app.bsky.feed.post/p7",
+      "author_did": "did:example:author7",
+      "event_time": "2026-11-01T23:59:59.999999Z",
+      "text": "Bài minh họa 7 — Thảo luận về chủ đề hôm nay.",
+      "lang": "vi",
+      "topic_ids": [
+        "tech"
+      ],
+      "hashtags": [
+        "alpha",
+        "beta"
+      ]
+    },
+    {
+      "record_uri": "at://did:example:fixture/app.bsky.feed.post/p8",
+      "author_did": "did:example:author8",
+      "event_time": "2026-11-02T00:00:00.000000Z",
+      "text": "Bài minh họa 8 — Thảo luận về chủ đề hôm nay.",
+      "lang": "vi",
+      "topic_ids": [
+        "tech"
+      ],
+      "hashtags": [
+        "alpha"
+      ]
+    }
+  ]
+}

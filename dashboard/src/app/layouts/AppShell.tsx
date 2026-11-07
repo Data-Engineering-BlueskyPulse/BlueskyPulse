@@ -1,3 +1,4 @@
+import { Br1Page } from '../../features/br1/pages/Br1Page';
 import { useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import { HealthStatus } from '../../features/health/components/HealthStatus';
@@ -51,7 +52,7 @@ export default function AppShell() {
       <main id="main-content" tabIndex={-1}>
         <FormFeedback error={logoutError} />
         <p className="pending-banner">Chưa kết nối nguồn dữ liệu</p>
-        {settings ? <WorkspaceSettingsPage /> : page && !allowed(page.path) ? <section className="empty-state"><h1>Không có quyền truy cập</h1><p>Liên hệ Admin của workspace để được hỗ trợ.</p></section> : <>
+        {settings ? <WorkspaceSettingsPage /> : location.pathname === '/topics' && allowed('/topics') ? <Br1Page /> : page && !allowed(page.path) ? <section className="empty-state"><h1>Không có quyền truy cập</h1><p>Liên hệ Admin của workspace để được hỗ trợ.</p></section> : <>
         <header className="page-heading">
           <div className="page-title"><h1>{page?.label ?? 'Không tìm thấy trang'}</h1>{page?.br && <span className="br-label">{page.br}</span>}</div>
           <p>{page?.description ?? 'Đường dẫn này không tồn tại trong ứng dụng.'}</p>

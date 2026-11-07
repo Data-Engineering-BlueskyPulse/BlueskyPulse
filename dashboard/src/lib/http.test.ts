@@ -28,3 +28,12 @@ describe('CSRF and API errors', () => {
     await expect(request('/auth/me')).rejects.toMatchObject({ status: 502 }); await expect(request('/auth/me')).rejects.toMatchObject({ status: 0 });
   });
 });
+it('cancels the underlying GET when its caller aborts', async () => {
+  const caller = new AbortController(); let requestSignal: AbortSignal | undefined;
+  vi.stubGlobal('fetch', vi.fn((_url: string, options: RequestInit) => {
+    requestSignal = options.signal as AbortSignal;
+    return new Promise<Response>((_resolve, reject) => requestSignal!.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError'))));
+  }));
+  const result = request('/analytics/meta', 'GET', undefined, caller.signal);
+  caller.abort(); await expect(result).rejects.toMatchObject({ code: 'NETWORK_ERROR' }); expect(requestSignal!.aborted).toBe(true);
+});

@@ -1,0 +1,48 @@
+import { createRequire } from 'node:module';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+const { chromium } = createRequire('/tools/package.json')('playwright');
+const out = '/evidence';
+async function phase(action, user) {
+ fs.writeFileSync(`${out}/phase.json`, JSON.stringify({ action, user }));
+ const deadline = Date.now() + 60000;
+ while (!fs.existsSync(`${out}/${action}.done`)) { if (Date.now() > deadline) throw new Error('Coordinator timeout'); await new Promise(r => setTimeout(r, 100)); }
+}
+(async () => {
+ const browser = await chromium.launch(); const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }); const errors = []; page.on('pageerror', e => errors.push(e.message));
+ try {
+  await page.goto('http://dashboard/login');
+  const user = await page.evaluate(async () => {
+   async function post(path, body) { const csrf = await (await fetch('/api/v1/auth/csrf')).json(); const response = await fetch('/api/v1' + path, { method: 'POST', headers: { 'Content-Type': 'application/json', [csrf.header_name]: csrf.token }, body: JSON.stringify(body) }); if (!response.ok) throw new Error('Account setup failed: ' + response.status); return response.json(); }
+   const credentials = { email: `br1-${Date.now()}@example.com`, password: 'BR1 demo password 123' };
+   await post('/auth/register', { ...credentials, display_name: 'BR1 Demo' }); const session = await post('/auth/login', credentials); await post('/workspace', { name: 'Không gian chủ đề' }); return session.user.id;
+  });
+  await page.goto('http://dashboard/topics'); await page.locator('.br1-summary strong').waitFor();
+  assert.equal(await page.locator('.br1-summary strong').innerText(), '5');
+  assert(await page.getByText(/Dữ liệu minh họa · br1-demo-v1/).isVisible());
+  const timezone = page.getByLabel('Múi giờ hiển thị');
+  await timezone.fill('UTC+07:00'); await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click();
+  await page.getByRole('alert').waitFor(); await timezone.fill('Asia/Ho_Chi_Minh'); await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click(); await page.locator('.br1-summary strong').waitFor();
+  await page.screenshot({ path: out + '/br1-desktop.png', fullPage: true });
+  await page.getByRole('button', { name: 'Xem bảng số liệu' }).click();
+  await page.getByRole('button', { name: 'Xem bài', exact: true }).first().click();
+  await page.getByRole('dialog').getByText('3 bài trong cửa sổ').waitFor();
+  await page.screenshot({ path: out + '/br1-evidence.png', fullPage: true });
+  await page.keyboard.press('Escape'); assert.equal(await page.getByRole('dialog').count(), 0);
+  await page.getByLabel('Loại nhãn').selectOption('hashtag'); await page.getByLabel('#alpha', { exact: true }).waitFor();
+  await page.getByLabel('#alpha', { exact: true }).uncheck(); await page.getByLabel('#beta', { exact: true }).check();
+  await page.getByRole('button', { name: 'Áp dụng bộ lọc' }).click(); await page.locator('.br1-summary strong').waitFor(); assert.equal(await page.locator('.br1-summary strong').innerText(), '4');
+  await page.setViewportSize({ width: 375, height: 812 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.screenshot({ path: out + '/br1-mobile.png', fullPage: true });
+  await phase('live', user); await page.reload(); await page.getByRole('heading', { name: 'Chưa kết nối nguồn dữ liệu', exact: true }).waitFor();
+  assert.equal(await page.locator('.br1-summary').count(), 0);
+  await phase('fixture', user); await page.reload(); await page.locator('.br1-summary strong').waitFor();
+  await phase('deny-evidence', user); await page.reload(); await page.locator('.br1-summary strong').waitFor(); await page.getByRole('button', { name: 'Xem bảng số liệu' }).click();
+  assert.equal(await page.getByRole('button', { name: 'Xem bài', exact: true }).count(), 0);
+  assert.deepEqual(errors, []);
+  fs.writeFileSync(out + '/browser.json', JSON.stringify({ stage: 'implement preview, not final acceptance', scenarios: ['fixture oracle', 'table/evidence/Escape', 'tracking selection', 'mobile overflow', 'live unavailable', 'session after mode restart', 'evidence denied'], errors, browser: browser.version() }, null, 2));
+  console.log('PASS BR1 preview fixture/live/evidence/mobile/permissions');
+ } catch (e) { console.error(e); await page.screenshot({ path: out + '/failure.png', fullPage: true }); process.exitCode = 1; }
+ finally { await browser.close(); }
+})();

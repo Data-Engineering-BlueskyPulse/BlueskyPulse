@@ -10,6 +10,7 @@ const workspace = { id: 'ws', name: 'Demo', description: '', role: 'ADMIN', effe
 function mockFetch(health: typeof fetch) {
   vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
     if (url.endsWith('/auth/me')) return Promise.resolve(new Response(JSON.stringify({ user: { id: 'user', email: 'user@example.com', display_name: 'User' }, workspace })));
+    if (url.endsWith('/analytics/meta')) return Promise.resolve(new Response(JSON.stringify({ data: { available: false, capabilities: { br1: false, evidence: false }, defaults: null, fixture_bounds: null }, meta: { source_mode: 'live' } })));
     if (url.endsWith('/workspace')) return Promise.resolve(new Response(JSON.stringify(workspace)));
     return health(url, options);
   });
@@ -24,9 +25,9 @@ describe('foundation shell', () => {
     renderApp('/topics');
     expect(await screen.findByRole('heading', { level: 1, name: 'Chủ đề & hashtag' })).toBeVisible();
     expect(screen.getByRole('link', { name: /Chủ đề & hashtag/ })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByText('Chưa triển khai')).toBeVisible();
     await userEvent.click(screen.getByRole('link', { name: /Watchlist/ }));
     expect(screen.getByRole('heading', { level: 1, name: 'Watchlist' })).toBeVisible();
+    expect(screen.getByText('Chưa triển khai')).toBeVisible();
     await screen.findByText('Đã kết nối');
     expect(screen.getByText('Chưa có số liệu phân tích để hiển thị.')).toBeVisible();
   });

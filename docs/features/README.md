@@ -17,8 +17,8 @@ Tại khâu commit: chỉ stage file của feature đã review, ghi kết quả 
 | Thứ tự | Feature | Trạng thái |
 |---|---|---|
 | 01 | [Nền tảng BE/FE và Docker](01-app-foundation/0-idea.md) | Đã commit `3d0999a`, fast-forward vào App_Implement |
-| 02 | [Tài khoản, workspace và nền phân quyền](02-account-workspace/0-idea.md) | Test đạt, anh đã duyệt commit; xem lịch sử App_Implement |
-| 03 | Meta, fixture và BR1 xuyên suốt | Chưa lập plan chi tiết |
+| 02 | [Tài khoản, workspace và nền phân quyền](02-account-workspace/0-idea.md) | Đã commit `fdc04c0` trên App_Implement |
+| 03 | [Meta, fixture và BR1](03-br1-analytics/0-idea.md) | Anh đã duyệt commit sau simplify/dark UI; chuyển tối ưu Docker |
 | 04 | Onboarding và quản lý cấu hình | Chưa lập plan chi tiết |
 | 05–08 | BR2, BR3, BR4, BR6 — từng feature riêng | Chưa lập plan chi tiết |
 | 09 | BR5 trạng thái chưa khả dụng và Tổng quan | Chưa lập plan chi tiết |
