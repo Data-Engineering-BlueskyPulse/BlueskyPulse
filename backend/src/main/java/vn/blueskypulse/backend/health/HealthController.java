@@ -5,10 +5,10 @@ import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 public class HealthController {
-    @GetMapping("/api/v1/health")
-    public HealthResponse health() {
-        return new HealthResponse("UP", "blueskypulse-backend");
-    }
+  @GetMapping("/api/v1/health")
+  public HealthResponse health() {
+    return new HealthResponse("UP", "blueskypulse-backend");
+  }
 
-    public record HealthResponse(String status, String service) {}
+  public record HealthResponse(String status, String service) {}
 }

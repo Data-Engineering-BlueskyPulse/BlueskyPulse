@@ -10,46 +10,144 @@ export function useBr1() {
   const [draft, setDraft] = useState<Query | null>(null);
   const [applied, setApplied] = useState<Query | null>(null);
   const [labels, setLabels] = useState<Label[]>([]);
-  const [result, setResult] = useState<{ series: Series[]; top: Rank[]; updated: string } | null>(null);
-  const [busy, setBusy] = useState(true); const [error, setError] = useState<unknown>();
-  const current = useRef<AbortController | null>(null);
+  const [result, setResult] = useState<{
+    series: Series[];
+    top: Rank[];
+    updated: string;
+  } | null>(null);
+  const [busy, setBusy] = useState(true);
+  const [error, setError] = useState<unknown>();
+  const analyticsRequest = useRef<AbortController | null>(null);
   const labelRequest = useRef<AbortController | null>(null);
-  const fail = useCallback(async (e: unknown) => { setError(e); if (e instanceof ApiError && (e.status === 401 || e.status === 403)) await refresh(); }, [refresh]);
-  const execute = useCallback(async (q: Query) => {
-    current.current?.abort(); const controller = new AbortController(); current.current = controller;
-    setBusy(true); setError(undefined); setResult(null); setApplied(null);
-    try {
-      try { new Intl.DateTimeFormat('vi-VN', { timeZone: q.timezone }).format(); }
-      catch { throw new ApiError(400, 'VALIDATION_ERROR', 'Múi giờ không được trình duyệt hỗ trợ.', { timezone: 'Chọn timezone IANA, ví dụ Asia/Ho_Chi_Minh hoặc UTC.' }); }
+  const handleRequestError = useCallback(
+    async (e: unknown) => {
+      setError(e);
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403))
+        await refresh();
+    },
+    [refresh],
+  );
+  const execute = useCallback(
+    async (query: Query) => {
+      analyticsRequest.current?.abort();
+      const controller = new AbortController();
+      analyticsRequest.current = controller;
+      setBusy(true);
+      setError(undefined);
+      setResult(null);
+      setApplied(null);
+      try {
+        validateBrowserTimezone(query.timezone);
 
-      const [series, top] = await Promise.all([api.getSeries(q, controller.signal), api.getTop(q, controller.signal)]);
-      if (!controller.signal.aborted) { setApplied(q); setResult({ series: series.data.series, top: top.data.items, updated: series.meta.last_updated_at }); }
-    } catch (e) { if (!controller.signal.aborted) await fail(e); }
-    finally { if (!controller.signal.aborted) setBusy(false); }
-  }, [fail]);
+        const [series, top] = await Promise.all([
+          api.getSeries(query, controller.signal),
+          api.getTop(query, controller.signal),
+        ]);
+        if (!controller.signal.aborted) {
+          setApplied(query);
+          setResult({
+            series: series.data.series,
+            top: top.data.items,
+            updated: series.meta.last_updated_at,
+          });
+        }
+      } catch (e) {
+        if (!controller.signal.aborted) await handleRequestError(e);
+      } finally {
+        if (!controller.signal.aborted) setBusy(false);
+      }
+    },
+    [handleRequestError],
+  );
   const bootstrap = useCallback(async () => {
-    current.current?.abort(); const controller = new AbortController(); current.current = controller;
-    setBusy(true); setError(undefined); setResult(null); setSource(null);
+    analyticsRequest.current?.abort();
+    const controller = new AbortController();
+    analyticsRequest.current = controller;
+    setBusy(true);
+    setError(undefined);
+    setResult(null);
+    setSource(null);
     try {
       const meta = await api.getMeta(controller.signal);
       if (controller.signal.aborted) return;
       setSource(meta);
       if (meta.data.available && meta.data.defaults) {
-        const list = await api.getLabels(meta.data.defaults.kind, controller.signal);
+        const list = await api.getLabels(
+          meta.data.defaults.kind,
+          controller.signal,
+        );
         if (controller.signal.aborted) return;
-        setLabels(list.data.labels); setDraft(meta.data.defaults); await execute(meta.data.defaults);
+        setLabels(list.data.labels);
+        setDraft(meta.data.defaults);
+        await execute(meta.data.defaults);
       } else setBusy(false);
-    } catch (e) { if (!controller.signal.aborted) { setBusy(false); await fail(e); } }
-  }, [execute, fail]);
-  useEffect(() => { void bootstrap(); return () => { current.current?.abort(); labelRequest.current?.abort(); }; }, [bootstrap]);
+    } catch (e) {
+      if (!controller.signal.aborted) {
+        setBusy(false);
+        await handleRequestError(e);
+      }
+    }
+  }, [execute, handleRequestError]);
+  useEffect(() => {
+    void bootstrap();
+    return () => {
+      analyticsRequest.current?.abort();
+      labelRequest.current?.abort();
+    };
+  }, [bootstrap]);
   async function kind(kind: Query['kind']) {
     if (!draft) return;
-    current.current?.abort(); labelRequest.current?.abort(); const controller = new AbortController(); labelRequest.current = controller;
-    setResult(null); setApplied(null); setLabels([]); setBusy(true); setError(undefined);
+    analyticsRequest.current?.abort();
+    labelRequest.current?.abort();
+    const controller = new AbortController();
+    labelRequest.current = controller;
+    setResult(null);
+    setApplied(null);
+    setLabels([]);
+    setBusy(true);
+    setError(undefined);
     setDraft({ ...draft, kind, labels: [] });
-    try { const list = await api.getLabels(kind, controller.signal); if (!controller.signal.aborted) { setLabels(list.data.labels); setDraft({ ...draft, kind, labels: list.data.labels.length ? [list.data.labels[0].id] : [] }); } }
-    catch (e) { if (!controller.signal.aborted) await fail(e); }
-    finally { if (!controller.signal.aborted) setBusy(false); }
+    try {
+      const list = await api.getLabels(kind, controller.signal);
+      if (!controller.signal.aborted) {
+        setLabels(list.data.labels);
+        setDraft({
+          ...draft,
+          kind,
+          labels: list.data.labels.length ? [list.data.labels[0].id] : [],
+        });
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) await handleRequestError(e);
+    } finally {
+      if (!controller.signal.aborted) setBusy(false);
+    }
   }
-  return { source, draft, setDraft, applied, labels, result, busy, error, execute, bootstrap, kind, fail };
+  return {
+    source,
+    draft,
+    setDraft,
+    applied,
+    labels,
+    result,
+    busy,
+    error,
+    execute,
+    bootstrap,
+    kind,
+    fail: handleRequestError,
+  };
+}
+
+function validateBrowserTimezone(timezone: string) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: timezone }).format();
+  } catch {
+    throw new ApiError(
+      400,
+      'VALIDATION_ERROR',
+      'This timezone is not supported by your browser.',
+      { timezone: 'Choose an IANA timezone, such as Asia/Ho_Chi_Minh or UTC.' },
+    );
+  }
 }

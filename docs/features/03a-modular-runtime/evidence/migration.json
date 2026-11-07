@@ -1,0 +1,9 @@
+{
+  "accounts": 40,
+  "workspaces": 28,
+  "business_snapshot_unchanged_at_cutover": true,
+  "old_password_login": "PASS",
+  "old_workspace_id": "PASS",
+  "imported_active_session": "PASS",
+  "private_backup": "data/backups/runtime-consolidation"
+}

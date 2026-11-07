@@ -32,3 +32,36 @@ Compose injects only each service's `environment` mapping; it does not mount the
 ## Design references
 
 Read the documents in `docs/` in order: overview, ingestion, processing, and serving.
+
+
+## Bổ sung: runtime bluesky / infra — 07/11/2026
+
+Các mục phía trên được giữ nguyên. Phần bổ sung này mô tả cấu hình và lệnh chạy hiện hành sau khi tách FE, BE, DB.
+
+### Run and trace
+
+Create .env from .env.example only if missing. From root:
+
+```sh
+docker compose up -d --build --wait
+```
+
+This starts project **bluesky** with three containers: frontend (http://localhost:3000), backend (internal8080), db (PostgreSQL, no host DB port). View each log independently:
+
+```sh
+docker compose logs -f frontend
+docker compose logs -f backend
+docker compose logs -f db
+```
+
+To start both app and the preserved data infrastructure in their own groups with one command:
+
+```sh
+./infra/up.sh
+```
+
+Project **infra** contains Kafka, ClickHouse, pipeline PostgreSQL and optional collector/processing/Kafka UI tools. Kafka UI: http://localhost:8080; ClickHouse HTTP: http://localhost:8123. The tooling containers are shells (sleep infinity), not automatically active collectors/streams. No replay/backfill is performed by startup.
+
+The dashboard currently shows marked BR1 fixture data. It does not yet read the shared live ClickHouse source. Data-source isolation/live integration remains the next data milestone.
+
+See [runtime/flow/log guide](infra/README.md), [latest split verification](docs/features/03b-split-runtime/verification.md), backend/ and dashboard/. Prior single-container/H2 documentation is superseded by this split runtime. Existing H2 backups/volumes and infra checkpoints are preserved.

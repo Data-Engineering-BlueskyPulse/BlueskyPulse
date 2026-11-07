@@ -13,25 +13,38 @@ import vn.blueskypulse.backend.modules.permission.service.WorkspaceAccess;
 
 @Service
 public class AnalyticsMetaService {
-    private final Br1Service br1;
-    private final WorkspaceAccess access;
+  private final Br1Service br1;
+  private final WorkspaceAccess access;
 
-    public AnalyticsMetaService(Br1Service br1, WorkspaceAccess access) {
-        this.br1 = br1;
-        this.access = access;
-    }
+  public AnalyticsMetaService(Br1Service br1, WorkspaceAccess access) {
+    this.br1 = br1;
+    this.access = access;
+  }
 
-    public AnalyticsEnvelope<AnalyticsMetaData> get(UUID user) {
-        var membership = access.require(user, Permission.ANALYTICS_READ);
-        var descriptor = br1.describe();
-        boolean available = descriptor.available();
-        boolean evidence = available && membership.effective_permissions().contains("evidence.read");
-        var defaults = available ? new Defaults("topic", List.of("tech"),
-                Instant.parse("2026-11-01T00:00:00Z"), descriptor.to(),
-                "hour", "Asia/Ho_Chi_Minh", 10) : null;
-        var bounds = available ? new Bounds(descriptor.from(), descriptor.to()) : null;
-        var data = new AnalyticsMetaData(available, available ? null : "SOURCE_NOT_CONNECTED",
-                new Capabilities(available, evidence), defaults, bounds);
-        return new AnalyticsEnvelope<>(data, br1.meta(membership.id(), null));
-    }
+  public AnalyticsEnvelope<AnalyticsMetaData> get(UUID user) {
+    var membership = access.require(user, Permission.ANALYTICS_READ);
+    var descriptor = br1.describe();
+    boolean available = descriptor.available();
+    boolean evidence = available && membership.effective_permissions().contains("evidence.read");
+    var defaults =
+        available
+            ? new Defaults(
+                "topic",
+                List.of("tech"),
+                Instant.parse("2026-11-01T00:00:00Z"),
+                descriptor.to(),
+                "hour",
+                "Asia/Ho_Chi_Minh",
+                10)
+            : null;
+    var bounds = available ? new Bounds(descriptor.from(), descriptor.to()) : null;
+    var data =
+        new AnalyticsMetaData(
+            available,
+            available ? null : "SOURCE_NOT_CONNECTED",
+            new Capabilities(available, evidence),
+            defaults,
+            bounds);
+    return new AnalyticsEnvelope<>(data, br1.meta(membership.id(), null));
+  }
 }

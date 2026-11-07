@@ -25,3 +25,14 @@ Tại khâu commit: chỉ stage file của feature đã review, ghi kết quả 
 | 10 | CI và nghiệm thu Docker toàn ứng dụng | Chưa lập plan chi tiết |
 
 Chỉ tạo folder/tài liệu chi tiết khi bắt đầu feature để không cố định contract quá sớm. Các kiểm thử và hướng dẫn riêng từng feature vẫn làm ngay trong feature đó; feature 10 kiểm tra toàn bộ ứng dụng.
+
+
+## Bổ sung: runtime bluesky / infra — 07/11/2026
+
+Các mục phía trên được giữ nguyên. Phần bổ sung này mô tả cấu hình và lệnh chạy hiện hành sau khi tách FE, BE, DB.
+
+Feature 03 đã commit `1edc24b` (sau simplify/dark UI).
+
+[Split runtime](03b-split-runtime/plan.md), [verification](03b-split-runtime/verification.md): project bluesky gồm FE/BE/PG riêng, project infra giữ data stores và tools. Root compose up chạy app; ./infra/up.sh chạy cảhai nhóm. Bản [03a monolith](03a-modular-runtime/plan.md) là lịch sử đã được thay thế theo yêu cầu tách log. Chưa commit runtime mới.
+
+Quy ước tài liệu theo yêu cầu của anh: giữ nguyên nội dung cũ trong tài liệu dùng chung hoặc của người khác; cập nhật mới thêm ở cuối file. Tài liệu feature mới tiếp tục đặt trong folder riêng.

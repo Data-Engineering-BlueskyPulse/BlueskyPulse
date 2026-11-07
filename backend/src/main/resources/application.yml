@@ -2,12 +2,13 @@ spring:
   application:
     name: blueskypulse-backend
   datasource:
-    url: ${APP_DB_URL:jdbc:postgresql://postgres:5432/bluesky?currentSchema=app}
+    url: ${APP_DB_URL:jdbc:postgresql://db:5432/bluesky?currentSchema=app}
     username: ${APP_DB_USERNAME:bluesky}
     password: ${APP_DB_PASSWORD:bluesky}
     hikari:
       connection-timeout: 5000
   flyway:
+    locations: classpath:db/migration/{vendor}
     schemas: app
     default-schema: app
     clean-disabled: true

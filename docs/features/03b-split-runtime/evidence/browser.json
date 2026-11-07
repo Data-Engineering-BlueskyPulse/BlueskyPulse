@@ -1,0 +1,12 @@
+{
+  "result": "PASS",
+  "checks": [
+    "register/login/workspace",
+    "BR1 deep-link/evidence",
+    "backend restart and proxy recovery",
+    "PG outage JSON503 and session recovery",
+    "mobile dark UI",
+    "logout"
+  ],
+  "errors": []
+}

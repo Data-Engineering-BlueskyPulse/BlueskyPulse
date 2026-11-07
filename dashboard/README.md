@@ -36,3 +36,37 @@ The bootstrap distinguishes loading, anonymous, authenticated and unavailable. A
 `APP_ANALYTICS_MODE=live` is the default and reports SOURCE_NOT_CONNECTED. Set `APP_ANALYTICS_MODE=fixture` explicitly on the backend to serve the marked BR1 demo. Fixture bounds are 2026-10-26 to 2026-11-02 UTC; default window is the last24 hours of those bounds, independent of the machine date. Synthetic posts never enter PG/ClickHouse, and pipeline binding stays pending. No live adapter is implemented yet.
 
 The application uses a shared navy-black theme for account flows, workspace settings, shell and analytical views. Colors live in semantic CSS variables in src/styles/globals.css; use those variables for new surfaces and chart grid colors.
+
+
+## Bổ sung: runtime bluesky / infra — 07/11/2026
+
+Các mục phía trên được giữ nguyên. Phần bổ sung này mô tả cấu hình và lệnh chạy hiện hành sau khi tách FE, BE, DB.
+
+React/TypeScript/Vite built into a separate Nginx frontend image. Project bluesky contains frontend/backend/db, each independently logged/restarted. Open http://localhost:3000. Nginx supports SPA deep links and proxies /api without SPA fallback, resolving backend IP changes via Docker DNS.
+
+```sh
+# From repository root
+docker compose up -d --build --wait
+docker compose logs -f frontend
+docker buildx build --load --target test -t bluesky-frontend:test dashboard
+```
+
+Source follows app/providers/router/layouts, feature modules, shared components and lib/http.ts. Navy-black tokens apply to auth, workspace and analytical views. BR1 fixture metrics/evidence are marked synthetic; other BR routes remain placeholders. Same-origin session cookies, memory-only CSRF and server authorization remain in place.
+
+Optional dev: Node22.12+, npm ci then npm run dev. The dev server alone does not include API/pipeline. Runtime/browser verification is infra/tests/test_split_runtime.py with dashboard/e2e/split-runtime.mjs.
+
+## Bổ sung: format và kiểm tra code — 07/11/2026
+
+Cài dependencies bằng `npm ci` trong `dashboard` trước khi mở TypeScript/React trong IDE. Nếu thiếu `node_modules`, editor có thể báo `JSX.IntrinsicElements` hoặc không tìm thấy `react/jsx-runtime`; không khai báo JSX thành `any` để bỏ qua lỗi. Nếu editor vẫn giữ lỗi sau khi cài, chạy **TypeScript: Restart TS Server**.
+
+- `npm run format`: định dạng TS/TSX, E2E, CSS và cấu hình bằng Prettier.
+- `npm run format:check`: kiểm tra định dạng mà không sửa file.
+- `npm run lint`: kiểm tra ESLint, gồm một statement mỗi dòng và dùng template literal khi ghép chuỗi.
+- `npm run typecheck`: kiểm tra TypeScript và React typings.
+- `npm test` và `npm run build`: kiểm tra hành vi và production build.
+
+Prettier dùng thụt dòng 2 spaces, single quotes, semicolon và độ rộng mục tiêu 80 cột. README/AGENTS được loại khỏi formatter để giữ nguyên tài liệu cũ.
+
+## Application language convention — 2026-11-07
+
+English is the default language for all dashboard UI, descriptions, accessibility labels, loading/empty states, and application error messages. Use English for new features and test selectors. The document language is `en`; formatted chart timestamps use `en-US` with the selected IANA timezone. User-entered content and real source posts retain their original languages. Documentation may remain Vietnamese.

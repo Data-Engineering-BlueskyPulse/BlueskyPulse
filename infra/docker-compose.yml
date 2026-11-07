@@ -1,63 +1,13 @@
+name: infra
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 services:
-  # App metadata/session uses PostgreSQL schema app.
-  backend:
-    profiles: ["app"]
-    image: blueskypulse-backend:local
-    environment:
-      APP_ANALYTICS_MODE: ${APP_ANALYTICS_MODE:-live}
-      APP_DB_URL: ${APP_DB_URL:-jdbc:postgresql://postgres:5432/bluesky?currentSchema=app}
-      APP_DB_USERNAME: ${APP_DB_USERNAME:-bluesky}
-      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-bluesky}
-      APP_SESSION_COOKIE_SECURE: ${APP_SESSION_COOKIE_SECURE:-false}
-    depends_on:
-      postgres:
-        condition: service_healthy
-    build:
-      context: ../backend
-      dockerfile: Dockerfile
-    init: true
-    restart: unless-stopped
-    stop_grace_period: 30s
-    healthcheck:
-      test: ["CMD", "curl", "--fail", "--silent", "--max-time", "3", "http://localhost:8080/actuator/health/liveness"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
-  dashboard:
-    profiles: ["app"]
-    image: blueskypulse-dashboard:local
-    build:
-      context: ../dashboard
-      dockerfile: Dockerfile
-    init: true
-    restart: unless-stopped
-    stop_grace_period: 30s
-    depends_on:
-      backend:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${DASHBOARD_PORT:-3000}:80"
-    healthcheck:
-      test: ["CMD", "wget", "--quiet", "--tries=1", "--timeout=3", "--spider", "http://127.0.0.1/healthz"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
-
   # ─── PostgreSQL 16 ──────────────────────────────────────────────────────────
   postgres:
+    logging: *logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -76,9 +26,11 @@ services:
 
   # ─── Kafka (KRaft, single broker) ───────────────────────────────────────────
   kafka:
+    logging: *logging
     image: apache/kafka:3.8.0
     restart: unless-stopped
     environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
@@ -113,6 +65,7 @@ services:
 
   # ─── Kafka topic initialiser ─────────────────────────────────────────────────
   kafka-init:
+    profiles: ["init"]
     image: apache/kafka:3.8.0
     depends_on:
       kafka:
@@ -144,11 +97,13 @@ services:
 
   # ─── kafka-ui (optional, convenient for development) ────────────────────────
   kafka-ui:
+    logging: *logging
+    profiles: ["tools"]
     image: provectuslabs/kafka-ui:latest
     restart: unless-stopped
     depends_on:
-      kafka-init:
-        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -157,6 +112,7 @@ services:
 
   # ─── ClickHouse (local analytical storage) ──────────────────────────────────
   clickhouse:
+    logging: *logging
     image: clickhouse/clickhouse-server:26.8.36.3@sha256:d426d2f612e1e189c90f9a3f8dcd85a03c6851273833817a296bb327e63aa7a7
     restart: unless-stopped
     environment:
@@ -182,7 +138,8 @@ services:
 
   # Realtime collector running on Linux.
   collector:
-    profiles: ["collector"]
+    logging: *logging
+    profiles: ["tools"]
     image: blueskypulse-collector:local
     build:
       context: ../collector
@@ -193,8 +150,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
       POSTGRES_DSN: postgresql://bluesky:bluesky@postgres:5432/bluesky
@@ -208,7 +165,8 @@ services:
 
   # Linux runtime avoids native Hadoop requirements on Windows.
   processing:
-    profiles: ["processing"]
+    logging: *logging
+    profiles: ["tools"]
     image: blueskypulse-processing:local
     build:
       context: ../processing
@@ -222,8 +180,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
       clickhouse:
         condition: service_healthy
     environment:

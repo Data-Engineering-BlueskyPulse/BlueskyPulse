@@ -9,42 +9,49 @@ import vn.blueskypulse.backend.modules.permission.repository.MembershipRepositor
 
 @Service
 public class WorkspaceAccess {
-    private final MembershipRepository memberships;
-    private final PermissionPolicy policy;
+  private final MembershipRepository memberships;
+  private final PermissionPolicy policy;
 
-    public WorkspaceAccess(MembershipRepository memberships, PermissionPolicy policy) {
-        this.memberships = memberships;
-        this.policy = policy;
-    }
+  public WorkspaceAccess(MembershipRepository memberships, PermissionPolicy policy) {
+    this.memberships = memberships;
+    this.policy = policy;
+  }
 
-    public Optional<MembershipDto> membership(UUID user) {
-        return memberships.membership(user).map(m -> new MembershipDto(m.workspaceId(), m.role(),
-                policy.effective(m.role(), memberships.overrides(m.id()))
-                        .stream().map(Permission::code).toList()));
-    }
+  public Optional<MembershipDto> membership(UUID user) {
+    return memberships
+        .membership(user)
+        .map(
+            m ->
+                new MembershipDto(
+                    m.workspaceId(),
+                    m.role(),
+                    policy.effective(m.role(), memberships.overrides(m.id())).stream()
+                        .map(Permission::code)
+                        .toList()));
+  }
 
-    public MembershipDto current(UUID user) {
-        return membership(user).orElseThrow(() ->
-                new ApiException(404, "WORKSPACE_NOT_FOUND", "Chưa có workspace."));
-    }
+  public MembershipDto current(UUID user) {
+    return membership(user)
+        .orElseThrow(() -> new ApiException(404, "WORKSPACE_NOT_FOUND", "No workspace found."));
+  }
 
-    public MembershipDto require(UUID user, Permission permission) {
-        var membership = current(user);
-        if (!membership.effective_permissions().contains(permission.code())) {
-            throw forbidden();
-        }
-        return membership;
+  public MembershipDto require(UUID user, Permission permission) {
+    var membership = current(user);
+    if (!membership.effective_permissions().contains(permission.code())) {
+      throw forbidden();
     }
+    return membership;
+  }
 
-    public MembershipDto require(UUID user, UUID workspace, Permission permission) {
-        var membership = require(user, permission);
-        if (!membership.id().equals(workspace)) {
-            throw forbidden();
-        }
-        return membership;
+  public MembershipDto require(UUID user, UUID workspace, Permission permission) {
+    var membership = require(user, permission);
+    if (!membership.id().equals(workspace)) {
+      throw forbidden();
     }
+    return membership;
+  }
 
-    private ApiException forbidden() {
-        return new ApiException(403, "FORBIDDEN", "Bạn không có quyền thực hiện thao tác này.");
-    }
+  private ApiException forbidden() {
+    return new ApiException(403, "FORBIDDEN", "You do not have permission to perform this action.");
+  }
 }

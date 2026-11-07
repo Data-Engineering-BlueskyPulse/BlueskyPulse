@@ -1,0 +1,17 @@
+{
+  "project": "infra",
+  "service": "infra",
+  "container": "infra-app",
+  "command": "docker compose up -d infra",
+  "root_compose_include": true,
+  "build_context": "repository root",
+  "readiness": "PASS",
+  "old_account_login": "PASS",
+  "data_copy_byte_comparison": "PASS",
+  "volume": "infra_application-data",
+  "prior_volumes_preserved": [
+    "blueskypulse_app-data",
+    "infra_app-data"
+  ],
+  "published_port": 3000
+}

@@ -5,7 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
 public class BlueskyPulseApplication {
-    public static void main(String[] args) {
-        SpringApplication.run(BlueskyPulseApplication.class, args);
-    }
+  public static void main(String[] args) {
+    SpringApplication.run(BlueskyPulseApplication.class, args);
+  }
 }

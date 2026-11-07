@@ -210,3 +210,84 @@ No `down -v`, volume prune, collector replay or rollup rebuild is part of this w
 ## Feature03 BR1
 
 `APP_ANALYTICS_MODE=live` is the default and reports SOURCE_NOT_CONNECTED. Set `APP_ANALYTICS_MODE=fixture` explicitly on the backend to serve the marked BR1 demo. Fixture bounds are 2026-10-26 to 2026-11-02 UTC; default window is the last24 hours of those bounds, independent of the machine date. Synthetic posts never enter PG/ClickHouse, and pipeline binding stays pending. No live adapter is implemented yet.
+
+
+## Bổ sung: runtime bluesky / infra — 07/11/2026
+
+Các mục phía trên được giữ nguyên. Phần bổ sung này mô tả cấu hình và lệnh chạy hiện hành sau khi tách FE, BE, DB.
+
+The latest user decision separates FE, BE and DB for debugging. Group **bluesky** is the app; group **infra** is the data plane. Root compose.yml includes docker-compose.app.yml; infra/docker-compose.yml defines the data plane.
+
+### App (three containers)
+
+```sh
+# repository root
+docker compose up -d --build --wait
+docker compose ps
+docker compose logs -f frontend
+docker compose logs -f backend
+docker compose logs -f db
+```
+
+Frontend serves port3000; backend and app PostgreSQL are private to the project network. FE proxies /api to backend with dynamic DNS and an8s read timeout (DB timeout5s). Missing API/assets do not fall back to SPA HTML. Backend uses Flyway schema app and JDBC sessions, PBKDF2/CSRF/workspace permissions as before.
+
+DB data persists in bluesky_app-postgres. APP_POSTGRES_PASSWORD sets its local password (defaultbluesky); retain it across restarts. APP_ANALYTICS_MODE=fixture shows explicitly marked synthetic data, live returns source-not-connected. No Redis is needed.
+
+```sh
+docker compose restart frontend
+docker compose restart backend
+docker compose exec db psql -U bluesky -d bluesky
+```
+
+### Data infrastructure and flow
+
+One helper starts both groups:
+
+```sh
+./infra/up.sh
+```
+
+It starts PG/Kafka/ClickHouse, runs kafka-init once with --rm/if-not-exists, starts the tools profile, then the app. Or control data services independently:
+
+```sh
+docker compose --env-file .env -f infra/docker-compose.yml up -d --wait postgres kafka clickhouse
+docker compose --env-file .env -f infra/docker-compose.yml --profile init run --rm --no-deps kafka-init
+docker compose --env-file .env -f infra/docker-compose.yml --profile tools up -d collector processing kafka-ui
+```
+
+- Kafka UI http://localhost:8080: raw topics/partitions.
+- ClickHouse HTTP http://localhost:8123: stored normalized/rollup data.
+- Pipeline PostgreSQL localhost5432: jobs/dictionaries, separate from the app DB.
+- Processing Bronze/checkpoints remain under processing/data.
+
+```sh
+docker compose --env-file .env -f infra/docker-compose.yml --profile tools logs -f collector
+docker compose --env-file .env -f infra/docker-compose.yml --profile tools logs -f processing
+docker compose --env-file .env -f infra/docker-compose.yml logs -f kafka clickhouse postgres
+docker compose --env-file .env -f infra/docker-compose.yml exec clickhouse sh -c 'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" --query "SELECT count() FROM post_changes"'
+```
+
+Collector and processing use sleep infinity so container startup does not create jobs, consume/replay Kafka or rebuild rollups. To run actual collection/processing, use the CLI workflow in collector/README.md and processing/README.md, substituting this Compose file. Inspect existing job/checkpoint/offset state before starting. No live job was started during this migration. UI3000 remains fixture until a scoped live adapter is implemented.
+
+### What was optimized / what stays separate
+
+- Kafka init is a temporary task, not a persistent extra container. Tools are optional via profile; starting just app needs no data services. Kafka heap is bounded256–512MB; app FE128MB/BE768MB/DB256MB with log rotation.
+- Keep Kafka and ClickHouse separate because they are independent stateful stores. Keep collector and processing separate because logs, retry and Spark restart should be independent. Combining them under one supervisor would reduce visible container count while coupling failures and not removing compute work.
+- Keep app DB separate from pipeline DB for lifecycle/log isolation. A shared PG server with two databases could save one container, but app/pipeline restarts would be coupled; it is not selected for the current debugging requirement.
+
+### Test
+
+```sh
+docker buildx build --load --target test -t bluesky-backend:test backend
+docker compose --env-file .env -f infra/docker-compose.test.yml run --rm backend-tests
+docker buildx build --load --target test -t bluesky-frontend:test dashboard
+docker compose --env-file .env -f infra/docker-compose.test.yml --profile runtime up -d --no-build --wait db backend frontend
+python3 infra/tests/test_split_runtime.py --browser-tools /private/tmp/blueskypulse-browser
+docker compose --env-file .env -f infra/docker-compose.test.yml --profile runtime --profile test down
+```
+
+Tests use bluesky-test with a PostgreSQL tmpfs and no host ports; they never point at app/infra data. Browser tooling is Playwright1.56.1 in the supplied tools directory, image pinned in runner. See verification for actual runs. Old monolith/PG-Nginx runners target older topology and are historical.
+
+### Data safety and history
+
+H2 was frozen and copied to private data/backups/split-runtime, then all eight tables exported and imported transactionally into new app PG. Counts/password/original workspace were verified. H2 volumes including infra_application-data, the earlier PG backups, infra_postgres-data/infra_kafka-data/infra_clickhouse-data and processing checkpoints remain. No volume prune/delete, replay/backfill or rollup rebuild was performed. Do not use down -v for app/data upgrades.

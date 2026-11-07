@@ -1,0 +1,68 @@
+name: bluesky
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  frontend:
+    image: bluesky-frontend:local
+    build:
+      context: ../dashboard
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3000}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+  backend:
+    image: bluesky-backend:local
+    build:
+      context: ../backend
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70.0
+      APP_DB_URL: jdbc:postgresql://db:5432/bluesky?currentSchema=app
+      APP_DB_USERNAME: bluesky
+      APP_DB_PASSWORD: ${APP_POSTGRES_PASSWORD:-bluesky}
+      APP_ANALYTICS_MODE: ${APP_ANALYTICS_MODE:-fixture}
+      APP_SESSION_COOKIE_SECURE: ${APP_SESSION_COOKIE_SECURE:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 768m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 6s
+      retries: 20
+    logging: *logging
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bluesky
+      POSTGRES_USER: bluesky
+      POSTGRES_PASSWORD: ${APP_POSTGRES_PASSWORD:-bluesky}
+    volumes:
+      - app-postgres:/var/lib/postgresql/data
+    mem_limit: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bluesky -d bluesky"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    logging: *logging
+volumes:
+  app-postgres:

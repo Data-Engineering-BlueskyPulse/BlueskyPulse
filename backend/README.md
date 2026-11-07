@@ -31,3 +31,39 @@ See [feature 02 contract](../docs/features/02-account-workspace/2-contract.md) a
 ## Feature03 BR1
 
 `APP_ANALYTICS_MODE=live` is the default and reports SOURCE_NOT_CONNECTED. Set `APP_ANALYTICS_MODE=fixture` explicitly on the backend to serve the marked BR1 demo. Fixture bounds are 2026-10-26 to 2026-11-02 UTC; default window is the last24 hours of those bounds, independent of the machine date. Synthetic posts never enter PG/ClickHouse, and pipeline binding stays pending. No live adapter is implemented yet.
+
+
+## Bổ sung: runtime bluesky / infra — 07/11/2026
+
+Các mục phía trên được giữ nguyên. Phần bổ sung này mô tả cấu hình và lệnh chạy hiện hành sau khi tách FE, BE, DB.
+
+Spring Boot3.5/Java21 API in project bluesky, separate from frontend and PostgreSQL. Source modules cover auth/user/workspace/permissions/analytics/BR1. PostgreSQL is the runtime database; H2 remains test-only for optional host tests. Flyway vendor-specific migrations preserve the PostgreSQL V1 unchanged. App schema/session storage is separate from infra pipeline jobs/dictionaries.
+
+From repository root:
+
+```sh
+docker compose up -d --build --wait
+docker compose logs -f backend
+docker buildx build --load --target test -t bluesky-backend:test backend
+docker compose --env-file .env -f infra/docker-compose.test.yml run --rm backend-tests
+```
+
+Backend has no host port by default; frontend proxies same-origin /api to internal8080. No SPA/static fallback exists in the API container. Authentication remains PBKDF2, rotated JDBC session, HttpOnly/SameSite cookie, CSRF and fresh membership permissions. Readiness checks DB; liveness is process-only. DB errors return JSON503 before frontend proxy timeout.
+
+Default app URL is jdbc:postgresql://db:5432/bluesky?currentSchema=app. APP_ANALYTICS_MODE=fixture serves fixed marked BR1 data; live mode remains unavailable until a scoped adapter exists. No app data is implicitly fetched from infra ClickHouse.
+
+## Bổ sung: format Java — 07/11/2026
+
+Java dùng Spotless Maven plugin và Google Java Format; ESLint áp dụng cho JavaScript/TypeScript ở dashboard.
+
+Chạy từ `backend` với Java 21 và Maven:
+
+- `mvn spotless:apply`: định dạng source Java và Java test.
+- `mvn spotless:check`: kiểm tra định dạng mà không sửa file.
+- `mvn test`: chạy kiểm thử backend; cấu hình test mặc định dùng H2 riêng.
+
+Formatter không sửa SQL migration hoặc nội dung tài liệu cũ.
+
+## Application language convention — 2026-11-07
+
+All application error messages and field validation messages must be written in English, including authentication, authorization, session, availability, and analytics errors. Keep API error codes and HTTP statuses stable. Do not translate user-entered content or real source posts. English demo posts use matching `en` language metadata. Documentation may remain Vietnamese.
