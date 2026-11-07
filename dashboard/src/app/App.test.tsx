@@ -1,8 +1,17 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
+
+import {
+  defaultPreferences,
+  savePreferences,
+} from '../features/preferences/lib/preferences-storage';
+beforeEach(() => {
+  localStorage.clear();
+  savePreferences('user', 'ws', defaultPreferences());
+});
 
 const healthy = { status: 'UP', service: 'blueskypulse-backend' };
 const response = () => new Response(JSON.stringify(healthy));
@@ -155,4 +164,67 @@ describe('foundation shell', () => {
     view.unmount();
     expect(requestSignal!.aborted).toBe(true);
   });
+});
+
+it('onboards a new analytics reader and can reopen preferences after skipping', async () => {
+  localStorage.clear();
+  mockFetch(vi.fn().mockResolvedValue(response()));
+  renderApp();
+  await screen.findByRole('heading', { name: 'Viewing preferences' });
+  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+  await screen.findByRole('heading', { name: 'Overview' });
+  await userEvent.click(
+    screen.getByRole('link', { name: 'Viewing preferences' }),
+  );
+  expect(
+    await screen.findByRole('heading', { name: 'Viewing preferences' }),
+  ).toBeVisible();
+});
+
+it('keeps preferences usable when catalogue 403 persists after a valid session', async () => {
+  let sessionRequests = 0;
+  let catalogueRequests = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.endsWith('/auth/me')) {
+        sessionRequests++;
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'user',
+              email: 'user@example.com',
+              display_name: 'User',
+            },
+            workspace,
+          }),
+        );
+      }
+      if (url.endsWith('/workspace'))
+        return new Response(JSON.stringify(workspace));
+      if (url.endsWith('/analytics/meta')) {
+        catalogueRequests++;
+        return new Response(
+          JSON.stringify({
+            code: 'FORBIDDEN',
+            message: 'Catalogue access denied.',
+          }),
+          { status: 403 },
+        );
+      }
+      return response();
+    }),
+  );
+  renderApp('/preferences');
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    'Catalogue access denied.',
+  );
+  await userEvent.clear(screen.getByLabelText('Display timezone'));
+  await userEvent.type(screen.getByLabelText('Display timezone'), 'UTC');
+  await userEvent.click(
+    screen.getByRole('button', { name: 'Save preferences' }),
+  );
+  expect(screen.getByText('Preferences saved.', { exact: true })).toBeVisible();
+  expect(sessionRequests).toBe(1);
+  expect(catalogueRequests).toBe(1);
 });

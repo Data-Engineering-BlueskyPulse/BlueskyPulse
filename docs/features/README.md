@@ -36,3 +36,27 @@ Feature 03 đã commit `1edc24b` (sau simplify/dark UI).
 [Split runtime](03b-split-runtime/plan.md), [verification](03b-split-runtime/verification.md): project bluesky gồm FE/BE/PG riêng, project infra giữ data stores và tools. Root compose up chạy app; ./infra/up.sh chạy cảhai nhóm. Bản [03a monolith](03a-modular-runtime/plan.md) là lịch sử đã được thay thế theo yêu cầu tách log. Chưa commit runtime mới.
 
 Quy ước tài liệu theo yêu cầu của anh: giữ nguyên nội dung cũ trong tài liệu dùng chung hoặc của người khác; cập nhật mới thêm ở cuối file. Tài liệu feature mới tiếp tục đặt trong folder riêng.
+
+## Bổ sung tiến độ — feature04
+
+Runtime tách FE/BE/DB, format/English UI và clean-code đã commit `9c8895f`. Feature tiếp theo là [04 — Onboarding và quản lý cấu hình](04-onboarding-configuration/0-idea.md); đã lập requirements, contract và plan BE/FE/infra, chờ anh duyệt. Đề xuất quản lý cấu hình nháp theo workspace vì dictionary pipeline hiện chưa có tenant scope; chưa triển khai code. Ngôn ngữ mặc định app từ đây là English.
+
+### Feature04 — phạm vi đã chốt và bắt đầu implement
+
+Shared analytics catalogue + onboarding/viewing preferences riêng theo user/workspace; không pipeline riêng, không draft-configuration CRUD. Plan được anh duyệt sau trao đổi: [2-plan-preferences](04-onboarding-configuration/2-plan-preferences.md). Đang implement; chưa simplify/test nghiệm thu/commit.
+
+### Feature04 — simplify complete
+
+Preferences implementation đã simplify/clean-code review;47 kiểm tra hiện có và preview mục tiêu pass, không sửa test/E2E trong khâu này. [Báo cáo](04-onboarding-configuration/5-simplify.md). Chờ anh duyệt sang test nghiệm thu; chưa commit.
+
+### Feature04 — test acceptance complete
+
+48 frontend tests + format/lint/typecheck/build pass. E2E hai tài khoản, lỗi storage/catalogue và hồi quy restart BE/DB outage/session recovery pass. [Báo cáo nghiệm thu](04-onboarding-configuration/4-verification.md). Chưa commit, chờ anh duyệt; app chính chưa redeploy.
+
+### Feature04 — review/fix complete, 08/11/2026
+
+Review Standards/Spec đã xử lý4 concern (P1/P2/P3);54 frontend tests + format/lint/typecheck/build và3 suite E2E pass. [Review report](04-onboarding-configuration/6-code-review-2026-11-08.md). Chưa commit hoặc redeploy app chính.
+
+### Dashboard naming theo tư duy app
+
+Source hiện tại dùng `features/topics`, `TopicActivityPage`, `PostVolumeChart/Table/Filters`, `TopicMetrics`, `TopicRankingList`, `PostEvidenceDrawer`; shared chart/metric ở `components/charts` và `components/data-display`. Không đặt tên feature/component theo BR; BR chỉ là đối chiếu contract/backend/tài liệu. [Mapping và kiểm chứng](04-onboarding-configuration/7-dashboard-app-structure.md).57 tests +3 suite E2E pass; chưa commit.

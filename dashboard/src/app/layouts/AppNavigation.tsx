@@ -40,9 +40,11 @@ export function AppNavigation({ permissions }: { permissions: string[] }) {
                 {item.mark}
               </span>
               <span>{item.label}</span>
-              {item.br && <small>{item.br}</small>}
             </NavLink>
           ))}
+        <NavLink to="/preferences" onClick={() => setIsMenuOpen(false)}>
+          Viewing preferences
+        </NavLink>
         {permissions.includes('workspace.read') && (
           <NavLink
             to="/workspace/settings"

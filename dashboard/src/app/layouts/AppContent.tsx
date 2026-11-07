@@ -1,5 +1,7 @@
-import { Link } from 'react-router';
-import { Br1Page } from '../../features/br1/pages/Br1Page';
+import { Link, Navigate } from 'react-router';
+import { ViewingPreferencesPage } from '../../features/preferences/pages/ViewingPreferencesPage';
+import { useViewingPreferences } from '../../features/preferences/hooks/preferences-context';
+import { TopicActivityPage } from '../../features/topics/pages/TopicActivityPage';
 import { WorkspaceSettingsPage } from '../../features/workspace/pages/WorkspaceSettingsPage';
 import {
   canAccessPage,
@@ -14,6 +16,19 @@ export function AppContent({
   pathname: string;
   permissions: string[];
 }) {
+  const preferences = useViewingPreferences();
+  if (pathname === '/onboarding' && preferences?.preferences)
+    return <Navigate to="/" replace />;
+  const needsOnboarding =
+    preferences?.preferences === null &&
+    permissions.includes('analytics.read') &&
+    ['/', '/topics', '/onboarding'].includes(pathname);
+  if (
+    pathname === '/preferences' ||
+    pathname === '/onboarding' ||
+    needsOnboarding
+  )
+    return <ViewingPreferencesPage permissions={permissions} />;
   if (pathname === '/workspace/settings') return <WorkspaceSettingsPage />;
 
   const page = navigationPages.find((item) => item.path === pathname);
@@ -25,7 +40,7 @@ export function AppContent({
       </section>
     );
   }
-  if (pathname === '/topics') return <Br1Page />;
+  if (pathname === '/topics') return <TopicActivityPage />;
 
   return <PagePlaceholder page={page} />;
 }
@@ -36,7 +51,6 @@ function PagePlaceholder({ page }: { page?: NavigationPage }) {
       <header className="page-heading">
         <div className="page-title">
           <h1>{page?.label ?? 'Page not found'}</h1>
-          {page?.br && <span className="br-label">{page.br}</span>}
         </div>
         <p>
           {page?.description ?? 'This URL does not exist in the application.'}

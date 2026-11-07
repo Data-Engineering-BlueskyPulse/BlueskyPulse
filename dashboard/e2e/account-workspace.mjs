@@ -64,8 +64,18 @@ async function account(page, suffix) {
   await page
     .getByRole('button', { name: 'Create workspace', exact: true })
     .click();
+  await page
+    .getByRole('heading', { name: 'Viewing preferences', exact: true })
+    .waitFor();
+  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
-  assert.equal(await page.evaluate(() => localStorage.length), 0);
+  assert(
+    await page.evaluate(() =>
+      Object.keys(localStorage).every((key) =>
+        key.startsWith('blueskypulse:view:v1:'),
+      ),
+    ),
+  );
   assert(!page.url().includes(password));
   const session = JSON.parse((await api(page, '/auth/me')).body);
   return { user: session.user.id, workspace: session.workspace.id };

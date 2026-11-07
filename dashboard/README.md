@@ -70,3 +70,40 @@ Prettier dùng thụt dòng 2 spaces, single quotes, semicolon và độ rộng 
 ## Application language convention — 2026-11-07
 
 English is the default language for all dashboard UI, descriptions, accessibility labels, loading/empty states, and application error messages. Use English for new features and test selectors. The document language is `en`; formatted chart timestamps use `en-US` with the selected IANA timezone. User-entered content and real source posts retain their original languages. Documentation may remain Vietnamese.
+
+## Current source architecture — product modules, 2026-11-08
+
+This section supersedes earlier source-directory examples that mention `features/br1`. Application code is named after product screens and behavior, rather than business requirement numbers.
+
+```text
+src/
+  app/                          # providers, routes, layouts and navigation
+  components/
+    charts/TimeSeriesChart.tsx   # aligned time-series rendering, gaps and legend
+    data-display/MetricCard.tsx  # presentation of one metric
+    shared/FormFeedback.tsx
+  features/
+    auth/
+    workspace/
+    health/
+    preferences/                # personal viewing choices and onboarding
+    topics/
+      pages/TopicActivityPage.tsx
+      hooks/useTopicActivity.ts
+      api/topic-activity.api.ts
+      types/topic-activity.types.ts
+      components/
+        PostVolumeChart.tsx
+        PostVolumeFilters.tsx
+        PostVolumeTable.tsx
+        TopicMetrics.tsx
+        TopicRankingList.tsx
+        PostEvidenceDrawer.tsx
+      lib/viewing-preferences.ts
+```
+
+Shared components accept presentation data and callbacks; they do not import feature APIs or know topic/evidence rules. `PostVolumeChart` adapts topic buckets and evidence permissions to `TimeSeriesChart`. The chart uses an ordered, aligned, evenly spaced grid of nonnegative values; nulls are gaps, not zeroes. `TopicMetrics` supplies units and coverage labels to `MetricCard`.
+
+Backend `/analytics/br1/...` URLs and the wire capability `br1` remain compatible at the HTTP adapter. The application-facing capability is `post_volume`. BR1–BR6 remain documentation/query-contract references; they are absent from user-facing navigation and component names. Do not create empty modules or generic chart frameworks for unimplemented screens. Future feature directories should use product concepts such as watchlists, posts, languages, activity and authors.
+
+The topic activity browser script is `dashboard/e2e/topic-activity.mjs`; historical reports and artifact paths remain preserved.

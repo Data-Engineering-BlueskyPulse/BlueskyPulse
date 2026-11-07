@@ -116,6 +116,7 @@ def parse_arguments():
     parser.add_argument("--docker-config")
     parser.add_argument("--docker-host")
     parser.add_argument("--browser-tools", type=Path, required=True)
+    parser.add_argument("--evidence-directory", type=Path)
     return parser.parse_args()
 
 
@@ -126,7 +127,10 @@ def main():
         docker_command += ["--config", arguments.docker_config]
     if arguments.docker_host:
         docker_command += ["--host", arguments.docker_host]
-    evidence_directory = ROOT / "docs/features/03b-split-runtime/evidence"
+    evidence_directory = (
+        arguments.evidence_directory
+        or ROOT / "docs/features/03b-split-runtime/evidence"
+    )
     coordinator = SplitRuntimeCoordinator(docker_command, evidence_directory)
     coordinator.validate_isolation()
     evidence_directory.mkdir(parents=True, exist_ok=True)

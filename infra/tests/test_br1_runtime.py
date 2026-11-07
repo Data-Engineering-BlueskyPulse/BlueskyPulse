@@ -48,7 +48,7 @@ def main():
         raise AssertionError('Proxy did not recover after mode switch')
 
     container = PROJECT + '-br1-browser'
-    cmd = docker + ['run', '--rm', '--name', container, '--network', PROJECT + '_default', '-v', f'{args.browser_tools.resolve()}:/tools:ro', '-v', f'{ROOT / "dashboard/e2e"}:/tests:ro', '-v', f'{out}:/evidence', IMAGE, 'node', '/tests/br1.mjs']
+    cmd = docker + ['run', '--rm', '--name', container, '--network', PROJECT + '_default', '-v', f'{args.browser_tools.resolve()}:/tools:ro', '-v', f'{ROOT / "dashboard/e2e"}:/tests:ro', '-v', f'{out}:/evidence', IMAGE, 'node', '/tests/topic-activity.mjs']
     process = subprocess.Popen(cmd)
     completed = set()
     try:

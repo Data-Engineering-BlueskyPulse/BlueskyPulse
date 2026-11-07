@@ -40,7 +40,7 @@ async function phase(name) {
   try {
     const email = `split-${Date.now()}@example.com`;
     const password = 'Split runtime password 123!';
-    const summaryCount = page.locator('.br1-summary strong');
+    const summaryCount = page.locator('.topic-metrics strong');
 
     // Register: create a unique account for this acceptance run.
     await page.goto(`${baseUrl}/register`);
@@ -65,10 +65,16 @@ async function phase(name) {
       .getByRole('button', { name: 'Create workspace', exact: true })
       .click();
     await page
+      .getByRole('heading', { name: 'Viewing preferences', exact: true })
+      .waitFor();
+    await page
+      .getByRole('button', { name: 'Skip for now', exact: true })
+      .click();
+    await page
       .getByRole('heading', { name: 'Overview', exact: true })
       .waitFor();
 
-    // BR1: verify the fixture count through a direct dashboard URL.
+    // topic activity: verify the fixture count through a direct dashboard URL.
     await page.goto(`${baseUrl}/topics`);
     await summaryCount.waitFor();
     assert.equal(await summaryCount.innerText(), '5');
@@ -149,7 +155,7 @@ async function phase(name) {
       result: 'PASS',
       checks: [
         'register/login/workspace',
-        'BR1 deep-link/evidence',
+        'topic activity deep-link/evidence',
         'backend restart and proxy recovery',
         'PG outage JSON503 and session recovery',
         'mobile dark UI',
