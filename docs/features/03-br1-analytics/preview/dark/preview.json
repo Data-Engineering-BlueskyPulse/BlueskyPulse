@@ -1,9 +1,0 @@
-{
-  "stage": "implement preview, not final acceptance",
-  "flow": "register-login-create-update-reload-logout",
-  "viewports": [
-    1440,
-    375
-  ],
-  "errors": []
-}
