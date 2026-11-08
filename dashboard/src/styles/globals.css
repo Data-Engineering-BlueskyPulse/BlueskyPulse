@@ -1063,3 +1063,126 @@ input[type='checkbox'] {
   align-self: end;
   min-height: 44px;
 }
+
+/* Activity hour cells retain readable targets inside a scrolling panel. */
+.activity-hours-page {
+  min-width: 0;
+}
+.activity-hours-page > * {
+  margin-bottom: 1.5rem;
+}
+.hours-summary {
+  overflow-wrap: anywhere;
+}
+.hours-grid-scroll,
+.hours-table-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.hours-grid {
+  display: grid;
+  grid-template-columns: 4rem repeat(24, minmax(44px, 1fr));
+  min-width: 1120px;
+  gap: 3px;
+}
+.hours-grid-row {
+  display: contents;
+}
+.hour-axis,
+.hour-day {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+}
+.hour-cell {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  background: color-mix(
+    in srgb,
+    var(--accent) calc(var(--heat-strength) * 45%),
+    var(--surface)
+  );
+  font-size: 0.7rem;
+}
+.hour-cell.hour-missing {
+  background: var(--canvas);
+  color: var(--muted);
+  border-style: dashed;
+}
+.hours-filter-submit {
+  align-self: end;
+  min-height: 44px;
+}
+.hours-table-scroll table {
+  width: 100%;
+  min-width: 950px;
+  border-collapse: collapse;
+  text-align: left;
+}
+.hours-table-scroll th,
+.hours-table-scroll td {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.hours-table-scroll td {
+  overflow-wrap: anywhere;
+}
+.hours-raw-table summary {
+  cursor: pointer;
+  padding: 1rem;
+  min-height: 44px;
+}
+.hours-occurrence-dialog {
+  width: min(1100px, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1.5rem;
+}
+.hours-occurrence-dialog::backdrop {
+  background: rgb(0 0 0 / 70%);
+}
+.hours-occurrence-dialog header {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  align-items: center;
+}
+.hours-occurrence-dialog p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .hours-occurrence-dialog {
+    padding: 1rem;
+  }
+  .hours-occurrence-dialog header {
+    align-items: start;
+    flex-direction: column;
+  }
+}
+
+.hours-occurrence-dialog {
+  overscroll-behavior: contain;
+}
+.hour-cell {
+  touch-action: manipulation;
+  font-variant-numeric: tabular-nums;
+}
+.hour-cell:hover {
+  border-color: var(--accent);
+}
+.hours-grid {
+  padding: 3px;
+}
+.hours-table-scroll td {
+  font-variant-numeric: tabular-nums;
+}

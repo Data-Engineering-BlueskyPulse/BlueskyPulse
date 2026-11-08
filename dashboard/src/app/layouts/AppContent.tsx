@@ -1,3 +1,4 @@
+import { ActivityHoursPage } from '../../features/activity-hours/pages/ActivityHoursPage';
 import { Link, Navigate } from 'react-router';
 import { AuthorAnalyticsPage } from '../../features/authors/pages/AuthorAnalyticsPage';
 import { LanguageAnalyticsPage } from '../../features/languages/pages/LanguageAnalyticsPage';
@@ -48,6 +49,7 @@ export function AppContent({
   if (pathname === '/watchlist') return <WatchlistActivityPage />;
   if (pathname === '/posts') return <TopPostsPage />;
   if (pathname === '/languages') return <LanguageAnalyticsPage />;
+  if (pathname === '/hours') return <ActivityHoursPage />;
   if (pathname === '/authors') return <AuthorAnalyticsPage />;
 
   return <PagePlaceholder page={page} />;

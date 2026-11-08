@@ -49,7 +49,8 @@ function mockFetch(health: typeof fetch) {
       url.endsWith('/analytics/watchlists/meta') ||
       url.endsWith('/analytics/posts/meta') ||
       url.endsWith('/analytics/languages/meta') ||
-      url.endsWith('/analytics/authors/meta')
+      url.endsWith('/analytics/authors/meta') ||
+      url.endsWith('/analytics/activity-hours/meta')
     )
       return Promise.resolve(
         new Response(
@@ -218,7 +219,8 @@ it('keeps preferences usable when catalogue 403 persists after a valid session',
         url.endsWith('/analytics/watchlists/meta') ||
         url.endsWith('/analytics/posts/meta') ||
         url.endsWith('/analytics/languages/meta') ||
-        url.endsWith('/analytics/authors/meta')
+        url.endsWith('/analytics/authors/meta') ||
+        url.endsWith('/analytics/activity-hours/meta')
       ) {
         catalogueRequests++;
         return new Response(
@@ -335,4 +337,48 @@ it('blocks Authors before fetching its API when analytics permission is absent',
   expect(requests.some((url) => url.includes('/analytics/authors/'))).toBe(
     false,
   );
+});
+
+it('renders the Activity hours source state at the protected route', async () => {
+  mockFetch(vi.fn().mockResolvedValue(response()));
+  renderApp('/hours');
+  expect(
+    await screen.findByRole('heading', {
+      name: 'Activity coverage source is not connected',
+    }),
+  ).toBeVisible();
+  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
+});
+it('blocks Activity hours before fetching its API when analytics permission is absent', async () => {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      requests.push(url);
+      const restricted = {
+        ...workspace,
+        role: 'USER',
+        effective_permissions: ['workspace.read'],
+      };
+      if (url.endsWith('/auth/me'))
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'user',
+              email: 'user@example.com',
+              display_name: 'User',
+            },
+            workspace: restricted,
+          }),
+        );
+      if (url.endsWith('/workspace'))
+        return new Response(JSON.stringify(restricted));
+      return response();
+    }),
+  );
+  renderApp('/hours');
+  await screen.findByRole('heading', { name: 'Access denied' });
+  expect(
+    requests.some((url) => url.includes('/analytics/activity-hours/')),
+  ).toBe(false);
 });

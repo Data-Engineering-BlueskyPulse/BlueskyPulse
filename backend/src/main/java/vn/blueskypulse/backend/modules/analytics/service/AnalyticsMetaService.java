@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
+import vn.blueskypulse.backend.modules.activityhours.service.ActivityHourService;
 import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsEnvelope;
 import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsMetaData;
 import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsMetaData.*;
@@ -23,6 +24,7 @@ public class AnalyticsMetaService {
   private final LanguageAnalyticsService languages;
   private final WorkspaceAccess access;
   private final AuthorAnalyticsService authors;
+  private final ActivityHourService activityHours;
 
   public AnalyticsMetaService(
       Br1Service br1,
@@ -30,8 +32,10 @@ public class AnalyticsMetaService {
       WatchlistAnalyticsService watchlists,
       TopPostsService posts,
       LanguageAnalyticsService languages,
-      AuthorAnalyticsService authors) {
+      AuthorAnalyticsService authors,
+      ActivityHourService activityHours) {
     this.authors = authors;
+    this.activityHours = activityHours;
     this.languages = languages;
     this.posts = posts;
     this.br1 = br1;
@@ -69,7 +73,8 @@ public class AnalyticsMetaService {
                         .contains(Permission.WATCHLISTS_READ.code()),
                 posts.describe().available(),
                 languages.describe().available(),
-                authors.describe().available()),
+                authors.describe().available(),
+                activityHours.describe().available()),
             defaults,
             bounds);
     return new AnalyticsEnvelope<>(data, br1.meta(membership.id(), null));

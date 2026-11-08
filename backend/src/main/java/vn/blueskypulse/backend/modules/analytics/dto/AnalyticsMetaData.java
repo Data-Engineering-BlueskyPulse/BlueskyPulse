@@ -24,7 +24,8 @@ public record AnalyticsMetaData(
       boolean watchlists,
       boolean top_posts,
       boolean languages,
-      boolean authors) {}
+      boolean authors,
+      boolean activity_hours) {}
 
   public record Bounds(Instant from, Instant to) {}
 }
