@@ -48,7 +48,8 @@ function mockFetch(health: typeof fetch) {
       url.endsWith('/analytics/meta') ||
       url.endsWith('/analytics/watchlists/meta') ||
       url.endsWith('/analytics/posts/meta') ||
-      url.endsWith('/analytics/languages/meta')
+      url.endsWith('/analytics/languages/meta') ||
+      url.endsWith('/analytics/authors/meta')
     )
       return Promise.resolve(
         new Response(
@@ -216,7 +217,8 @@ it('keeps preferences usable when catalogue 403 persists after a valid session',
         url.endsWith('/analytics/meta') ||
         url.endsWith('/analytics/watchlists/meta') ||
         url.endsWith('/analytics/posts/meta') ||
-        url.endsWith('/analytics/languages/meta')
+        url.endsWith('/analytics/languages/meta') ||
+        url.endsWith('/analytics/authors/meta')
       ) {
         catalogueRequests++;
         return new Response(
@@ -287,6 +289,50 @@ it('blocks the languages route before fetching language data when analytics perm
     await screen.findByRole('heading', { name: 'Access denied' }),
   ).toBeVisible();
   expect(requests.some((url) => url.includes('/analytics/languages/'))).toBe(
+    false,
+  );
+});
+
+it('renders the Authors source state at the protected route', async () => {
+  mockFetch(vi.fn().mockResolvedValue(response()));
+  renderApp('/authors');
+  expect(
+    await screen.findByRole('heading', {
+      name: 'Author source is not connected',
+    }),
+  ).toBeVisible();
+  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
+});
+it('blocks Authors before fetching its API when analytics permission is absent', async () => {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      requests.push(url);
+      const restricted = {
+        ...workspace,
+        role: 'USER',
+        effective_permissions: ['workspace.read'],
+      };
+      if (url.endsWith('/auth/me'))
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'user',
+              email: 'user@example.com',
+              display_name: 'User',
+            },
+            workspace: restricted,
+          }),
+        );
+      if (url.endsWith('/workspace'))
+        return new Response(JSON.stringify(restricted));
+      return response();
+    }),
+  );
+  renderApp('/authors');
+  await screen.findByRole('heading', { name: 'Access denied' });
+  expect(requests.some((url) => url.includes('/analytics/authors/'))).toBe(
     false,
   );
 });

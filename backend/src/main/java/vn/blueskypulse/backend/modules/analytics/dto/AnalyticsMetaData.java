@@ -19,7 +19,12 @@ public record AnalyticsMetaData(
       int top_n) {}
 
   public record Capabilities(
-      boolean br1, boolean evidence, boolean watchlists, boolean top_posts, boolean languages) {}
+      boolean br1,
+      boolean evidence,
+      boolean watchlists,
+      boolean top_posts,
+      boolean languages,
+      boolean authors) {}
 
   public record Bounds(Instant from, Instant to) {}
 }

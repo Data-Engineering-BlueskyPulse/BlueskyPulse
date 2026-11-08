@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsEnvelope;
 import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsMetaData;
 import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsMetaData.*;
+import vn.blueskypulse.backend.modules.authors.service.AuthorAnalyticsService;
 import vn.blueskypulse.backend.modules.br1.service.Br1Service;
 import vn.blueskypulse.backend.modules.languages.service.LanguageAnalyticsService;
 import vn.blueskypulse.backend.modules.permission.service.Permission;
@@ -21,13 +22,16 @@ public class AnalyticsMetaService {
   private final TopPostsService posts;
   private final LanguageAnalyticsService languages;
   private final WorkspaceAccess access;
+  private final AuthorAnalyticsService authors;
 
   public AnalyticsMetaService(
       Br1Service br1,
       WorkspaceAccess access,
       WatchlistAnalyticsService watchlists,
       TopPostsService posts,
-      LanguageAnalyticsService languages) {
+      LanguageAnalyticsService languages,
+      AuthorAnalyticsService authors) {
+    this.authors = authors;
     this.languages = languages;
     this.posts = posts;
     this.br1 = br1;
@@ -64,7 +68,8 @@ public class AnalyticsMetaService {
                         .effective_permissions()
                         .contains(Permission.WATCHLISTS_READ.code()),
                 posts.describe().available(),
-                languages.describe().available()),
+                languages.describe().available(),
+                authors.describe().available()),
             defaults,
             bounds);
     return new AnalyticsEnvelope<>(data, br1.meta(membership.id(), null));
