@@ -25,6 +25,7 @@ const workspace = {
     'workspace.read',
     'workspace.update',
     'topics.read',
+    'watchlists.read',
   ],
   pipeline: { id: 'pipeline', status: 'pending' },
 };
@@ -43,7 +44,10 @@ function mockFetch(health: typeof fetch) {
           }),
         ),
       );
-    if (url.endsWith('/analytics/meta'))
+    if (
+      url.endsWith('/analytics/meta') ||
+      url.endsWith('/analytics/watchlists/meta')
+    )
       return Promise.resolve(
         new Response(
           JSON.stringify({
@@ -87,6 +91,10 @@ describe('foundation shell', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Watchlist' }),
     ).toBeVisible();
+    await screen.findByRole('heading', {
+      name: 'Watchlist source is not connected',
+    });
+    await userEvent.click(screen.getByRole('link', { name: /Languages/ }));
     expect(screen.getByText('Coming soon')).toBeVisible();
     await screen.findByText('Connected');
     expect(
@@ -202,7 +210,10 @@ it('keeps preferences usable when catalogue 403 persists after a valid session',
       }
       if (url.endsWith('/workspace'))
         return new Response(JSON.stringify(workspace));
-      if (url.endsWith('/analytics/meta')) {
+      if (
+        url.endsWith('/analytics/meta') ||
+        url.endsWith('/analytics/watchlists/meta')
+      ) {
         catalogueRequests++;
         return new Response(
           JSON.stringify({

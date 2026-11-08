@@ -107,3 +107,11 @@ Shared components accept presentation data and callbacks; they do not import fea
 Backend `/analytics/br1/...` URLs and the wire capability `br1` remain compatible at the HTTP adapter. The application-facing capability is `post_volume`. BR1–BR6 remain documentation/query-contract references; they are absent from user-facing navigation and component names. Do not create empty modules or generic chart frameworks for unimplemented screens. Future feature directories should use product concepts such as watchlists, posts, languages, activity and authors.
 
 The topic activity browser script is `dashboard/e2e/topic-activity.mjs`; historical reports and artifact paths remain preserved.
+
+## Watchlist analytics source — Feature05 (implementation)
+
+`features/watchlists` owns `WatchlistActivityPage`, source/query state, mention chart/table and matching-post evidence. `components/charts/TimeBucketBarChart` is independent of watchlist rules and APIs. `MetricCard` is reused for New mentions.
+
+The route remains `/watchlist?watchlist=<id>`. Invalid or unknown selections do not silently switch datasets. Filter edits require Apply; changing watchlist retains the applied window and preserves pending edits. Display timezone affects chart/table/evidence formatting while exact UTC boundaries remain visible. No rule/configuration writes or preference schema changes are introduced.
+
+Full acceptance and main runtime deployment follow the project's separate simplify/test/commit gates.

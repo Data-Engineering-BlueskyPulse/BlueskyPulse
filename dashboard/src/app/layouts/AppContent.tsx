@@ -1,6 +1,7 @@
 import { Link, Navigate } from 'react-router';
 import { ViewingPreferencesPage } from '../../features/preferences/pages/ViewingPreferencesPage';
 import { useViewingPreferences } from '../../features/preferences/hooks/preferences-context';
+import { WatchlistActivityPage } from '../../features/watchlists/pages/WatchlistActivityPage';
 import { TopicActivityPage } from '../../features/topics/pages/TopicActivityPage';
 import { WorkspaceSettingsPage } from '../../features/workspace/pages/WorkspaceSettingsPage';
 import {
@@ -41,6 +42,7 @@ export function AppContent({
     );
   }
   if (pathname === '/topics') return <TopicActivityPage />;
+  if (pathname === '/watchlist') return <WatchlistActivityPage />;
 
   return <PagePlaceholder page={page} />;
 }

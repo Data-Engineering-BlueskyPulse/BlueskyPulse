@@ -291,3 +291,10 @@ Tests use bluesky-test with a PostgreSQL tmpfs and no host ports; they never poi
 ### Data safety and history
 
 H2 was frozen and copied to private data/backups/split-runtime, then all eight tables exported and imported transactionally into new app PG. Counts/password/original workspace were verified. H2 volumes including infra_application-data, the earlier PG backups, infra_postgres-data/infra_kafka-data/infra_clickhouse-data and processing checkpoints remain. No volume prune/delete, replay/backfill or rollup rebuild was performed. Do not use down -v for app/data upgrades.
+
+
+## 2026-11-08 — Watchlist analytics acceptance (Feature 05)
+
+The current split-runtime coordinator is `infra/tests/test_watchlist_runtime.py`. Start the disposable runtime with `docker compose --env-file .env -f infra/docker-compose.test.yml --profile runtime up -d --build --wait db backend frontend`, then run the coordinator with `--docker-config`, `--docker-host` and `--browser-tools` paths for your machine. Browser tooling must provide Playwright 1.56.1 from `/tools/package.json`.
+
+The coordinator checks fixed project/service labels, no published ports, no persistent mounts, and tmpfs PostgreSQL before changing test-user overrides, fixture/live mode, restarting the test backend, or pausing the test DB. It cleans only the `bluesky-test` runtime afterward, without deleting volumes. Older runners above describe earlier topology; retain them as history. Feature 05 verification and screenshots are in `docs/features/05-watchlist-analytics/4-verification.md` and its `evidence/` directory. No main app or data-pipeline deployment is part of this test command.

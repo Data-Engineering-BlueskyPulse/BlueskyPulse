@@ -60,3 +60,31 @@ Review Standards/Spec đã xử lý4 concern (P1/P2/P3);54 frontend tests + form
 ### Dashboard naming theo tư duy app
 
 Source hiện tại dùng `features/topics`, `TopicActivityPage`, `PostVolumeChart/Table/Filters`, `TopicMetrics`, `TopicRankingList`, `PostEvidenceDrawer`; shared chart/metric ở `components/charts` và `components/data-display`. Không đặt tên feature/component theo BR; BR chỉ là đối chiếu contract/backend/tài liệu. [Mapping và kiểm chứng](04-onboarding-configuration/7-dashboard-app-structure.md).57 tests +3 suite E2E pass; chưa commit.
+
+### Feature04 committed; Feature05 plan drafted
+
+Feature04 và cấu trúc dashboard theo product đã commit `f03e53a` trên App_Implement; kiểm tra trước commit57 tests + format/lint/typecheck/build pass,3 suite E2E đã pass trên source đã duyệt. Feature tiếp theo: [05 — Watchlist analytics](05-watchlist-analytics/0-idea.md), API/FE count mentions + bar chart/table/evidence; chưa implement. Tài liệu feature mới tiếp tục lưu local theo ignore docs/features hiện có, không force-add.
+
+### Feature05 — source implemented, container verification pending
+
+Watchlist analytics BE/FE source đã có; FE67 tests + format/lint/typecheck/build pass. BE33 H2 checks ban đầu pass; rerun có thêm query cases và browser preview đang chờ Docker Engine (socket health/version timeout dù OrbStack Running). Không tự restart VM/data services. [Progress](05-watchlist-analytics/4-implementation-checks.md). Chưa chốt implement/simplify/test/commit.
+
+
+### Feature05 — implement verified; awaiting simplify approval
+
+Docker đã phản hồi sau yêu cầu phục hồi service. BE Spotless +35 H2 tests pass; FE67 tests + format/lint/typecheck/build pass. Preview trên FE/BE/PostgreSQL test runtime pass, ảnh desktop/mobile đã kiểm tra; test runtime đã dọn, giữ nguyên app/infra và volume dữ liệu. [Kết quả implement](05-watchlist-analytics/4-implementation-checks.md). Chờ anh duyệt simplify; chưa commit hoặc deploy app chính.
+
+
+### 2026-11-08 — Feature 05 simplify
+
+Completed the approved clean-code pass for watchlist analytics; details in `05-watchlist-analytics/5-simplify.md`. Backend: 35 tests + Spotless passed. Dashboard: 70 tests + Prettier/ESLint/typecheck/build passed. Awaiting approval for TEST, including refreshed browser acceptance. No commit or runtime deployment.
+
+
+### 2026-11-08 — Feature 05 TEST passed
+
+See `05-watchlist-analytics/4-verification.md`: backend 35 tests against PostgreSQL; frontend 70 tests + format/lint/typecheck/build; watchlist and preferences/account/topic browser acceptance passed. Guarded test-only service/DB operations recovered and temporary runtime was cleaned. Awaiting commit approval; no main runtime deployment.
+
+
+### 2026-11-08 — Feature 05 commit approved
+
+User approved the Feature 05 commit after TEST. Final pre-commit verification: backend Spotless + 35 H2 tests; dashboard 70 tests + Prettier/ESLint/typecheck/build; all passed. PostgreSQL and browser acceptance evidence is recorded above. Next task is a cross-feature naming/clean-code/format audit, separate from Feature 05.

@@ -1,11 +1,10 @@
 package vn.blueskypulse.backend.modules.br1.service;
 
 import java.time.*;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.regex.Pattern;
 import org.springframework.util.MultiValueMap;
 import vn.blueskypulse.backend.common.exception.ApiException;
+import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsWindow;
 
 public record Br1Query(
     String kind,
@@ -18,15 +17,10 @@ public record Br1Query(
     String label,
     int offset,
     int limit) {
-  private static final String DEFAULT_TIMEZONE = "Asia/Ho_Chi_Minh";
-  private static final Duration MAX_WINDOW = Duration.ofDays(7);
   private static final int MAX_LABELS = 5;
-  private static final int MAX_POINTS = 10000;
   private static final int MAX_OFFSET = 10000;
   private static final Set<Integer> TOP_SIZES = Set.of(5, 10, 20);
   private static final Set<Integer> PAGE_SIZES = Set.of(20, 50);
-  private static final Pattern UTC_TIMESTAMP =
-      Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?Z");
 
   public static Br1Query parse(MultiValueMap<String, String> parameters, String endpoint) {
     validateParameterNames(parameters, endpoint);
@@ -35,11 +29,11 @@ public record Br1Query(
       return new Br1Query(kind, null, null, null, null, List.of(), 0, null, 0, 20);
     }
 
-    TimeWindow window = parseTimeWindow(parameters);
-    String bucket = parseChoice(parameters, "bucket", Set.of("minute", "hour"));
-    String timezone = parseTimezone(parameters);
+    AnalyticsWindow window = AnalyticsWindow.parse(parameters);
+    String bucket = window.bucket();
+    String timezone = window.timezone();
     List<String> labels = parseLabels(parameters, endpoint);
-    if (endpoint.equals("series")) validatePointBudget(window, bucket, labels.size());
+    if (endpoint.equals("series")) window.validatePointBudget(labels.size());
     int topN = endpoint.equals("top") ? parseRequiredInteger(parameters, "top_n") : 10;
     if (!TOP_SIZES.contains(topN)) throw invalid("top_n");
     int offset = parseIntegerOrDefault(parameters, "offset", 0);
@@ -80,40 +74,6 @@ public record Br1Query(
     return value;
   }
 
-  private record TimeWindow(Instant from, Instant to) {}
-
-  private static TimeWindow parseTimeWindow(MultiValueMap<String, String> parameters) {
-    Instant from = parseTimestamp(parameters.getFirst("from"), "from");
-    Instant to = parseTimestamp(parameters.getFirst("to"), "to");
-    if (!from.isBefore(to) || Duration.between(from, to).compareTo(MAX_WINDOW) > 0)
-      throw invalid("to");
-    return new TimeWindow(from, to);
-  }
-
-  private static Instant parseTimestamp(String value, String field) {
-    try {
-      if (value == null || !UTC_TIMESTAMP.matcher(value).matches()) throw invalid(field);
-      Instant timestamp = Instant.parse(value);
-      if (!timestamp.equals(timestamp.truncatedTo(ChronoUnit.MINUTES))) throw invalid(field);
-      return timestamp;
-    } catch (DateTimeException exception) {
-      throw invalid(field);
-    }
-  }
-
-  private static String parseTimezone(MultiValueMap<String, String> parameters) {
-    String timezone = parameters.getFirst("timezone");
-    if (timezone == null) return DEFAULT_TIMEZONE;
-    try {
-      if (!ZoneId.getAvailableZoneIds().contains(timezone) || timezone.startsWith("SystemV/"))
-        throw invalid("timezone");
-      ZoneId.of(timezone);
-      return timezone;
-    } catch (DateTimeException exception) {
-      throw invalid("timezone");
-    }
-  }
-
   private static List<String> parseLabels(
       MultiValueMap<String, String> parameters, String endpoint) {
     List<String> labels = List.copyOf(parameters.getOrDefault("labels", List.of()));
@@ -122,18 +82,6 @@ public record Br1Query(
             || labels.size() > MAX_LABELS
             || new HashSet<>(labels).size() != labels.size())) throw invalid("labels");
     return labels;
-  }
-
-  private static void validatePointBudget(TimeWindow window, String bucket, int labelCount) {
-    long bucketSeconds = bucket.equals("hour") ? 3600 : 60;
-    long firstBucketStart =
-        Math.floorDiv(window.from().getEpochSecond(), bucketSeconds) * bucketSeconds;
-    // Include the clipped first bucket and round up the exclusive window end.
-    long bucketCount =
-        (window.to().getEpochSecond() - firstBucketStart + bucketSeconds - 1) / bucketSeconds;
-    if (bucketCount * Math.max(labelCount, 1) > MAX_POINTS)
-      throw new ApiException(
-          400, "TOO_MANY_POINTS", "Reduce the time window or select hourly buckets.");
   }
 
   private static int parseIntegerOrDefault(

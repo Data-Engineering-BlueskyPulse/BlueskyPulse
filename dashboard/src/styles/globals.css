@@ -857,3 +857,13 @@ input[type='checkbox'] {
   gap: 12px;
   margin-top: 20px;
 }
+
+.time-bucket-bar-chart .chart-grid {
+  stroke: var(--line);
+}
+.time-bucket-bar-chart rect {
+  cursor: pointer;
+}
+.watchlist-activity-page {
+  min-width: 0;
+}

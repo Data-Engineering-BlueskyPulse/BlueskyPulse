@@ -67,3 +67,11 @@ Formatter không sửa SQL migration hoặc nội dung tài liệu cũ.
 ## Application language convention — 2026-11-07
 
 All application error messages and field validation messages must be written in English, including authentication, authorization, session, availability, and analytics errors. Keep API error codes and HTTP statuses stable. Do not translate user-entered content or real source posts. English demo posts use matching `en` language metadata. Documentation may remain Vietnamese.
+
+## Watchlist analytics source — Feature05 (implementation)
+
+The working source adds read-only `/api/v1/analytics/watchlists/meta`, `/catalogue`, `/{id}/series` and `/{id}/evidence`. Counts represent new post-create mentions per watchlist, rather than keyword hits or current matching-post inventory. Frozen matched keywords supply evidence; no synchronous rematching or AppView request is used.
+
+Read requires `analytics.read` and `watchlists.read`; evidence additionally requires `evidence.read`. Fixture `watchlist-demo-v1` has bounded, deterministic data. Live mode reports unavailable without fixture fallback. Existing topic endpoints remain compatible; window validation is shared through `AnalyticsWindow`. No schema/data/pipeline migrations or new dependencies.
+
+Implementation checks and pending container verification are recorded in `docs/features/05-watchlist-analytics/`; this source note does not imply the main runtime has been redeployed.

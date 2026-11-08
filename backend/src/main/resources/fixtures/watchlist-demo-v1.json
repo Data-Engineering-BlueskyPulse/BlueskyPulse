@@ -1,0 +1,134 @@
+{
+  "id": "watchlist-demo-v1",
+  "from": "2026-10-26T00:00:00Z",
+  "to": "2026-11-02T00:00:00Z",
+  "catalogue": [
+    {
+      "id": "ai",
+      "name": "AI discussions"
+    },
+    {
+      "id": "data",
+      "name": "Data platforms"
+    },
+    {
+      "id": "quiet",
+      "name": "Quiet watchlist"
+    }
+  ],
+  "posts": [
+    {
+      "record_uri": "at://did:plc:watchlist1/app.bsky.feed.post/p1",
+      "author_did": "did:plc:watchlist1",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "text": "AI and machine learning in a data pipeline.",
+      "lang": "en",
+      "operation": "create",
+      "matches": [
+        {
+          "watchlist_id": "ai",
+          "matched_keywords": [
+            "ai",
+            "machine learning"
+          ]
+        },
+        {
+          "watchlist_id": "data",
+          "matched_keywords": [
+            "pipeline"
+          ]
+        }
+      ]
+    },
+    {
+      "record_uri": "at://did:plc:watchlist2/app.bsky.feed.post/p2",
+      "author_did": "did:plc:watchlist2",
+      "event_time": "2026-11-01T00:40:00Z",
+      "text": "A historical discussion without the current keyword.",
+      "lang": "en",
+      "operation": "create",
+      "matches": [
+        {
+          "watchlist_id": "ai",
+          "matched_keywords": [
+            "ai"
+          ]
+        }
+      ]
+    },
+    {
+      "record_uri": "at://did:plc:watchlist3/app.bsky.feed.post/p3",
+      "author_did": "did:plc:watchlist3",
+      "event_time": "2026-11-01T01:20:00Z",
+      "text": null,
+      "lang": "en",
+      "operation": "create",
+      "matches": [
+        {
+          "watchlist_id": "data",
+          "matched_keywords": [
+            "pipeline",
+            "spark"
+          ]
+        }
+      ]
+    },
+    {
+      "record_uri": "at://did:plc:watchlist4/app.bsky.feed.post/p4",
+      "author_did": "did:plc:watchlist4",
+      "event_time": "2026-11-01T01:40:00Z",
+      "text": "An unrelated post.",
+      "lang": "en",
+      "operation": "create",
+      "matches": []
+    },
+    {
+      "record_uri": "at://did:plc:watchlist5/app.bsky.feed.post/p5",
+      "author_did": "did:plc:watchlist5",
+      "event_time": "2026-11-01T02:00:00Z",
+      "text": "At the exclusive window boundary.",
+      "lang": "en",
+      "operation": "create",
+      "matches": [
+        {
+          "watchlist_id": "ai",
+          "matched_keywords": [
+            "ai"
+          ]
+        }
+      ]
+    },
+    {
+      "record_uri": "at://did:plc:watchlist1/app.bsky.feed.post/p1",
+      "author_did": "did:plc:watchlist1",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "text": "An update must not add a mention.",
+      "lang": "en",
+      "operation": "update",
+      "matches": [
+        {
+          "watchlist_id": "ai",
+          "matched_keywords": [
+            "ignored update"
+          ]
+        }
+      ]
+    },
+    {
+      "record_uri": "at://did:plc:watchlist1/app.bsky.feed.post/p1",
+      "author_did": "did:plc:watchlist1",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "text": null,
+      "lang": "en",
+      "operation": "delete",
+      "matches": [
+        {
+          "watchlist_id": "ai",
+          "matched_keywords": [
+            "ignored delete"
+          ]
+        }
+      ]
+    }
+  ]
+}

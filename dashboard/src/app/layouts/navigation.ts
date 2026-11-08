@@ -58,6 +58,10 @@ export const navigationPages: NavigationPage[] = [
 ];
 
 export function canAccessPage(path: string, permissions: string[]) {
+  if (path === '/watchlist')
+    return ['analytics.read', 'watchlists.read'].every((permission) =>
+      permissions.includes(permission),
+    );
   if (path === '/manage') {
     return ['topics.read', 'hashtags.read', 'watchlists.read'].some(
       (permission) => permissions.includes(permission),
