@@ -21,20 +21,25 @@ it('maps a shared chart selection to the exact bucket only when evidence is allo
       buckets: [bucket],
     },
   ];
-  const open = vi.fn();
+  const onSelect = vi.fn();
   const view = render(
-    <PostVolumeChart series={series} timezone="UTC" canEvidence open={open} />,
+    <PostVolumeChart
+      series={series}
+      timezone="UTC"
+      canReadEvidence
+      onSelect={onSelect}
+    />,
   );
   await userEvent.click(view.container.querySelector('circle')!);
-  expect(open).toHaveBeenCalledWith('tech', bucket);
+  expect(onSelect).toHaveBeenCalledWith('tech', bucket);
   view.rerender(
     <PostVolumeChart
       series={series}
       timezone="UTC"
-      canEvidence={false}
-      open={open}
+      canReadEvidence={false}
+      onSelect={onSelect}
     />,
   );
   await userEvent.click(view.container.querySelector('circle')!);
-  expect(open).toHaveBeenCalledTimes(1);
+  expect(onSelect).toHaveBeenCalledTimes(1);
 });

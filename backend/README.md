@@ -75,3 +75,8 @@ The working source adds read-only `/api/v1/analytics/watchlists/meta`, `/catalog
 Read requires `analytics.read` and `watchlists.read`; evidence additionally requires `evidence.read`. Fixture `watchlist-demo-v1` has bounded, deterministic data. Live mode reports unavailable without fixture fallback. Existing topic endpoints remain compatible; window validation is shared through `AnalyticsWindow`. No schema/data/pipeline migrations or new dependencies.
 
 Implementation checks and pending container verification are recorded in `docs/features/05-watchlist-analytics/`; this source note does not imply the main runtime has been redeployed.
+
+
+## Cross-feature naming audit — 2026-11-08
+
+Account lookup/conversion and topic fixture/service variables now use descriptive names; existing HTTP/wire/fixture contracts are retained. The backend BR1 compatibility facade remains a documented legacy naming exception; frontend modules use product terminology. See `docs/features/app-code-audit-2026-11-08.md` for the review, optional typed-operation refactor and checks. No migration, role-policy or pipeline change is included.

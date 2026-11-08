@@ -1,4 +1,4 @@
-import { displayTime } from '../lib/display-time';
+import { displayTime } from '../../../lib/display-time';
 import type { MatchingPost } from '../types/watchlist-analytics.types';
 
 export function MatchingPostCard({

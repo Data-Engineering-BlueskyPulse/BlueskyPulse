@@ -28,23 +28,24 @@ export function useTopicActivity() {
     top: TopicRanking[];
     updated: string;
   } | null>(null);
-  const [busy, setBusy] = useState(true);
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<unknown>();
   const analyticsRequest = useRef<AbortController | null>(null);
   const labelRequest = useRef<AbortController | null>(null);
   const handleRequestError = useCallback(
-    async (e: unknown) => {
-      setError(e);
-      if (e instanceof ApiError && e.status === 401) await refresh();
+    async (failure: unknown) => {
+      setError(failure);
+      if (failure instanceof ApiError && failure.status === 401)
+        await refresh();
     },
     [refresh],
   );
-  const execute = useCallback(
+  const apply = useCallback(
     async (query: TopicActivityQuery) => {
       analyticsRequest.current?.abort();
       const controller = new AbortController();
       analyticsRequest.current = controller;
-      setBusy(true);
+      setIsLoading(true);
       setError(undefined);
       setResult(null);
       setApplied(null);
@@ -63,19 +64,19 @@ export function useTopicActivity() {
             updated: series.meta.last_updated_at,
           });
         }
-      } catch (e) {
-        if (!controller.signal.aborted) await handleRequestError(e);
+      } catch (failure) {
+        if (!controller.signal.aborted) await handleRequestError(failure);
       } finally {
-        if (!controller.signal.aborted) setBusy(false);
+        if (!controller.signal.aborted) setIsLoading(false);
       }
     },
     [handleRequestError],
   );
-  const bootstrap = useCallback(async () => {
+  const reloadSource = useCallback(async () => {
     analyticsRequest.current?.abort();
     const controller = new AbortController();
     analyticsRequest.current = controller;
-    setBusy(true);
+    setIsLoading(true);
     setError(undefined);
     setResult(null);
     setSource(null);
@@ -96,23 +97,23 @@ export function useTopicActivity() {
           initialPreferences.current,
         );
         setDraft(query);
-        await execute(query);
-      } else setBusy(false);
-    } catch (e) {
+        await apply(query);
+      } else setIsLoading(false);
+    } catch (failure) {
       if (!controller.signal.aborted) {
-        setBusy(false);
-        await handleRequestError(e);
+        setIsLoading(false);
+        await handleRequestError(failure);
       }
     }
-  }, [execute, handleRequestError]);
+  }, [apply, handleRequestError]);
   useEffect(() => {
-    void bootstrap();
+    void reloadSource();
     return () => {
       analyticsRequest.current?.abort();
       labelRequest.current?.abort();
     };
-  }, [bootstrap]);
-  async function kind(kind: TopicActivityQuery['kind']) {
+  }, [reloadSource]);
+  async function changeLabelKind(kind: TopicActivityQuery['kind']) {
     if (!draft) return;
     analyticsRequest.current?.abort();
     labelRequest.current?.abort();
@@ -121,7 +122,7 @@ export function useTopicActivity() {
     setResult(null);
     setApplied(null);
     setLabels([]);
-    setBusy(true);
+    setIsLoading(true);
     setError(undefined);
     setDraft({ ...draft, kind, labels: [] });
     try {
@@ -134,10 +135,10 @@ export function useTopicActivity() {
           labels: list.data.labels.length ? [list.data.labels[0].id] : [],
         });
       }
-    } catch (e) {
-      if (!controller.signal.aborted) await handleRequestError(e);
+    } catch (failure) {
+      if (!controller.signal.aborted) await handleRequestError(failure);
     } finally {
-      if (!controller.signal.aborted) setBusy(false);
+      if (!controller.signal.aborted) setIsLoading(false);
     }
   }
   return {
@@ -147,12 +148,12 @@ export function useTopicActivity() {
     applied,
     labels,
     result,
-    busy,
+    isLoading,
     error,
-    execute,
-    bootstrap,
-    kind,
-    fail: handleRequestError,
+    apply,
+    reloadSource,
+    changeLabelKind,
+    reportError: handleRequestError,
   };
 }
 

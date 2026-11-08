@@ -1,3 +1,4 @@
+import { displayTime } from '../../../lib/display-time';
 import { useEffect, useRef, useState } from 'react';
 import { getPostEvidence } from '../api/topic-activity.api';
 import type {
@@ -9,12 +10,12 @@ export function PostEvidenceDrawer({
   query,
   label,
   close,
-  fail,
+  reportError,
 }: {
   query: TopicActivityQuery;
   label: string;
   close: () => void;
-  fail: (e: unknown) => Promise<void>;
+  reportError: (failure: unknown) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [offset, setOffset] = useState(0);
@@ -38,22 +39,22 @@ export function PostEvidenceDrawer({
       (value) => {
         if (!controller.signal.aborted) setData(value.data);
       },
-      (e) => {
+      (failure) => {
         if (!controller.signal.aborted) {
-          setError(e);
-          void fail(e);
+          setError(failure);
+          void reportError(failure);
         }
       },
     );
     return () => controller.abort();
-  }, [query, label, offset, attempt, fail]);
+  }, [query, label, offset, attempt, reportError]);
   return (
     <dialog
       className="post-evidence-drawer"
       ref={dialog}
       aria-labelledby="evidence-title"
-      onCancel={(e) => {
-        e.preventDefault();
+      onCancel={(event) => {
+        event.preventDefault();
         close();
       }}
     >
@@ -77,14 +78,17 @@ export function PostEvidenceDrawer({
         <>
           <p>{data.total} posts in this window</p>
           {!data.items.length && <p>No matching posts in this bucket.</p>}
-          {data.items.map((p) => (
-            <article key={p.record_uri}>
-              <time>{p.event_time}</time>
-              <p>{p.text}</p>
+          {data.items.map((post) => (
+            <article key={post.record_uri}>
+              <time dateTime={post.event_time}>
+                {displayTime(post.event_time, query.timezone)}
+              </time>
+              <small>UTC: {post.event_time}</small>
+              <p>{post.text}</p>
               <small>
-                {p.author_did} · {p.lang}
+                {post.author_did} · {post.lang}
               </small>
-              <p className="empty-note">{p.record_uri}</p>
+              <p className="empty-note">{post.record_uri}</p>
             </article>
           ))}
           <div className="table-pagination">

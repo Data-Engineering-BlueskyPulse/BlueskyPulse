@@ -34,13 +34,15 @@ public class Br1Service {
     return source.describe();
   }
 
-  public AnalyticsMeta meta(UUID workspace, Br1Query q) {
+  public AnalyticsMeta meta(UUID workspace, Br1Query query) {
     return new AnalyticsMeta(
         workspace,
         settings.mode(),
         source.describe().fixture_id(),
-        q == null ? null : new AnalyticsMeta.Window(q.from(), q.to(), q.timezone(), q.bucket()),
-        q == null ? null : "post_create",
+        query == null
+            ? null
+            : new AnalyticsMeta.Window(query.from(), query.to(), query.timezone(), query.bucket()),
+        query == null ? null : "post_create",
         clock.instant(),
         new AnalyticsMeta.Coverage(
             source.describe().available() ? "complete" : "unknown", List.of()),
@@ -51,18 +53,20 @@ public class Br1Service {
   }
 
   public AnalyticsEnvelope<?> get(
-      UUID user, String endpoint, MultiValueMap<String, String> params) {
-    var member = access.require(user, Permission.ANALYTICS_READ);
-    if (endpoint.equals("evidence")) access.require(user, member.id(), Permission.EVIDENCE_READ);
-    var q = Br1Query.parse(params, endpoint);
+      UUID user, String endpoint, MultiValueMap<String, String> parameters) {
+    var membership = access.require(user, Permission.ANALYTICS_READ);
+    if (endpoint.equals("evidence"))
+      access.require(user, membership.id(), Permission.EVIDENCE_READ);
+    var query = Br1Query.parse(parameters, endpoint);
     Object data =
         switch (endpoint) {
-          case "labels" -> Map.of("labels", source.labels(q.kind()));
-          case "series" -> Map.of("series", source.series(q, q.labels()));
-          case "top" -> Map.of("items", source.top(q, q.topN()));
-          case "evidence" -> source.evidence(q, q.label(), q.offset(), q.limit());
+          case "labels" -> Map.of("labels", source.labels(query.kind()));
+          case "series" -> Map.of("series", source.series(query, query.labels()));
+          case "top" -> Map.of("items", source.top(query, query.topN()));
+          case "evidence" -> source.evidence(query, query.label(), query.offset(), query.limit());
           default -> throw new IllegalArgumentException("Unknown endpoint");
         };
-    return new AnalyticsEnvelope<>(data, meta(member.id(), endpoint.equals("labels") ? null : q));
+    return new AnalyticsEnvelope<>(
+        data, meta(membership.id(), endpoint.equals("labels") ? null : query));
   }
 }

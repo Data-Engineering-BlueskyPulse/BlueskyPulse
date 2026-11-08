@@ -29,7 +29,7 @@ public class SecurityConfig {
     String dummy = encoder.encode(UUID.randomUUID().toString());
     return authentication -> {
       String email = authentication.getName().trim().toLowerCase(Locale.ROOT);
-      var account = accounts.byEmail(email);
+      var account = accounts.findByEmail(email);
       boolean valid =
           encoder.matches(
               (String) authentication.getCredentials(),

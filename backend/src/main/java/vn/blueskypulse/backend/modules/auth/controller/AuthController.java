@@ -58,6 +58,6 @@ public class AuthController {
   private SessionDto session(SessionPrincipal principal, HttpServletResponse response) {
     response.setHeader("Cache-Control", "no-store");
     return new SessionDto(
-        accounts.user(principal.id()), access.membership(principal.id()).orElse(null));
+        accounts.getUser(principal.id()), access.membership(principal.id()).orElse(null));
   }
 }

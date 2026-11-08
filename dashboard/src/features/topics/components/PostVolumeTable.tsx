@@ -1,3 +1,4 @@
+import { displayTime } from '../../../lib/display-time';
 import { useState } from 'react';
 import type {
   PostVolumeSeries,
@@ -6,15 +7,19 @@ import type {
 import { statusText } from '../types/topic-activity.types';
 export function PostVolumeTable({
   series,
-  canEvidence,
-  open,
+  timezone,
+  canReadEvidence,
+  onSelect,
 }: {
   series: PostVolumeSeries[];
-  canEvidence: boolean;
-  open: (id: string, b: PostVolumeBucket) => void;
+  timezone: string;
+  canReadEvidence: boolean;
+  onSelect: (labelId: string, bucket: PostVolumeBucket) => void;
 }) {
   const [page, setPage] = useState(0);
-  const rows = series.flatMap((s) => s.buckets.map((b) => ({ s, b })));
+  const rows = series.flatMap((label) =>
+    label.buckets.map((bucket) => ({ label, bucket })),
+  );
   const pages = Math.max(1, Math.ceil(rows.length / 50));
   return (
     <>
@@ -25,27 +30,32 @@ export function PostVolumeTable({
             <tr>
               <th>Label</th>
               <th>From → to (UTC)</th>
+              <th>Display time ({timezone})</th>
               <th>New posts</th>
               <th>Status</th>
               <th>Evidence</th>
             </tr>
           </thead>
           <tbody>
-            {rows.slice(page * 50, (page + 1) * 50).map(({ s, b }) => (
-              <tr key={s.label_id + b.from}>
-                <td>{s.name}</td>
+            {rows.slice(page * 50, (page + 1) * 50).map(({ label, bucket }) => (
+              <tr key={`${label.label_id}:${bucket.from}`}>
+                <td>{label.name}</td>
                 <td>
-                  {b.from}
+                  {bucket.from}
                   <br />
-                  {b.to}
+                  {bucket.to}
                 </td>
-                <td>{b.count ?? '—'}</td>
-                <td>{statusText(b.status)}</td>
                 <td>
-                  {canEvidence && (
+                  {displayTime(bucket.from, timezone)} →{' '}
+                  {displayTime(bucket.to, timezone)}
+                </td>
+                <td>{bucket.count ?? '—'}</td>
+                <td>{statusText(bucket.status)}</td>
+                <td>
+                  {canReadEvidence && (
                     <button
                       className="button"
-                      onClick={() => open(s.label_id, b)}
+                      onClick={() => onSelect(label.label_id, bucket)}
                     >
                       View posts
                     </button>
@@ -60,7 +70,7 @@ export function PostVolumeTable({
         <button
           className="button"
           disabled={page === 0}
-          onClick={() => setPage((v) => v - 1)}
+          onClick={() => setPage((currentPage) => currentPage - 1)}
         >
           Previous page
         </button>
@@ -70,7 +80,7 @@ export function PostVolumeTable({
         <button
           className="button"
           disabled={page + 1 >= pages}
-          onClick={() => setPage((v) => v + 1)}
+          onClick={() => setPage((currentPage) => currentPage + 1)}
         >
           Next page
         </button>

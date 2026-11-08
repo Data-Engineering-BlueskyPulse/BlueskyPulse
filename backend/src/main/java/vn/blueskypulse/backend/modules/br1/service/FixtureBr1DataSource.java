@@ -17,90 +17,96 @@ public class FixtureBr1DataSource implements Br1DataSource {
       Map<String, List<Interval>> tracking,
       List<Post> posts) {}
 
-  private final Dataset data;
+  private final Dataset dataset;
 
   public FixtureBr1DataSource(ObjectMapper mapper) {
     try (var stream = new ClassPathResource("fixtures/br1-demo-v1.json").getInputStream()) {
-      data = mapper.readValue(stream, Dataset.class);
-      validate();
+      dataset = mapper.readValue(stream, Dataset.class);
+      validateFixture();
     } catch (java.io.IOException e) {
       throw new IllegalStateException("Invalid BR1 fixture", e);
     }
   }
 
-  private void validate() {
-    if (!data.from().isBefore(data.to())
-        || data.posts().stream().map(Post::record_uri).distinct().count() != data.posts().size())
+  private void validateFixture() {
+    if (!dataset.from().isBefore(dataset.to())
+        || dataset.posts().stream().map(Post::record_uri).distinct().count()
+            != dataset.posts().size())
       throw new IllegalStateException("Invalid fixture bounds/URIs");
     for (var kind : List.of("topic", "hashtag")) {
       var ids = labels(kind).stream().map(Label::id).toList();
       if (new HashSet<>(ids).size() != ids.size())
         throw new IllegalStateException("Duplicate fixture label");
-      for (var p : data.posts())
-        if (!ids.containsAll(stored(p, kind))
-            || new HashSet<>(stored(p, kind)).size() != stored(p, kind).size())
+      for (var post : dataset.posts())
+        if (!ids.containsAll(storedLabels(post, kind))
+            || new HashSet<>(storedLabels(post, kind)).size() != storedLabels(post, kind).size())
           throw new IllegalStateException("Invalid stored fixture labels");
     }
-    data.tracking()
+    dataset
+        .tracking()
         .forEach(
             (id, intervals) -> {
-              if (data.hashtags().stream().noneMatch(l -> l.id().equals(id)))
+              if (dataset.hashtags().stream().noneMatch(label -> label.id().equals(id)))
                 throw new IllegalStateException("Unknown tracked label");
               Instant last = null;
-              for (var i : intervals) {
-                if (!i.from().isBefore(i.to()) || (last != null && i.from().isBefore(last)))
+              for (var interval : intervals) {
+                if (!interval.from().isBefore(interval.to())
+                    || (last != null && interval.from().isBefore(last)))
                   throw new IllegalStateException("Invalid tracking intervals");
-                last = i.to();
+                last = interval.to();
               }
             });
   }
 
   public Descriptor describe() {
-    return new Descriptor(true, data.id(), data.from(), data.to());
+    return new Descriptor(true, dataset.id(), dataset.from(), dataset.to());
   }
 
   public List<Label> labels(String kind) {
-    return List.copyOf(kind.equals("topic") ? data.topics() : data.hashtags());
+    return List.copyOf(kind.equals("topic") ? dataset.topics() : dataset.hashtags());
   }
 
-  private Label label(String kind, String id) {
+  private Label requireLabel(String kind, String id) {
     return labels(kind).stream()
-        .filter(l -> l.id().equals(id))
+        .filter(label -> label.id().equals(id))
         .findFirst()
         .orElseThrow(() -> new ApiException(404, "LABEL_NOT_FOUND", "Label not found."));
   }
 
-  private void window(Br1Query q) {
-    if (q.from().isBefore(data.from()) || q.to().isAfter(data.to()))
+  private void validateWindow(Br1Query query) {
+    if (query.from().isBefore(dataset.from()) || query.to().isAfter(dataset.to()))
       throw new ApiException(
           400, "FIXTURE_WINDOW_OUT_OF_RANGE", "The time window is outside the demo data range.");
   }
 
-  private List<String> stored(Post p, String kind) {
-    return kind.equals("topic") ? p.topic_ids() : p.hashtags();
+  private List<String> storedLabels(Post post, String kind) {
+    return kind.equals("topic") ? post.topic_ids() : post.hashtags();
   }
 
-  private List<Interval> intervals(Br1Query q, String id) {
-    return q.kind().equals("topic")
-        ? List.of(new Interval(data.from(), data.to()))
-        : data.tracking().getOrDefault(id, List.of());
+  private List<Interval> trackingIntervals(Br1Query query, String id) {
+    return query.kind().equals("topic")
+        ? List.of(new Interval(dataset.from(), dataset.to()))
+        : dataset.tracking().getOrDefault(id, List.of());
   }
 
-  private boolean matches(Post p, Br1Query q, String id, Instant from, Instant to) {
-    return !p.event_time().isBefore(from)
-        && p.event_time().isBefore(to)
-        && stored(p, q.kind()).contains(id)
-        && intervals(q, id).stream()
-            .anyMatch(i -> !p.event_time().isBefore(i.from()) && p.event_time().isBefore(i.to()));
+  private boolean matches(Post post, Br1Query query, String id, Instant from, Instant to) {
+    return !post.event_time().isBefore(from)
+        && post.event_time().isBefore(to)
+        && storedLabels(post, query.kind()).contains(id)
+        && trackingIntervals(query, id).stream()
+            .anyMatch(
+                interval ->
+                    !post.event_time().isBefore(interval.from())
+                        && post.event_time().isBefore(interval.to()));
   }
 
-  public List<Series> series(Br1Query q, List<String> ids) {
-    window(q);
-    return ids.stream().map(id -> buildSeries(q, id)).toList();
+  public List<Series> series(Br1Query query, List<String> ids) {
+    validateWindow(query);
+    return ids.stream().map(id -> buildSeries(query, id)).toList();
   }
 
   private Series buildSeries(Br1Query query, String labelId) {
-    String name = label(query.kind(), labelId).name();
+    String name = requireLabel(query.kind(), labelId).name();
     List<Bucket> buckets = buildBuckets(query, labelId);
     boolean hasTrackedBuckets = buckets.stream().anyMatch(bucket -> bucket.count() != null);
     Long total =
@@ -137,12 +143,13 @@ public class FixtureBr1DataSource implements Br1DataSource {
     Instant bucketEnd = bucketStart.plusSeconds(query.bucket().equals("hour") ? 3600 : 60);
     Instant bucketFrom = bucketStart.isBefore(query.from()) ? query.from() : bucketStart;
     Instant bucketTo = bucketEnd.isAfter(query.to()) ? query.to() : bucketEnd;
-    long trackedNanos = trackedDurationNanos(intervals(query, labelId), bucketFrom, bucketTo);
+    long trackedNanos =
+        trackedDurationNanos(trackingIntervals(query, labelId), bucketFrom, bucketTo);
     boolean isClipped = !bucketFrom.equals(bucketStart) || !bucketTo.equals(bucketEnd);
     Long count =
         trackedNanos == 0
             ? null
-            : data.posts().stream()
+            : dataset.posts().stream()
                 .filter(post -> matches(post, query, labelId, bucketFrom, bucketTo))
                 .count();
     String status =
@@ -166,23 +173,23 @@ public class FixtureBr1DataSource implements Br1DataSource {
     return trackedNanos;
   }
 
-  public List<Rank> top(Br1Query q, int n) {
-    window(q);
-    return labels(q.kind()).stream()
-        .map(l -> buildSeries(q, l.id()))
-        .filter(s -> s.total() != null)
-        .map(s -> new Rank(s.label_id(), s.name(), s.total(), s.status()))
+  public List<Rank> top(Br1Query query, int limit) {
+    validateWindow(query);
+    return labels(query.kind()).stream()
+        .map(label -> buildSeries(query, label.id()))
+        .filter(series -> series.total() != null)
+        .map(series -> new Rank(series.label_id(), series.name(), series.total(), series.status()))
         .sorted(Comparator.comparing(Rank::count).reversed().thenComparing(Rank::label_id))
-        .limit(n)
+        .limit(limit)
         .toList();
   }
 
-  public Evidence evidence(Br1Query q, String id, int offset, int limit) {
-    window(q);
-    label(q.kind(), id);
+  public Evidence evidence(Br1Query query, String id, int offset, int limit) {
+    validateWindow(query);
+    requireLabel(query.kind(), id);
     var posts =
-        data.posts().stream()
-            .filter(p -> matches(p, q, id, q.from(), q.to()))
+        dataset.posts().stream()
+            .filter(post -> matches(post, query, id, query.from(), query.to()))
             .sorted(
                 Comparator.comparing(Post::event_time).reversed().thenComparing(Post::record_uri))
             .toList();
@@ -191,14 +198,14 @@ public class FixtureBr1DataSource implements Br1DataSource {
             .skip(offset)
             .limit(limit)
             .map(
-                p ->
+                post ->
                     new EvidencePost(
-                        p.record_uri(),
-                        p.author_did(),
-                        p.event_time(),
-                        p.text(),
-                        p.lang(),
-                        List.copyOf(stored(p, q.kind()))))
+                        post.record_uri(),
+                        post.author_did(),
+                        post.event_time(),
+                        post.text(),
+                        post.lang(),
+                        List.copyOf(storedLabels(post, query.kind()))))
             .toList();
     return new Evidence(items, offset, limit, posts.size(), offset + items.size() < posts.size());
   }

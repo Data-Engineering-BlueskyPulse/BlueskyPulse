@@ -1,4 +1,4 @@
-import { displayTime } from '../lib/display-time';
+import { displayTime } from '../../../lib/display-time';
 import { TimeBucketBarChart } from '../../../components/charts/TimeBucketBarChart';
 import {
   mentionStatus,

@@ -44,7 +44,7 @@ export function TopicActivityPage() {
           className="button"
           onClick={() => {
             closeEvidence();
-            void model.bootstrap();
+            void model.reloadSource();
           }}
         >
           Retry topic activity
@@ -63,23 +63,23 @@ export function TopicActivityPage() {
         <PostVolumeFilters
           value={model.draft}
           labels={model.labels}
-          busy={model.busy}
+          isLoading={model.isLoading}
           end={model.source.data.fixture_bounds!.to}
-          change={(q) => {
+          onChange={(query) => {
             closeEvidence();
-            model.setDraft(q);
+            model.setDraft(query);
           }}
-          kind={(k) => {
+          onChangeKind={(kind) => {
             closeEvidence();
-            void model.kind(k);
+            void model.changeLabelKind(kind);
           }}
-          apply={() => {
+          onApply={() => {
             closeEvidence();
-            void model.execute(model.draft!);
+            void model.apply(model.draft!);
           }}
         />
       )}
-      {model.busy && <p role="status">Loading topic activity…</p>}
+      {model.isLoading && <p role="status">Loading topic activity…</p>}
       {model.result && model.applied && (
         <>
           <p className="empty-note">
@@ -102,16 +102,21 @@ export function TopicActivityPage() {
               <PostVolumeTable
                 key={JSON.stringify(model.applied)}
                 series={model.result.series}
-                canEvidence={model.source?.data.capabilities.evidence ?? false}
-                open={openBucketEvidence}
+                timezone={model.applied.timezone}
+                canReadEvidence={
+                  model.source?.data.capabilities.evidence ?? false
+                }
+                onSelect={openBucketEvidence}
               />
             ) : (
               <PostVolumeChart
                 key={JSON.stringify(model.applied)}
                 series={model.result.series}
                 timezone={model.applied.timezone}
-                canEvidence={model.source?.data.capabilities.evidence ?? false}
-                open={openBucketEvidence}
+                canReadEvidence={
+                  model.source?.data.capabilities.evidence ?? false
+                }
+                onSelect={openBucketEvidence}
               />
             )}
           </section>
@@ -119,9 +124,9 @@ export function TopicActivityPage() {
             items={model.result.top}
             choose={(id) => {
               closeEvidence();
-              const q = { ...model.applied!, labels: [id] };
-              model.setDraft(q);
-              void model.execute(q);
+              const query = { ...model.applied!, labels: [id] };
+              model.setDraft(query);
+              void model.apply(query);
             }}
           />
         </>
@@ -131,7 +136,7 @@ export function TopicActivityPage() {
           query={evidence.query}
           label={evidence.label}
           close={closeEvidence}
-          fail={model.fail}
+          reportError={model.reportError}
         />
       )}
     </section>

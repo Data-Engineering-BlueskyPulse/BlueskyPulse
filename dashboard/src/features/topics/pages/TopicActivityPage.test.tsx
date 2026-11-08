@@ -238,3 +238,120 @@ it.each([401, 403])(
     expect(refresh).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
   },
 );
+
+it('uses the applied timezone in chart, table and evidence while retaining UTC boundaries', async () => {
+  const { default: userEvent } = await import('@testing-library/user-event');
+  const query = {
+    kind: 'topic',
+    labels: ['tech'],
+    bucket: 'hour',
+    top_n: 10,
+    from: '2026-11-01T00:00:00Z',
+    to: '2026-11-01T01:00:00Z',
+    timezone: 'America/New_York',
+  };
+  const bucket = {
+    from: query.from,
+    to: query.to,
+    count: 1,
+    status: 'complete',
+    clipped: false,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      const data = url.includes('/meta')
+        ? {
+            available: true,
+            capabilities: { br1: true, evidence: true },
+            defaults: query,
+            fixture_bounds: { from: query.from, to: query.to },
+          }
+        : url.includes('/labels')
+          ? { labels: [{ id: 'tech', name: 'Technology' }] }
+          : url.includes('/series')
+            ? {
+                series: [
+                  {
+                    label_id: 'tech',
+                    name: 'Technology',
+                    total: 1,
+                    status: 'complete',
+                    buckets: [bucket],
+                  },
+                ],
+              }
+            : url.includes('/evidence')
+              ? {
+                  total: 1,
+                  items: [
+                    {
+                      record_uri: 'at://test/post/1',
+                      author_did: 'did:plc:test',
+                      event_time: query.from,
+                      text: 'Timezone evidence',
+                      lang: 'en',
+                    },
+                  ],
+                  has_more: false,
+                }
+              : { items: [] };
+      return new Response(
+        JSON.stringify({
+          data,
+          meta: { source_mode: 'fixture', last_updated_at: query.to },
+        }),
+      );
+    }),
+  );
+  const descriptors = Object.getOwnPropertyDescriptors(
+    HTMLDialogElement.prototype,
+  );
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = true;
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.open = false;
+      },
+    },
+  });
+  const view = render(
+    <AuthContext.Provider value={auth}>
+      <TopicActivityPage />
+    </AuthContext.Provider>,
+  );
+  try {
+    await screen.findByRole('button', { name: 'View data table' });
+    const axisLabels = Array.from(view.container.querySelectorAll('svg text'))
+      .map((element) => element.textContent)
+      .join(' ');
+    expect(axisLabels).toContain('10/31/2026, 20:00');
+    await userEvent.click(
+      screen.getByRole('button', { name: 'View data table' }),
+    );
+    expect(screen.getByRole('table')).toHaveTextContent('10/31/2026, 20:00');
+    expect(screen.getByRole('table')).toHaveTextContent(query.from);
+    await userEvent.click(screen.getByRole('button', { name: 'View posts' }));
+    await screen.findByText('Timezone evidence');
+    const time = screen.getByRole('dialog').querySelector('time');
+    expect(time).toHaveTextContent('10/31/2026, 20:00');
+    expect(time).toHaveAttribute('dateTime', query.from);
+  } finally {
+    view.unmount();
+    for (const name of ['showModal', 'close']) {
+      if (descriptors[name])
+        Object.defineProperty(
+          HTMLDialogElement.prototype,
+          name,
+          descriptors[name],
+        );
+      else Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+    }
+  }
+});

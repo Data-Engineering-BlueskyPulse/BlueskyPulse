@@ -24,23 +24,24 @@ public class AccountService {
     String normalizedEmail = input.email(email),
         normalizedName = Input.text("display_name", name, 2, 80);
     String hash = encoder.encode(Input.password(password));
-    var a = new AccountRepository.Account(UUID.randomUUID(), normalizedEmail, hash, normalizedName);
+    var account =
+        new AccountRepository.Account(UUID.randomUUID(), normalizedEmail, hash, normalizedName);
     try {
-      accounts.insert(a);
+      accounts.insert(account);
     } catch (DuplicateKeyException e) {
       throw new ApiException(409, "EMAIL_EXISTS", "This email is already registered.");
     }
-    return dto(a);
+    return toUserDto(account);
   }
 
-  public UserDto user(UUID id) {
-    return dto(
+  public UserDto getUser(UUID id) {
+    return toUserDto(
         accounts
-            .byId(id)
+            .findById(id)
             .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED", "Please sign in.")));
   }
 
-  private UserDto dto(AccountRepository.Account a) {
-    return new UserDto(a.id(), a.email(), a.displayName());
+  private UserDto toUserDto(AccountRepository.Account account) {
+    return new UserDto(account.id(), account.email(), account.displayName());
   }
 }

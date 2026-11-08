@@ -15,7 +15,7 @@ public class AccountRepository {
     this.jdbc = jdbc;
   }
 
-  public Optional<Account> byEmail(String email) {
+  public Optional<Account> findByEmail(String email) {
     return jdbc.sql(
             "SELECT id,email,password_hash,display_name FROM app.user_account WHERE email=:email")
         .param("email", email)
@@ -23,20 +23,20 @@ public class AccountRepository {
         .optional();
   }
 
-  public Optional<Account> byId(UUID id) {
+  public Optional<Account> findById(UUID id) {
     return jdbc.sql("SELECT id,email,password_hash,display_name FROM app.user_account WHERE id=:id")
         .param("id", id)
         .query(Account.class)
         .optional();
   }
 
-  public void insert(Account a) {
+  public void insert(Account account) {
     jdbc.sql(
             "INSERT INTO app.user_account(id,email,password_hash,display_name) VALUES(:id,:email,:hash,:name)")
-        .param("id", a.id())
-        .param("email", a.email())
-        .param("hash", a.passwordHash())
-        .param("name", a.displayName())
+        .param("id", account.id())
+        .param("email", account.email())
+        .param("hash", account.passwordHash())
+        .param("name", account.displayName())
         .update();
   }
 }

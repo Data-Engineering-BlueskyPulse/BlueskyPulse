@@ -5,34 +5,36 @@ import type {
 export function PostVolumeFilters({
   value,
   labels,
-  busy,
+  isLoading,
   end,
-  change,
-  kind,
-  apply,
+  onChange,
+  onChangeKind,
+  onApply,
 }: {
   value: TopicActivityQuery;
   labels: TopicLabel[];
-  busy: boolean;
+  isLoading: boolean;
   end: string;
-  change: (q: TopicActivityQuery) => void;
-  kind: (k: TopicActivityQuery['kind']) => void;
-  apply: () => void;
+  onChange: (query: TopicActivityQuery) => void;
+  onChangeKind: (kind: TopicActivityQuery['kind']) => void;
+  onApply: () => void;
 }) {
   return (
     <form
       className="post-volume-filters"
-      onSubmit={(e) => {
-        e.preventDefault();
-        apply();
+      onSubmit={(event) => {
+        event.preventDefault();
+        onApply();
       }}
     >
-      <fieldset disabled={busy}>
+      <fieldset disabled={isLoading}>
         <label>
           Label type
           <select
             value={value.kind}
-            onChange={(e) => kind(e.target.value as TopicActivityQuery['kind'])}
+            onChange={(event) =>
+              onChangeKind(event.target.value as TopicActivityQuery['kind'])
+            }
           >
             <option value="topic">Topic</option>
             <option value="hashtag">Hashtag</option>
@@ -42,9 +44,9 @@ export function PostVolumeFilters({
           Time range
           <select
             value=""
-            onChange={(e) => {
-              const hours = Number(e.target.value);
-              change({
+            onChange={(event) => {
+              const hours = Number(event.target.value);
+              onChange({
                 ...value,
                 to: end,
                 from: new Date(Date.parse(end) - hours * 3600000).toISOString(),
@@ -63,7 +65,9 @@ export function PostVolumeFilters({
           From (UTC)
           <input
             value={value.from}
-            onChange={(e) => change({ ...value, from: e.target.value })}
+            onChange={(event) =>
+              onChange({ ...value, from: event.target.value })
+            }
             required
           />
         </label>
@@ -71,7 +75,7 @@ export function PostVolumeFilters({
           To (UTC, exclusive)
           <input
             value={value.to}
-            onChange={(e) => change({ ...value, to: e.target.value })}
+            onChange={(event) => onChange({ ...value, to: event.target.value })}
             required
           />
         </label>
@@ -79,10 +83,10 @@ export function PostVolumeFilters({
           Bucket
           <select
             value={value.bucket}
-            onChange={(e) =>
-              change({
+            onChange={(event) =>
+              onChange({
                 ...value,
-                bucket: e.target.value as TopicActivityQuery['bucket'],
+                bucket: event.target.value as TopicActivityQuery['bucket'],
               })
             }
           >
@@ -94,7 +98,9 @@ export function PostVolumeFilters({
           Display timezone
           <input
             value={value.timezone}
-            onChange={(e) => change({ ...value, timezone: e.target.value })}
+            onChange={(event) =>
+              onChange({ ...value, timezone: event.target.value })
+            }
             required
           />
         </label>
@@ -102,12 +108,12 @@ export function PostVolumeFilters({
           Top N
           <select
             value={value.top_n}
-            onChange={(e) =>
-              change({ ...value, top_n: Number(e.target.value) })
+            onChange={(event) =>
+              onChange({ ...value, top_n: Number(event.target.value) })
             }
           >
-            {[5, 10, 20].map((n) => (
-              <option key={n}>{n}</option>
+            {[5, 10, 20].map((size) => (
+              <option key={size}>{size}</option>
             ))}
           </select>
         </label>
@@ -116,29 +122,29 @@ export function PostVolumeFilters({
           role="group"
           aria-label="Compare labels (up to 5)"
         >
-          {labels.map((l) => (
-            <label key={l.id}>
+          {labels.map((label) => (
+            <label key={label.id}>
               <input
                 type="checkbox"
-                checked={value.labels.includes(l.id)}
+                checked={value.labels.includes(label.id)}
                 disabled={
-                  !value.labels.includes(l.id) && value.labels.length >= 5
+                  !value.labels.includes(label.id) && value.labels.length >= 5
                 }
-                onChange={(e) =>
-                  change({
+                onChange={(event) =>
+                  onChange({
                     ...value,
-                    labels: e.target.checked
-                      ? [...value.labels, l.id]
-                      : value.labels.filter((id) => id !== l.id),
+                    labels: event.target.checked
+                      ? [...value.labels, label.id]
+                      : value.labels.filter((id) => id !== label.id),
                   })
                 }
               />
-              {l.name}
+              {label.name}
             </label>
           ))}
         </div>
         <button className="button primary" disabled={!value.labels.length}>
-          {busy ? 'Loading…' : 'Apply filters'}
+          {isLoading ? 'Loading…' : 'Apply filters'}
         </button>
       </fieldset>
     </form>

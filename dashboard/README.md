@@ -115,3 +115,8 @@ The topic activity browser script is `dashboard/e2e/topic-activity.mjs`; histori
 The route remains `/watchlist?watchlist=<id>`. Invalid or unknown selections do not silently switch datasets. Filter edits require Apply; changing watchlist retains the applied window and preserves pending edits. Display timezone affects chart/table/evidence formatting while exact UTC boundaries remain visible. No rule/configuration writes or preference schema changes are introduced.
 
 Full acceptance and main runtime deployment follow the project's separate simplify/test/commit gates.
+
+
+## Cross-feature naming and time display audit — 2026-11-08
+
+Topic activity now uses intent-revealing loading/action/callback names (`isLoading`, `apply`, `reloadSource`, `changeLabelKind`, `reportError`; component callbacks `onChange`/`onApply`/`onSelect`). Shared `src/lib/display-time.ts` formats applied display timezones for topic and watchlist charts, tables and evidence; raw UTC boundaries remain available. A regression test covers the previous-day timezone conversion across all three topic surfaces. See `docs/features/app-code-audit-2026-11-08.md` for full scope, verification and deferred minor concerns. These working-tree changes are separate from Feature 05 commit `6cbbe4a`.

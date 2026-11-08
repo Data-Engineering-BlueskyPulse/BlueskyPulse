@@ -88,3 +88,13 @@ See `05-watchlist-analytics/4-verification.md`: backend 35 tests against Postgre
 ### 2026-11-08 — Feature 05 commit approved
 
 User approved the Feature 05 commit after TEST. Final pre-commit verification: backend Spotless + 35 H2 tests; dashboard 70 tests + Prettier/ESLint/typecheck/build; all passed. PostgreSQL and browser acceptance evidence is recorded above. Next task is a cross-feature naming/clean-code/format audit, separate from Feature 05.
+
+
+### 2026-11-08 — Feature 05 committed; cross-feature app audit
+
+Feature 05 committed as `6cbbe4a` on `App_Implement`. Subsequent naming/readability cleanup and a topic display-timezone correction are separate working-tree changes. Review scope, fixed finding, two deferred P3 improvements and verification are recorded in `app-code-audit-2026-11-08.md`. Feature docs remain local under the existing ignore policy.
+
+
+### 2026-11-08 — App audit cleanup commit approved
+
+User approved a separate cleanup commit after Feature 05. Fresh pre-commit checks passed: backend Spotless + 35 H2 tests; frontend 71 tests + format/lint/typecheck/build. PostgreSQL and browser regressions passed during audit. Next plan follows the roadmap: Feature 06 — Top posts, fixture/live-unavailable scope; implementation requires separate approval.
