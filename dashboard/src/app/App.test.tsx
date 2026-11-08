@@ -46,7 +46,8 @@ function mockFetch(health: typeof fetch) {
       );
     if (
       url.endsWith('/analytics/meta') ||
-      url.endsWith('/analytics/watchlists/meta')
+      url.endsWith('/analytics/watchlists/meta') ||
+      url.endsWith('/analytics/posts/meta')
     )
       return Promise.resolve(
         new Response(
@@ -212,7 +213,8 @@ it('keeps preferences usable when catalogue 403 persists after a valid session',
         return new Response(JSON.stringify(workspace));
       if (
         url.endsWith('/analytics/meta') ||
-        url.endsWith('/analytics/watchlists/meta')
+        url.endsWith('/analytics/watchlists/meta') ||
+        url.endsWith('/analytics/posts/meta')
       ) {
         catalogueRequests++;
         return new Response(
@@ -238,4 +240,15 @@ it('keeps preferences usable when catalogue 403 persists after a valid session',
   expect(screen.getByText('Preferences saved.', { exact: true })).toBeVisible();
   expect(sessionRequests).toBe(1);
   expect(catalogueRequests).toBe(1);
+});
+
+it('renders the top-posts source state at the protected posts route', async () => {
+  mockFetch(vi.fn().mockResolvedValue(response()));
+  renderApp('/posts');
+  expect(
+    await screen.findByRole('heading', {
+      name: 'Top posts source is not connected',
+    }),
+  ).toBeVisible();
+  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
 });

@@ -80,3 +80,8 @@ Implementation checks and pending container verification are recorded in `docs/f
 ## Cross-feature naming audit — 2026-11-08
 
 Account lookup/conversion and topic fixture/service variables now use descriptive names; existing HTTP/wire/fixture contracts are retained. The backend BR1 compatibility facade remains a documented legacy naming exception; frontend modules use product terminology. See `docs/features/app-code-audit-2026-11-08.md` for the review, optional typed-operation refactor and checks. No migration, role-policy or pipeline change is included.
+
+
+## Top posts source — Feature06 (implementation)
+
+`modules/posts` adds read-only `/api/v1/analytics/posts/{meta,catalogue,ranking,detail}` and an additive global top_posts capability. Ranking uses received interaction events in the window, retaining self-engagement and older target posts; checked integer weights are applied to every candidate before Top N with URI tie order. Preview is redacted without evidence.read; detail checks that action separately. Fixture and live-unavailable modes preserve source truth. No migration, pipeline write or ClickHouse adapter is included. Current implementation checks are in docs/features/06-top-posts/4-implementation-checks.md; full acceptance and deployment remain separate gates.

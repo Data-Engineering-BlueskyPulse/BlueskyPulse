@@ -867,3 +867,48 @@ input[type='checkbox'] {
 .watchlist-activity-page {
   min-width: 0;
 }
+
+.horizontal-bar-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.horizontal-bar-chart text {
+  fill: var(--muted);
+  font:
+    12px system-ui,
+    sans-serif;
+}
+.post-preview-cell {
+  min-width: 220px;
+  max-width: 440px;
+  overflow-wrap: anywhere;
+}
+.top-posts-page .post-volume-table {
+  margin-top: 1rem;
+}
+.post-evidence-drawer table {
+  width: 100%;
+  table-layout: fixed;
+  overflow-wrap: anywhere;
+}
+
+.horizontal-bar-chart-viewport {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.horizontal-bar-chart {
+  min-width: 720px;
+}
+
+.top-posts-page td:not(.post-preview-cell),
+.top-posts-page .post-evidence-drawer td {
+  font-variant-numeric: tabular-nums;
+}
+.top-posts-page .post-evidence-drawer {
+  overscroll-behavior: contain;
+}
+
+.post-filter-field {
+  min-width: 0;
+}

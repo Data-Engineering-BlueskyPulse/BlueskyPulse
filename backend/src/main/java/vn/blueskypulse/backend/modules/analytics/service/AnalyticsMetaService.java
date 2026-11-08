@@ -10,16 +10,22 @@ import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsMetaData.*;
 import vn.blueskypulse.backend.modules.br1.service.Br1Service;
 import vn.blueskypulse.backend.modules.permission.service.Permission;
 import vn.blueskypulse.backend.modules.permission.service.WorkspaceAccess;
+import vn.blueskypulse.backend.modules.posts.service.TopPostsService;
 import vn.blueskypulse.backend.modules.watchlist.service.WatchlistAnalyticsService;
 
 @Service
 public class AnalyticsMetaService {
   private final Br1Service br1;
   private final WatchlistAnalyticsService watchlists;
+  private final TopPostsService posts;
   private final WorkspaceAccess access;
 
   public AnalyticsMetaService(
-      Br1Service br1, WorkspaceAccess access, WatchlistAnalyticsService watchlists) {
+      Br1Service br1,
+      WorkspaceAccess access,
+      WatchlistAnalyticsService watchlists,
+      TopPostsService posts) {
+    this.posts = posts;
     this.br1 = br1;
     this.watchlists = watchlists;
     this.access = access;
@@ -52,7 +58,8 @@ public class AnalyticsMetaService {
                 watchlists.describe().available()
                     && membership
                         .effective_permissions()
-                        .contains(Permission.WATCHLISTS_READ.code())),
+                        .contains(Permission.WATCHLISTS_READ.code()),
+                posts.describe().available()),
             defaults,
             bounds);
     return new AnalyticsEnvelope<>(data, br1.meta(membership.id(), null));

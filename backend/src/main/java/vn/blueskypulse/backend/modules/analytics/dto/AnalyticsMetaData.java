@@ -18,7 +18,8 @@ public record AnalyticsMetaData(
       String timezone,
       int top_n) {}
 
-  public record Capabilities(boolean br1, boolean evidence, boolean watchlists) {}
+  public record Capabilities(
+      boolean br1, boolean evidence, boolean watchlists, boolean top_posts) {}
 
   public record Bounds(Instant from, Instant to) {}
 }

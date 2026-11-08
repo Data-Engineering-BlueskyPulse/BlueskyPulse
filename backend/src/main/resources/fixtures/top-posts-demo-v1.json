@@ -1,0 +1,362 @@
+{
+  "id": "top-posts-demo-v1",
+  "from": "2026-10-26T00:00:00Z",
+  "to": "2026-11-02T00:00:00Z",
+  "catalogue": {
+    "topics": [
+      {
+        "id": "tech",
+        "name": "Technology"
+      },
+      {
+        "id": "news",
+        "name": "News"
+      }
+    ],
+    "hashtags": [
+      {
+        "id": "ai",
+        "name": "#ai"
+      },
+      {
+        "id": "data",
+        "name": "#data"
+      }
+    ]
+  },
+  "subjects": [
+    {
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p0",
+      "preview": {
+        "author_did": "did:plc:author",
+        "display_name": "Demo author",
+        "handle": null,
+        "text": "Public discussion p0",
+        "post_created_at": "2026-10-31T09:00:00Z"
+      },
+      "current_topic_ids": [
+        "news"
+      ]
+    },
+    {
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "preview": {
+        "author_did": "did:plc:author",
+        "display_name": "Demo author",
+        "handle": null,
+        "text": "Public discussion p1",
+        "post_created_at": "2026-11-01T00:00:00Z"
+      },
+      "current_topic_ids": [
+        "news"
+      ]
+    },
+    {
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p2",
+      "preview": {
+        "author_did": "did:plc:author",
+        "display_name": "Demo author",
+        "handle": null,
+        "text": "Public discussion p2",
+        "post_created_at": "2026-11-01T00:00:00Z"
+      },
+      "current_topic_ids": [
+        "news"
+      ]
+    },
+    {
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p3",
+      "preview": {
+        "author_did": "did:plc:author",
+        "display_name": null,
+        "handle": null,
+        "text": null,
+        "post_created_at": "2026-11-01T00:00:00Z"
+      },
+      "current_topic_ids": [
+        "news"
+      ]
+    },
+    {
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p4",
+      "preview": {
+        "author_did": "did:plc:author",
+        "display_name": "Demo author",
+        "handle": null,
+        "text": "Public discussion p4",
+        "post_created_at": "2026-11-01T00:00:00Z"
+      },
+      "current_topic_ids": [
+        "news"
+      ]
+    }
+  ],
+  "interactions": [
+    {
+      "event_uri": "p0-like-0",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p0",
+      "actor_did": "did:plc:reader",
+      "type": "like",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech"
+      ],
+      "subject_hashtags": [
+        "ai"
+      ]
+    },
+    {
+      "event_uri": "p0-repost-0",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p0",
+      "actor_did": "did:plc:reader",
+      "type": "repost",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech"
+      ],
+      "subject_hashtags": [
+        "ai"
+      ]
+    },
+    {
+      "event_uri": "p0-repost-1",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p0",
+      "actor_did": "did:plc:reader",
+      "type": "repost",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech"
+      ],
+      "subject_hashtags": [
+        "ai"
+      ]
+    },
+    {
+      "event_uri": "p0-repost-2",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p0",
+      "actor_did": "did:plc:reader",
+      "type": "repost",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech"
+      ],
+      "subject_hashtags": [
+        "ai"
+      ]
+    },
+    {
+      "event_uri": "p1-like-0",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "actor_did": "did:plc:author",
+      "type": "like",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech",
+        "news"
+      ],
+      "subject_hashtags": [
+        "ai",
+        "data"
+      ]
+    },
+    {
+      "event_uri": "p1-like-1",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "actor_did": "did:plc:reader",
+      "type": "like",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech",
+        "news"
+      ],
+      "subject_hashtags": [
+        "ai",
+        "data"
+      ]
+    },
+    {
+      "event_uri": "p1-like-2",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "actor_did": "did:plc:reader",
+      "type": "like",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech",
+        "news"
+      ],
+      "subject_hashtags": [
+        "ai",
+        "data"
+      ]
+    },
+    {
+      "event_uri": "p1-repost-0",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "actor_did": "did:plc:reader",
+      "type": "repost",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech",
+        "news"
+      ],
+      "subject_hashtags": [
+        "ai",
+        "data"
+      ]
+    },
+    {
+      "event_uri": "p1-reply-0",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "actor_did": "did:plc:reader",
+      "type": "reply",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech",
+        "news"
+      ],
+      "subject_hashtags": [
+        "ai",
+        "data"
+      ]
+    },
+    {
+      "event_uri": "p1-quote-0",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "actor_did": "did:plc:reader",
+      "type": "quote",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech",
+        "news"
+      ],
+      "subject_hashtags": [
+        "ai",
+        "data"
+      ]
+    },
+    {
+      "event_uri": "p2-reply-0",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p2",
+      "actor_did": "did:plc:reader",
+      "type": "reply",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "news"
+      ],
+      "subject_hashtags": [
+        "data"
+      ]
+    },
+    {
+      "event_uri": "p2-reply-1",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p2",
+      "actor_did": "did:plc:reader",
+      "type": "reply",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "news"
+      ],
+      "subject_hashtags": [
+        "data"
+      ]
+    },
+    {
+      "event_uri": "p3-reply-0",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p3",
+      "actor_did": "did:plc:reader",
+      "type": "reply",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "news"
+      ],
+      "subject_hashtags": []
+    },
+    {
+      "event_uri": "p3-reply-1",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p3",
+      "actor_did": "did:plc:reader",
+      "type": "reply",
+      "event_time": "2026-11-01T00:10:00.123456Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "news"
+      ],
+      "subject_hashtags": []
+    },
+    {
+      "event_uri": "boundary",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p0",
+      "actor_did": "did:plc:reader",
+      "type": "like",
+      "event_time": "2026-11-01T02:00:00Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech"
+      ],
+      "subject_hashtags": [
+        "ai"
+      ]
+    },
+    {
+      "event_uri": "outside",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "actor_did": "did:plc:reader",
+      "type": "like",
+      "event_time": "2026-10-31T10:00:00Z",
+      "operation": "create",
+      "subject_topic_ids": [
+        "tech",
+        "news"
+      ],
+      "subject_hashtags": [
+        "ai",
+        "data"
+      ]
+    },
+    {
+      "event_uri": "update",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "actor_did": "did:plc:reader",
+      "type": "like",
+      "event_time": "2026-11-01T00:20:00Z",
+      "operation": "update",
+      "subject_topic_ids": [
+        "tech",
+        "news"
+      ],
+      "subject_hashtags": [
+        "ai",
+        "data"
+      ]
+    },
+    {
+      "event_uri": "delete",
+      "subject_uri": "at://did:plc:author/app.bsky.feed.post/p1",
+      "actor_did": "did:plc:reader",
+      "type": "like",
+      "event_time": "2026-11-01T00:21:00Z",
+      "operation": "delete",
+      "subject_topic_ids": [
+        "tech",
+        "news"
+      ],
+      "subject_hashtags": [
+        "ai",
+        "data"
+      ]
+    }
+  ]
+}

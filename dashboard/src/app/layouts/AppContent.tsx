@@ -1,4 +1,5 @@
 import { Link, Navigate } from 'react-router';
+import { TopPostsPage } from '../../features/posts/pages/TopPostsPage';
 import { ViewingPreferencesPage } from '../../features/preferences/pages/ViewingPreferencesPage';
 import { useViewingPreferences } from '../../features/preferences/hooks/preferences-context';
 import { WatchlistActivityPage } from '../../features/watchlists/pages/WatchlistActivityPage';
@@ -43,6 +44,7 @@ export function AppContent({
   }
   if (pathname === '/topics') return <TopicActivityPage />;
   if (pathname === '/watchlist') return <WatchlistActivityPage />;
+  if (pathname === '/posts') return <TopPostsPage />;
 
   return <PagePlaceholder page={page} />;
 }

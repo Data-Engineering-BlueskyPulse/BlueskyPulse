@@ -51,7 +51,7 @@ def main():
         while time.monotonic() < deadline:
             result = subprocess.run(
                 docker + ["exec", f"{PROJECT}-frontend-1", "wget", "-q", "-O", "-",
-                          "http://backend:8080/api/v1/health"],
+                          "http://127.0.0.1/api/v1/health"],
                 capture_output=True, timeout=8,
             )
             if result.returncode == 0:

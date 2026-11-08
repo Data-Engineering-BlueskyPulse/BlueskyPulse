@@ -120,3 +120,8 @@ Full acceptance and main runtime deployment follow the project's separate simpli
 ## Cross-feature naming and time display audit — 2026-11-08
 
 Topic activity now uses intent-revealing loading/action/callback names (`isLoading`, `apply`, `reloadSource`, `changeLabelKind`, `reportError`; component callbacks `onChange`/`onApply`/`onSelect`). Shared `src/lib/display-time.ts` formats applied display timezones for topic and watchlist charts, tables and evidence; raw UTC boundaries remain available. A regression test covers the previous-day timezone conversion across all three topic surfaces. See `docs/features/app-code-audit-2026-11-08.md` for full scope, verification and deferred minor concerns. These working-tree changes are separate from Feature 05 commit `6cbbe4a`.
+
+
+## Top posts — Feature06 (implementation)
+
+`features/posts` now owns /posts, typed source/query/ranking state, score chart/table and post engagement detail. Draft filters require Apply; scope changes clear old results. Missing/invalid URL selection is explicit and recoverable. Raw interactions and weighted contributions have separate units; only allowed previews/details are displayed. HorizontalBarChart is presentation-only with a scroll viewport on narrow screens, and display time uses shared lib/display-time.ts. IMPLEMENT preview and87 unit checks passed; simplify/full acceptance and main runtime deployment still require their respective approvals.
