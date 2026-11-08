@@ -3,6 +3,7 @@ export type HorizontalBarPoint = {
   label: string;
   value: number | null;
   description: string;
+  formattedValue?: string;
 };
 export function HorizontalBarChart({
   points,
@@ -46,7 +47,7 @@ export function HorizontalBarChart({
                   <title>{point.description}</title>
                 </rect>
                 <text x="770" y={index * 40 + 29}>
-                  {point.value}
+                  {point.formattedValue ?? point.value}
                 </text>
               </>
             )}

@@ -47,7 +47,8 @@ function mockFetch(health: typeof fetch) {
     if (
       url.endsWith('/analytics/meta') ||
       url.endsWith('/analytics/watchlists/meta') ||
-      url.endsWith('/analytics/posts/meta')
+      url.endsWith('/analytics/posts/meta') ||
+      url.endsWith('/analytics/languages/meta')
     )
       return Promise.resolve(
         new Response(
@@ -96,11 +97,11 @@ describe('foundation shell', () => {
       name: 'Watchlist source is not connected',
     });
     await userEvent.click(screen.getByRole('link', { name: /Languages/ }));
-    expect(screen.getByText('Coming soon')).toBeVisible();
+    await screen.findByRole('heading', {
+      name: 'Language source is not connected',
+    });
     await screen.findByText('Connected');
-    expect(
-      screen.getByText('No analytics data is available yet.'),
-    ).toBeVisible();
+    expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
   });
 
   it('AC-03 shows not found and offers a route home', async () => {
@@ -214,7 +215,8 @@ it('keeps preferences usable when catalogue 403 persists after a valid session',
       if (
         url.endsWith('/analytics/meta') ||
         url.endsWith('/analytics/watchlists/meta') ||
-        url.endsWith('/analytics/posts/meta')
+        url.endsWith('/analytics/posts/meta') ||
+        url.endsWith('/analytics/languages/meta')
       ) {
         catalogueRequests++;
         return new Response(
@@ -251,4 +253,40 @@ it('renders the top-posts source state at the protected posts route', async () =
     }),
   ).toBeVisible();
   expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
+});
+
+it('blocks the languages route before fetching language data when analytics permission is absent', async () => {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      requests.push(url);
+      const restricted = {
+        ...workspace,
+        role: 'USER',
+        effective_permissions: ['workspace.read'],
+      };
+      if (url.endsWith('/auth/me'))
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'user',
+              email: 'user@example.com',
+              display_name: 'User',
+            },
+            workspace: restricted,
+          }),
+        );
+      if (url.endsWith('/workspace'))
+        return new Response(JSON.stringify(restricted));
+      return response();
+    }),
+  );
+  renderApp('/languages');
+  expect(
+    await screen.findByRole('heading', { name: 'Access denied' }),
+  ).toBeVisible();
+  expect(requests.some((url) => url.includes('/analytics/languages/'))).toBe(
+    false,
+  );
 });

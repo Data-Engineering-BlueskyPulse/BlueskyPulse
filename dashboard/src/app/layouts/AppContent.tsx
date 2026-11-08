@@ -1,4 +1,5 @@
 import { Link, Navigate } from 'react-router';
+import { LanguageAnalyticsPage } from '../../features/languages/pages/LanguageAnalyticsPage';
 import { TopPostsPage } from '../../features/posts/pages/TopPostsPage';
 import { ViewingPreferencesPage } from '../../features/preferences/pages/ViewingPreferencesPage';
 import { useViewingPreferences } from '../../features/preferences/hooks/preferences-context';
@@ -45,6 +46,7 @@ export function AppContent({
   if (pathname === '/topics') return <TopicActivityPage />;
   if (pathname === '/watchlist') return <WatchlistActivityPage />;
   if (pathname === '/posts') return <TopPostsPage />;
+  if (pathname === '/languages') return <LanguageAnalyticsPage />;
 
   return <PagePlaceholder page={page} />;
 }

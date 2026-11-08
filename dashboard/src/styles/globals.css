@@ -912,3 +912,69 @@ input[type='checkbox'] {
 .post-filter-field {
   min-width: 0;
 }
+
+/* Keep language charts and wide data within the existing navy panels. */
+.language-analytics-page {
+  display: grid;
+  gap: 1.25rem;
+  min-width: 0;
+}
+.language-analytics-page .analytics-panel {
+  min-width: 0;
+}
+.language-panel-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.language-selection label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+.language-selection input[type='checkbox'] {
+  width: 1.15rem;
+  min-height: 1.15rem;
+}
+.language-analytics-page .metric-denominator {
+  display: block;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.language-unknown-share strong {
+  font-size: 2rem;
+  font-variant-numeric: tabular-nums;
+}
+.language-analytics-page td {
+  font-variant-numeric: tabular-nums;
+}
+.language-timeline-viewport {
+  overflow-x: auto;
+}
+.language-timeline-viewport .time-series-chart {
+  min-width: 680px;
+}
+.language-analytics-page .analytics-panel > label,
+.language-panel-controls label {
+  display: grid;
+  gap: 0.5rem;
+}
+.language-analytics-page select {
+  min-height: 44px;
+  padding: 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--input);
+  color: var(--ink);
+  font: inherit;
+}
+.language-filters .language-selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 1rem 0;
+}
+.language-analytics-page .horizontal-bar-chart {
+  min-width: 680px;
+}

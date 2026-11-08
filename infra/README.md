@@ -305,3 +305,17 @@ The coordinator checks fixed project/service labels, no published ports, no pers
 Start isolated test runtime with `docker compose --env-file .env -f infra/docker-compose.test.yml -p bluesky-test --profile runtime up -d --build --wait db backend frontend`, then run `python3 infra/tests/test_top_posts_runtime.py --docker-config <config-dir> --docker-host <socket> --browser-tools <playwright-tools-dir>`. Use existing Playwright1.56.1 tooling and matching image. The runner verifies fixed project labels/no host ports/no persistent mounts/tmpfs DB, checks oracle and real synthetic-user overrides, switches test source mode, restarts test BE and pauses/unpauses test DB, then cleans only that test project without volume deletion.
 
 Top posts and Watchlist coordinators now wait for health through the frontend proxy after backend recreation/restart; direct backend health can become ready before Nginx recovers its upstream. Tests sharing bluesky-test must run serially. Full test results and limits are in docs/features/06-top-posts/4-verification.md (local docs). No main deployment or live data adapter is part of this command.
+
+
+## 2026-11-08 — Languages acceptance (Feature07)
+
+Start the current disposable runtime and run the Languages coordinator:
+
+```sh
+docker compose --env-file .env -f infra/docker-compose.test.yml -p bluesky-test --profile runtime up -d --build --wait db backend frontend
+python3 infra/tests/test_language_runtime.py --docker-config <config-dir> --docker-host <socket> --browser-tools <playwright-tools-dir>
+```
+
+The coordinator explicitly selects `language-analytics.mjs --acceptance`; running the browser script without that flag retains the smaller implementation preview. Acceptance checks the exact two-hour/default-day language oracle, whole-window distincts/ratios, unknown share before selected-language filtering, clipped aligned buckets, supported all-scope hashtags and explicit topic restrictions. It also exercises delayed responses, field errors/retry, real test-user permission overrides, fixture/live mode, test-backend restart, test-DB pause/recovery, logout and a second account.
+
+The fixed `bluesky-test` project must have no published host ports or persistent mounts; PostgreSQL must use tmpfs. These guards run before test-only mutations. Recovery readiness is checked through frontend Nginx. The runner cleans only this disposable project without `-v`; main app/data containers and volumes are preserved. Run all coordinators sharing this project serially. Playwright1.56.1 must be available from the supplied tools directory. Current results, logs and screenshots are recorded locally in `docs/features/07-language-analytics/4-verification.md` and `evidence/`; no live ClickHouse adapter or main deployment is included.
