@@ -19,7 +19,7 @@ export function LanguageMetricsTable({
         Active authors are the authors of those posts. Self-engagement is
         included.
       </p>
-      <div className="post-volume-table">
+      <div className="post-volume-table overflow-x-auto">
         <table aria-label="Language metrics">
           <thead>
             <tr>

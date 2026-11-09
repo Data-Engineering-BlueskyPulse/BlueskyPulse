@@ -31,7 +31,7 @@ export function OverviewLanguages({
         </p>
       )}
       <div
-        className="overview-table-scroll"
+        className="overview-table-scroll max-w-full overflow-x-auto"
         tabIndex={0}
         role="region"
         aria-label="Language counts scroll area"

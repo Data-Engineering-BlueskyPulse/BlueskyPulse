@@ -11,6 +11,7 @@ export type AuthContextValue = {
   register: (body: Registration) => Promise<void>;
   logout: () => Promise<void>;
   create: (name: string) => Promise<void>;
+  acceptInvitation: (id: string, code: string) => Promise<void>;
   update: (name: string, description: string) => Promise<void>;
 };
 export const AuthContext = createContext<AuthContextValue | null>(null);

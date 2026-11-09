@@ -9,7 +9,7 @@ export function TopPostsTable({
   onSelect: (post: RankedPost) => void;
 }) {
   return (
-    <div className="post-volume-table">
+    <div className="post-volume-table overflow-x-auto">
       <table>
         <caption>
           Top posts · Interactions received in the selected window
@@ -30,7 +30,7 @@ export function TopPostsTable({
           {items.map((post, index) => (
             <tr key={post.subject_uri}>
               <td>{index + 1}</td>
-              <td className="post-preview-cell">
+              <td className="post-preview-cell min-w-[220px] max-w-[440px] wrap-anywhere">
                 {post.preview_status !== 'restricted' && (
                   <>
                     <p>

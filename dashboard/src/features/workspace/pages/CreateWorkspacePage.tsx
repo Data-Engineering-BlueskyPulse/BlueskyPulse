@@ -2,6 +2,7 @@ import { BrandName } from '../../../components/shared/BrandName';
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../../auth/hooks/auth-context';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
+import { ReceivedInvitations } from '../../invitations/components/ReceivedInvitations';
 export function CreateWorkspacePage() {
   const auth = useAuth();
   const [busy, setBusy] = useState(false);
@@ -34,6 +35,7 @@ export function CreateWorkspacePage() {
         </p>
       </section>
       <section className="auth-card">
+        <ReceivedInvitations />
         <h2>Create workspace</h2>
         <p>Each account has one workspace. You are its admin.</p>
         <form onSubmit={submit}>

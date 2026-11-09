@@ -60,7 +60,7 @@ export function TopPostsFilters({
         the selected window, including engagement on older posts.
       </p>
       <fieldset>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Scope
             <select
@@ -82,7 +82,7 @@ export function TopPostsFilters({
           <PostFilterError field={'scope'} errors={fieldErrors} />
         </div>
         {value.scope !== 'all' && (
-          <div className="post-filter-field">
+          <div className="post-filter-field min-w-0">
             <label>
               Label
               <select
@@ -104,7 +104,7 @@ export function TopPostsFilters({
             <PostFilterError field={'label'} errors={fieldErrors} />
           </div>
         )}
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Time range
             <select
@@ -131,7 +131,7 @@ export function TopPostsFilters({
           </label>
           <PostFilterError field={'time_range'} errors={fieldErrors} />
         </div>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             From (UTC)
             <input
@@ -146,7 +146,7 @@ export function TopPostsFilters({
           </label>
           <PostFilterError field={'from'} errors={fieldErrors} />
         </div>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             To (UTC, exclusive)
             <input
@@ -161,7 +161,7 @@ export function TopPostsFilters({
           </label>
           <PostFilterError field={'to'} errors={fieldErrors} />
         </div>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Display timezone
             <input
@@ -176,7 +176,7 @@ export function TopPostsFilters({
           </label>
           <PostFilterError field={'timezone'} errors={fieldErrors} />
         </div>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Top N
             <select
@@ -195,7 +195,7 @@ export function TopPostsFilters({
           <PostFilterError field={'top_n'} errors={fieldErrors} />
         </div>
         {interactionTypes.map((type) => (
-          <div className="post-filter-field" key={type}>
+          <div className="post-filter-field min-w-0" key={type}>
             <label>
               {type[0].toUpperCase() + type.slice(1)} weight
               <input

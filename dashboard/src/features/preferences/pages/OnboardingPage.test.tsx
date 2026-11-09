@@ -24,6 +24,7 @@ const auth: AuthContextValue = {
   register: action,
   create: action,
   update: action,
+  acceptInvitation: action,
 };
 
 afterEach(() => {

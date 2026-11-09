@@ -60,7 +60,7 @@ export function ActivityHourFilters({
         Edits take effect after Apply. Each scope is observed independently.
       </p>
       <fieldset>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Scope
             <select
@@ -81,7 +81,7 @@ export function ActivityHourFilters({
           </label>
         </div>
         {value.kind !== 'all' && (
-          <div className="post-filter-field">
+          <div className="post-filter-field min-w-0">
             <label>
               Scope value
               <select
@@ -106,7 +106,7 @@ export function ActivityHourFilters({
           </div>
         )}
         {(['from', 'to'] as const).map((field) => (
-          <div className="post-filter-field" key={field}>
+          <div className="post-filter-field min-w-0" key={field}>
             <label>
               {field === 'from' ? 'From (UTC)' : 'To (UTC, exclusive)'}
               <input
@@ -123,7 +123,7 @@ export function ActivityHourFilters({
             {feedback(field)}
           </div>
         ))}
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Display timezone
             <select
@@ -141,7 +141,7 @@ export function ActivityHourFilters({
           </label>
           {feedback('timezone')}
         </div>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Activity metric
             <select
@@ -159,7 +159,7 @@ export function ActivityHourFilters({
             </select>
           </label>
         </div>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Top slots
             <select
@@ -175,7 +175,7 @@ export function ActivityHourFilters({
           </label>
         </div>
         <button
-          className="button hours-filter-submit"
+          className="button hours-filter-submit [align-self:end]"
           type="submit"
           disabled={!valid}
         >

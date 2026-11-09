@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { ModalDialog } from '../../../components/shared/ModalDialog';
 import { PostEngagementBreakdown } from './PostEngagementBreakdown';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { displayTime } from '../../../lib/display-time';
@@ -16,38 +16,21 @@ export function PostEngagementDrawer({
   onClose: () => void;
   reportError: (failure: unknown) => Promise<void>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const { data, error, retry } = usePostEngagement(
     query,
     subjectUri,
     reportError,
   );
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      previous?.focus();
-    };
-  }, []);
   const link = postLink(subjectUri);
   return (
-    <dialog
-      ref={dialog}
+    <ModalDialog
+      title="Post engagement"
       className="post-evidence-drawer"
-      aria-labelledby="post-engagement-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+      headerClassName="flex items-center justify-between gap-4"
+      closeButtonClassName="button"
+      closeLabel="Close"
+      onClose={onClose}
     >
-      <header>
-        <h2 id="post-engagement-title">Post engagement</h2>
-        <button className="button" onClick={onClose} autoFocus>
-          Close
-        </button>
-      </header>
       <p>
         [{query.from}, {query.to}) UTC · Interaction window · Display timezone:{' '}
         {query.timezone}
@@ -86,6 +69,6 @@ export function PostEngagementDrawer({
           )}
         </>
       )}
-    </dialog>
+    </ModalDialog>
   );
 }

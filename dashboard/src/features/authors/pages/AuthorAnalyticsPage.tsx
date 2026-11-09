@@ -20,7 +20,7 @@ export function AuthorAnalyticsPage() {
     if (model.draft && model.isSelectionValid) void model.apply(model.draft);
   }
   return (
-    <section className="author-analytics-page">
+    <section className="author-analytics-page grid gap-[1.25rem] min-w-0">
       <header className="page-heading">
         <h1>Authors by topic</h1>
         <p>

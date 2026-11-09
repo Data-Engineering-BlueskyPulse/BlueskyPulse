@@ -40,6 +40,7 @@ function show(
     register: noop,
     create: noop,
     update: noop,
+    acceptInvitation: noop,
   };
   return render(
     <AuthContext.Provider value={auth}>

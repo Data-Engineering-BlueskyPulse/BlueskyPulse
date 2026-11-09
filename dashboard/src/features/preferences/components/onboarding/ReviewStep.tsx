@@ -31,7 +31,7 @@ export function ReviewStep({
         </ReviewRow>
         <ReviewRow title="Topics" step={2} onEdit={onEdit}>
           {draft.selectedTopics.length ? (
-            <span className="terms">
+            <span className="terms flex flex-wrap gap-[6px]">
               {draft.selectedTopics.map((id, index) => (
                 <span className="tchip tchip-static" key={id}>
                   <i
@@ -80,7 +80,9 @@ function ReviewRow({
   return (
     <div className="rrow">
       <b>{title}</b>
-      <div className="rrow-value">{children}</div>
+      <div className="rrow-value flex flex-col gap-[6px] min-w-0 wrap-anywhere">
+        {children}
+      </div>
       <button
         type="button"
         className="btn-ghost sm"

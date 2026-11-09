@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { ModalDialog } from '../../../components/shared/ModalDialog';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { useMatchingPosts } from '../hooks/useMatchingPosts';
 import { MatchingPostCard } from './MatchingPostCard';
@@ -13,36 +13,18 @@ export function MatchingPostsDrawer({
   close: () => void;
   reportError: (error: unknown) => Promise<void>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const { data, error, canGoBack, previousPage, nextPage, retry } =
     useMatchingPosts(query, reportError);
 
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      previous?.focus();
-    };
-  }, []);
-
   return (
-    <dialog
+    <ModalDialog
+      title={`Matching posts · ${query.watchlistId}`}
       className="post-evidence-drawer"
-      ref={dialog}
-      aria-labelledby="matching-posts-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
+      headerClassName="flex items-center justify-between gap-4"
+      closeButtonClassName="button"
+      closeLabel="Close"
+      onClose={close}
     >
-      <header>
-        <h2 id="matching-posts-title">Matching posts · {query.watchlistId}</h2>
-        <button className="button" onClick={close} autoFocus>
-          Close
-        </button>
-      </header>
       <p>
         [{query.from}, {query.to}) UTC · Frozen matched keywords
       </p>
@@ -82,6 +64,6 @@ export function MatchingPostsDrawer({
           </div>
         </>
       )}
-    </dialog>
+    </ModalDialog>
   );
 }

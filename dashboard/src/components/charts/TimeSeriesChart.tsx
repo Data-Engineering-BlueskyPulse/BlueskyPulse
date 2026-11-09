@@ -67,7 +67,7 @@ export function TimeSeriesChart({
         ))}
       </div>
       <svg
-        className="time-series-chart"
+        className="time-series-chart w-full h-auto"
         viewBox="0 0 850 260"
         role="img"
         aria-label={label}

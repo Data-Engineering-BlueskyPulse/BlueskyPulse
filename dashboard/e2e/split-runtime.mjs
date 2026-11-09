@@ -29,7 +29,13 @@ async function phase(name) {
 }
 
 (async () => {
-  const browser = await chromium.launch();
+  const browser = await chromium.launch({
+    // The disposable test network has no internet; fail webfont requests fast
+    // so screenshots do not wait on them. Fonts are cosmetic.
+    args: [
+      '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
+    ],
+  });
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
   });

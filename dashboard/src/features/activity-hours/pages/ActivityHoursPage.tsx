@@ -30,7 +30,7 @@ function ActivityHoursContent() {
     if (model.draft && model.isSelectionValid) void model.apply(model.draft);
   }
   return (
-    <section className="activity-hours-page">
+    <section className="activity-hours-page min-w-0">
       <header className="page-heading">
         <h1>Activity hours</h1>
         <p>
@@ -83,7 +83,7 @@ function ActivityHoursContent() {
       {model.isLoading && <p role="status">Loading activity hours…</p>}
       {model.result && model.applied && (
         <>
-          <section className="hours-summary">
+          <section className="hours-summary wrap-anywhere">
             <h2>Observed coverage</h2>
             <p>
               {model.result.data.coverage.covered_hours} complete hours of{' '}

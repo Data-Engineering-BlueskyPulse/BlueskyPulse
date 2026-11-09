@@ -36,7 +36,7 @@ export function WatchlistActivityPage() {
   }
 
   return (
-    <section className="watchlist-activity-page">
+    <section className="watchlist-activity-page min-w-0">
       <header className="page-heading">
         <h1>Watchlist</h1>
         <p>
@@ -97,7 +97,7 @@ export function WatchlistActivityPage() {
             {model.result.meta.last_updated_at}. Counts across watchlists may
             overlap.
           </p>
-          <div className="metric-grid watchlist-metrics">
+          <div className="metric-grid watchlist-metrics flex flex-wrap gap-[1rem] m-[1.25rem_0]">
             <MetricCard
               label="New mentions"
               value={model.result.data.total}

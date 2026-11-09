@@ -23,6 +23,7 @@ const auth: AuthContextValue = {
   register: noop,
   create: noop,
   update: noop,
+  acceptInvitation: noop,
 };
 function show(path = '/hours', timezone = 'UTC') {
   return render(

@@ -9,6 +9,8 @@ import { ViewingPreferencesProvider } from '../../features/preferences/component
 import { useViewingPreferences } from '../../features/preferences/hooks/preferences-context';
 import { OnboardingPage } from '../../features/preferences/pages/OnboardingPage';
 import { pageTitle } from './navigation';
+import { InviteUserDialog } from '../../features/workspace/components/InviteUserDialog';
+import { InvitationsVersionContext } from '../../features/workspace/hooks/invitations-version';
 
 export default function AppShell() {
   const { state } = useAuth();
@@ -33,6 +35,8 @@ function WorkspaceShell() {
   const preferences = useViewingPreferences();
   const [logoutError, setLogoutError] = useState<unknown>();
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const [invitationsVersion, setInvitationsVersion] = useState(0);
   if (auth.state.status !== 'authenticated') return null;
   const { session } = auth.state;
   const permissions = session.workspace?.effective_permissions ?? [];
@@ -67,10 +71,12 @@ function WorkspaceShell() {
         Skip to main content
       </a>
       <AppNavigation permissions={permissions} />
-      <div className="workspace">
+      <div className="workspace min-w-0">
         <header className="topbar">
-          <b className="topbar-title">{pageTitle(pathname)}</b>
-          <span className="topbar-spacer" />
+          <b className="topbar-title text-ink text-[15px]">
+            {pageTitle(pathname)}
+          </b>
+          <span className="topbar-spacer flex-1" />
           <Link
             className="btn-ghost sm"
             to="/onboarding"
@@ -78,6 +84,15 @@ function WorkspaceShell() {
           >
             Edit setup
           </Link>
+          {permissions.includes('members.invite') && (
+            <button
+              type="button"
+              className="btn btn-sec header-invite"
+              onClick={() => setIsInviteOpen(true)}
+            >
+              Invite user
+            </button>
+          )}
           <div className="account-actions">
             {permissions.includes('workspace.read') && (
               <NavLink
@@ -115,9 +130,20 @@ function WorkspaceShell() {
               page reloads.
             </p>
           )}
-          <AppContent pathname={location.pathname} permissions={permissions} />
+          <InvitationsVersionContext.Provider value={invitationsVersion}>
+            <AppContent
+              pathname={location.pathname}
+              permissions={permissions}
+            />
+          </InvitationsVersionContext.Provider>
+          {isInviteOpen && (
+            <InviteUserDialog
+              onClose={() => setIsInviteOpen(false)}
+              onInvited={() => setInvitationsVersion((value) => value + 1)}
+            />
+          )}
           <HealthStatus />
-          <footer className="page-footer">
+          <footer className="page-footer flex flex-wrap gap-[12px] justify-between text-muted text-[11px] p-[26px_0_0]">
             BlueskyPulse<span>Bluesky activity analytics</span>
           </footer>
         </main>

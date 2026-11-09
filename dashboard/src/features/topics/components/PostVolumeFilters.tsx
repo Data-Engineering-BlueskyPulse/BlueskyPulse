@@ -118,7 +118,7 @@ export function PostVolumeFilters({
           </select>
         </label>
         <div
-          className="topic-label-options"
+          className="topic-label-options col-span-full flex flex-wrap gap-[1rem]"
           role="group"
           aria-label="Compare labels (up to 5)"
         >

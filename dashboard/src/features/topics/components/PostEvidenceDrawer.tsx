@@ -1,5 +1,6 @@
+import { ModalDialog } from '../../../components/shared/ModalDialog';
 import { displayTime } from '../../../lib/display-time';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getPostEvidence } from '../api/topic-activity.api';
 import type {
   TopicActivityQuery,
@@ -17,20 +18,10 @@ export function PostEvidenceDrawer({
   close: () => void;
   reportError: (failure: unknown) => Promise<void>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<PostEvidence | null>(null);
   const [error, setError] = useState<unknown>();
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement;
-    const element = dialog.current!;
-    element.showModal();
-    return () => {
-      element.close();
-      previous?.focus();
-    };
-  }, []);
   useEffect(() => {
     const controller = new AbortController();
     setData(null);
@@ -49,21 +40,14 @@ export function PostEvidenceDrawer({
     return () => controller.abort();
   }, [query, label, offset, attempt, reportError]);
   return (
-    <dialog
+    <ModalDialog
+      title={`Source posts · ${label}`}
       className="post-evidence-drawer"
-      ref={dialog}
-      aria-labelledby="evidence-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
+      headerClassName="flex items-center justify-between gap-4"
+      closeButtonClassName="button"
+      closeLabel="Close"
+      onClose={close}
     >
-      <header>
-        <h2 id="evidence-title">Source posts · {label}</h2>
-        <button className="button" onClick={close} autoFocus>
-          Close
-        </button>
-      </header>
       <p>
         Demo data · [{query.from}, {query.to}) UTC
       </p>
@@ -109,6 +93,6 @@ export function PostEvidenceDrawer({
           </div>
         </>
       )}
-    </dialog>
+    </ModalDialog>
   );
 }

@@ -13,8 +13,8 @@ export function OverviewMoreAnalysis({
   return (
     <section className="overview-links" aria-labelledby="overview-more">
       <h2 id="overview-more">More analysis</h2>
-      <div className="grid2">
-        <article className="card link-card">
+      <div className="grid2 grid grid-cols-[repeat(auto-fit,_minmax(min(440px,_100%),_1fr))] gap-[20px] [align-items:start]">
+        <article className="card link-card items-start">
           <h3>Activity hours</h3>
           <p className="sub">
             New posts by weekday and hour
@@ -32,7 +32,7 @@ export function OverviewMoreAnalysis({
           )}
         </article>
         {canReadWatchlist && (
-          <article className="card link-card">
+          <article className="card link-card items-start">
             <h3>Watchlist</h3>
             <p className="sub">
               New posts mentioning your watchlist keywords, counted from when

@@ -11,7 +11,7 @@ export function OverviewAuthors({ data }: { data: AuthorRanking }) {
   const maximum = Math.max(...data.items.map((row) => row.interaction_count));
   return (
     <div
-      className="overview-table-scroll"
+      className="overview-table-scroll max-w-full overflow-x-auto"
       tabIndex={0}
       role="region"
       aria-label="Author ranking scroll area"

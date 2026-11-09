@@ -80,7 +80,11 @@ function LanguageChips({
     );
   return (
     <>
-      <div className="terms" role="group" aria-label="Content languages">
+      <div
+        className="terms flex flex-wrap gap-[6px]"
+        role="group"
+        aria-label="Content languages"
+      >
         {choices.map((language) => {
           const isOn = selected.includes(language.code);
           return (

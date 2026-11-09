@@ -16,6 +16,7 @@ const auth: AuthContextValue = {
   register: action,
   create: action,
   update: action,
+  acceptInvitation: action,
 };
 const defaults = {
   topic_id: 'tech',

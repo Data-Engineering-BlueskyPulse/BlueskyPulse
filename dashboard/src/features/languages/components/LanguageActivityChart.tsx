@@ -40,7 +40,7 @@ export function LanguageActivityChart({
         Hourly event counts · {timezone}. Partial buckets are clipped to the
         selected window.
       </p>
-      <div className="language-timeline-viewport">
+      <div className="language-timeline-viewport overflow-x-auto">
         <TimeSeriesChart
           label={title}
           series={data.series.map((series) => ({
@@ -58,7 +58,7 @@ export function LanguageActivityChart({
           ]}
         />
       </div>
-      <div className="post-volume-table">
+      <div className="post-volume-table overflow-x-auto">
         <table aria-label="Hourly language activity">
           <thead>
             <tr>

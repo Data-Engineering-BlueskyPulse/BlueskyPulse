@@ -20,7 +20,7 @@ export function TimeBucketBarChart({
   const step = 780 / Math.max(points.length, 1);
   return (
     <svg
-      className="time-series-chart time-bucket-bar-chart"
+      className="time-series-chart time-bucket-bar-chart w-full h-auto"
       viewBox="0 0 850 260"
       role="img"
       aria-label={label}

@@ -35,7 +35,7 @@ export function AuthorActivityChart({
         Hourly counts · {timezone}. Partial buckets are clipped to the applied
         window.
       </p>
-      <div className="author-timeline-viewport">
+      <div className="author-timeline-viewport overflow-x-auto">
         <TimeSeriesChart
           label={title}
           series={[
@@ -55,7 +55,7 @@ export function AuthorActivityChart({
           ]}
         />
       </div>
-      <div className="post-volume-table">
+      <div className="post-volume-table overflow-x-auto">
         <table aria-label="Author hourly activity">
           <thead>
             <tr>

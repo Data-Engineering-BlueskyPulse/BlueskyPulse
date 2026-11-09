@@ -74,7 +74,7 @@ export function TopLanguageHashtags({
             Distinct active posts per stored monitored hashtag, in the applied
             window. A post can contribute to more than one hashtag.
           </p>
-          <div className="language-panel-controls">
+          <div className="language-panel-controls flex flex-wrap gap-[1rem]">
             <label>
               Hashtag language
               <select
@@ -132,7 +132,7 @@ export function TopLanguageHashtags({
           {isLoading && <p role="status">Loading hashtags…</p>}
           {result?.top_hashtags_status === 'ready' &&
             (result.top_hashtags?.length ? (
-              <div className="post-volume-table">
+              <div className="post-volume-table overflow-x-auto">
                 <table aria-label="Top language hashtags">
                   <thead>
                     <tr>

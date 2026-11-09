@@ -28,7 +28,7 @@ export function ActivityHeatmap({
         hours.
       </p>
       <div
-        className="hours-grid-scroll"
+        className="hours-grid-scroll overflow-x-auto max-w-full"
         tabIndex={0}
         role="region"
         aria-label="Scrollable activity heatmap"
@@ -41,7 +41,7 @@ export function ActivityHeatmap({
             </span>
           ))}
           {weekdays.map((day, index) => (
-            <div className="hours-grid-row" key={day}>
+            <div className="hours-grid-row contents" key={day}>
               <span className="hour-day">{day.slice(0, 3)}</span>
               {Array.from({ length: 24 }, (_, hour) => {
                 const cell = cells.find(

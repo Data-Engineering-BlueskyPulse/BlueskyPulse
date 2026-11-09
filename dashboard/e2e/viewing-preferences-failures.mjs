@@ -284,7 +284,13 @@ async function checkWriteFailureAcrossSessionRefresh(page) {
   assert(!(await page.getByLabel('News', { exact: true }).isChecked()));
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  // The disposable test network has no internet; fail webfont requests fast
+  // so screenshots do not wait on them. Fonts are cosmetic.
+  args: [
+    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
+  ],
+});
 try {
   await runScenario(browser, checkCorruptPreferences);
   await runScenario(browser, checkUnavailableSource);

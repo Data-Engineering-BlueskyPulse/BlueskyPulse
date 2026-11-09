@@ -77,6 +77,7 @@ const extraTitles: Record<string, string> = {
 };
 
 export function pageTitle(pathname: string) {
+  if (pathname.startsWith('/workspace/members/')) return 'Member permissions';
   return (
     navigationPages.find((page) => page.path === pathname)?.label ??
     extraTitles[pathname] ??

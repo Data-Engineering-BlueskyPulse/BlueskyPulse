@@ -8,7 +8,7 @@ export function GoalStep({
   onChange: (goal: ViewingGoal) => void;
 }) {
   return (
-    <div className="persona-grid">
+    <div className="persona-grid grid grid-cols-[repeat(auto-fit,_minmax(min(260px,_100%),_1fr))] gap-[16px]">
       {goalOptions.map((option) => {
         const selected = goal === option.id;
         return (
@@ -19,13 +19,16 @@ export function GoalStep({
             aria-pressed={selected}
             onClick={() => onChange(option.id)}
           >
-            <span className="pcard-top" aria-hidden="true">
+            <span
+              className="pcard-top flex justify-between items-center w-full text-accent text-[22px] leading-[1]"
+              aria-hidden="true"
+            >
               <span className="pcard-mark">{option.mark}</span>
-              {selected && <span className="pcard-check">✓</span>}
+              {selected && <span className="pcard-check text-[18px]">✓</span>}
             </span>
             <span className="pcard-title">{option.label}</span>
             <span>{option.description}</span>
-            <span className="pcard-order">
+            <span className="pcard-order text-[13px] text-muted">
               Shown first: {shownFirst(option.id).join(', ')}
             </span>
           </button>

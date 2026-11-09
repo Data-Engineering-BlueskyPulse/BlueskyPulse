@@ -78,9 +78,9 @@ export function OnboardingPage({ permissions }: { permissions: string[] }) {
   }
 
   return (
-    <div className="ob-screen">
+    <div className="ob-screen min-h-[100dvh] bg-canvas">
       <div className="ob">
-        <div className="ob-top">
+        <div className="ob-top flex justify-between items-center gap-[16px] flex-wrap">
           <span className="brand">
             <BrandName />
           </span>
@@ -99,8 +99,8 @@ export function OnboardingPage({ permissions }: { permissions: string[] }) {
           </p>
         )}
         <SetupProgress currentStep={step} />
-        <div className="ob-head">
-          <p className="step-count">
+        <div className="ob-head flex flex-col gap-[8px]">
+          <p className="step-count m-0 text-[13px] text-muted font-semibold">
             Step {step} of {onboardingSteps.length}
           </p>
           <h1 ref={heading} tabIndex={-1}>
@@ -140,7 +140,7 @@ export function OnboardingPage({ permissions }: { permissions: string[] }) {
         <FormFeedback error={wizard.error} />
       </div>
       <div className="ob-foot">
-        <div className="ob-foot-in">
+        <div className="ob-foot-in max-w-[1080px] m-[0_auto] flex gap-[12px] items-center justify-between flex-wrap">
           <div>
             {step > 1 && (
               <button
@@ -152,7 +152,7 @@ export function OnboardingPage({ permissions }: { permissions: string[] }) {
               </button>
             )}
           </div>
-          <div className="ob-foot-actions">
+          <div className="ob-foot-actions flex gap-[12px] items-center flex-wrap justify-end text-[13px]">
             {wizard.blocker && (
               <span id="setup-blocker" className="muted">
                 {wizard.blocker}

@@ -21,7 +21,7 @@ export function TopicRankingList({
           >
             <span>{i.name}</span>
             <span
-              className="ranking-bar"
+              className="ranking-bar bg-accent h-[14px] rounded-[2px]"
               aria-hidden="true"
               style={{ width: `${(i.count * 55) / max}%` }}
             />

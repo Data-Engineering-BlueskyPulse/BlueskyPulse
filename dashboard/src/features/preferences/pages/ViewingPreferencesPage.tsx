@@ -14,7 +14,7 @@ export function ViewingPreferencesPage({
   const form = usePreferencesForm(catalogue);
 
   return (
-    <section className="preferences-page">
+    <section className="preferences-page max-w-[880px]">
       <header className="page-heading">
         <h1>Viewing preferences</h1>
         <p>
@@ -43,7 +43,7 @@ export function ViewingPreferencesPage({
           onChange={(selectedTopics) => form.updateFields({ selectedTopics })}
         />
         <FormFeedback error={form.error} />
-        <div className="preference-actions">
+        <div className="preference-actions flex flex-wrap gap-[12px] mt-[20px]">
           <button className="button primary" type="submit">
             Save preferences
           </button>

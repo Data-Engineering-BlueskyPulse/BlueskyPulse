@@ -166,7 +166,7 @@ function OverviewContent({
   };
   return (
     <section className="overview-page">
-      <header className="ph">
+      <header className="ph flex flex-col gap-[6px]">
         <h1>Hello, {name}</h1>
         <p className="q">
           Activity in the topics you follow, with the posts and authors behind
@@ -210,7 +210,7 @@ function OverviewContent({
       {topics.state.status === 'ready' && (
         <OverviewTopicTiles data={topics.state.response.data} />
       )}
-      <div className="grid2">
+      <div className="grid2 grid grid-cols-[repeat(auto-fit,_minmax(min(440px,_100%),_1fr))] gap-[20px] [align-items:start]">
         {overviewPanelOrder(goal).map((id) => (
           <Fragment key={id}>{panels[id]}</Fragment>
         ))}

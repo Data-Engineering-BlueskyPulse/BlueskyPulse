@@ -29,7 +29,7 @@ export function OverviewTopicActivity({
         ]}
       />
       <div
-        className="overview-table-scroll tbl-wrap"
+        className="overview-table-scroll tbl-wrap max-w-full overflow-x-auto"
         tabIndex={0}
         role="region"
         aria-label="Topic totals scroll area"
@@ -56,7 +56,7 @@ export function OverviewTopicActivity({
       <details>
         <summary>Inspect hourly raw values</summary>
         <div
-          className="overview-table-scroll"
+          className="overview-table-scroll max-w-full overflow-x-auto"
           tabIndex={0}
           role="region"
           aria-label="Hourly values scroll area"

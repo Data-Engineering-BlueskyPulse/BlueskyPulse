@@ -15,6 +15,7 @@ const auth: AuthContextValue = {
   register: action,
   create: action,
   update: action,
+  acceptInvitation: action,
 };
 
 function showPage(path = '/watchlist') {

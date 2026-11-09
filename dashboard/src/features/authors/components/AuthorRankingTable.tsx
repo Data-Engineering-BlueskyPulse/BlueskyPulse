@@ -10,7 +10,7 @@ export function AuthorRankingTable({
 }) {
   const format = new Intl.NumberFormat('en-US');
   return (
-    <div className="post-volume-table">
+    <div className="post-volume-table overflow-x-auto">
       <table aria-label="Author rankings">
         <thead>
           <tr>

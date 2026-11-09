@@ -21,7 +21,7 @@ export function MentionVolumeTable({
   const rows = series.buckets.slice(page * 24, (page + 1) * 24);
   return (
     <>
-      <div className="post-volume-table">
+      <div className="post-volume-table overflow-x-auto">
         <table>
           <caption>
             New mentions by UTC bucket · {series.watchlist.name}

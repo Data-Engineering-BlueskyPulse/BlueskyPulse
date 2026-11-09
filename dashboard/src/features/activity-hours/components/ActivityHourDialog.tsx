@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { ModalDialog } from '../../../components/shared/ModalDialog';
 import type { Meta } from '../../../types/analytics.types';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { useActivityHourOccurrences } from '../hooks/useActivityHourOccurrences';
@@ -21,40 +21,21 @@ export function ActivityHourDialog({
   reportError: (failure: unknown) => Promise<void>;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null),
-    close = useRef<HTMLButtonElement>(null);
   const { data, error, retry } = useActivityHourOccurrences({
     query,
     cell,
     expectedMeta,
     reportError,
   });
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const element = dialog.current!;
-    element.showModal();
-    close.current?.focus();
-    return () => {
-      element.close();
-      if (previous?.isConnected) previous.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
+    <ModalDialog
+      title={`${cellName(cell)} occurrences`}
       className="hours-occurrence-dialog"
-      aria-labelledby="hours-detail-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+      headerClassName="flex items-center justify-between gap-4"
+      closeButtonClassName="button"
+      closeLabel="Close occurrences"
+      onClose={onClose}
     >
-      <header>
-        <h2 id="hours-detail-title">{cellName(cell)} occurrences</h2>
-        <button ref={close} className="button" onClick={onClose}>
-          Close occurrences
-        </button>
-      </header>
       <p>
         {query.kind}
         {query.value ? `: ${query.value}` : ''}. [{query.from}, {query.to}) UTC.{' '}
@@ -118,6 +99,6 @@ export function ActivityHourDialog({
           )}
         </>
       )}
-    </dialog>
+    </ModalDialog>
   );
 }

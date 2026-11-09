@@ -229,7 +229,13 @@ async function apply(page) {
   assert.equal((await response).status(), 200);
   await page.getByRole('table').waitFor();
 }
-const browser = await chromium.launch();
+const browser = await chromium.launch({
+  // The disposable test network has no internet; fail webfont requests fast
+  // so screenshots do not wait on them. Fonts are cosmetic.
+  args: [
+    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
+  ],
+});
 try {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },

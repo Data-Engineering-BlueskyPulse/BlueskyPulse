@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { ModalDialog } from '../../../components/shared/ModalDialog';
 import type { Meta } from '../../../types/analytics.types';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { useAuthorActivity } from '../hooks/useAuthorActivity';
@@ -21,40 +21,21 @@ export function AuthorActivityDialog({
   reportError: (failure: unknown) => Promise<void>;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
   const { data, error, retry } = useAuthorActivity({
     query,
     row,
     expectedMeta,
     reportError,
   });
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const element = dialog.current!;
-    element.showModal();
-    closeButton.current?.focus();
-    return () => {
-      element.close();
-      previous?.focus();
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
+    <ModalDialog
+      title="Author activity"
       className="author-activity-dialog"
-      aria-labelledby="author-activity-title"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
+      headerClassName="flex items-center justify-between gap-4"
+      closeButtonClassName="button"
+      closeLabel="Close activity"
+      onClose={onClose}
     >
-      <header>
-        <h2 id="author-activity-title">Author activity</h2>
-        <button ref={closeButton} className="button" onClick={onClose}>
-          Close activity
-        </button>
-      </header>
       <p className="author-identity">{row.author_did}</p>
       <p>
         [{query.from}, {query.to}) UTC · Topic: {query.topic_id} · Display
@@ -94,6 +75,6 @@ export function AuthorActivityDialog({
           <AuthorActivityChart data={data.data} timezone={query.timezone} />
         </>
       )}
-    </dialog>
+    </ModalDialog>
   );
 }

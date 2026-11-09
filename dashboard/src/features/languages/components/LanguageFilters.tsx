@@ -65,7 +65,7 @@ export function LanguageFilters({
         are UTC; the end is exclusive.
       </p>
       <fieldset>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Scope
             <select
@@ -93,7 +93,7 @@ export function LanguageFilters({
           {feedback('scope')}
         </div>
         {value.scope === 'topic' && (
-          <div className="post-filter-field">
+          <div className="post-filter-field min-w-0">
             <label>
               Topic
               <select
@@ -117,7 +117,7 @@ export function LanguageFilters({
             {feedback('label')}
           </div>
         )}
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Time range
             <select
@@ -143,7 +143,7 @@ export function LanguageFilters({
           </label>
         </div>
         {(['from', 'to', 'timezone'] as const).map((field) => (
-          <div className="post-filter-field" key={field}>
+          <div className="post-filter-field min-w-0" key={field}>
             <label>
               {textFields[field]}
               <input

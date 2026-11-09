@@ -27,7 +27,7 @@ export function TopicActivityPage() {
       });
   }
   return (
-    <section className="topic-activity-page">
+    <section className="topic-activity-page min-w-0">
       <header className="page-heading">
         <span className="availability">NEW POSTS BY TOPIC AND HASHTAG</span>
         <h1>Topics &amp; hashtags</h1>

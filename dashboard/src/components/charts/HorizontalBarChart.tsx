@@ -16,7 +16,7 @@ export function HorizontalBarChart({
 }) {
   const maximum = Math.max(1, ...points.map((point) => point.value ?? 0));
   return (
-    <div className="horizontal-bar-chart-viewport">
+    <div className="horizontal-bar-chart-viewport max-w-full overflow-x-auto">
       <svg
         className="horizontal-bar-chart"
         viewBox={`0 0 850 ${Math.max(80, points.length * 40 + 25)}`}

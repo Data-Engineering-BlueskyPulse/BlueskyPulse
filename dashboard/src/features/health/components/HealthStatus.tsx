@@ -33,7 +33,7 @@ export function HealthStatus() {
           availability.
         </p>
       </div>
-      <div className="connection-result">
+      <div className="connection-result flex items-center gap-[12px] shrink-0">
         <span className={`status status-${status}`} role="status">
           <span className="status-dot" aria-hidden="true" />
           {status === 'loading'

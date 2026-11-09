@@ -12,7 +12,11 @@ public enum Permission {
   WATCHLISTS_READ("watchlists.read"),
   WATCHLISTS_MANAGE("watchlists.manage"),
   PERMISSIONS_READ("permissions.read"),
-  PERMISSIONS_MANAGE("permissions.manage");
+  PERMISSIONS_MANAGE("permissions.manage"),
+  MEMBERS_READ("members.read"),
+  MEMBERS_INVITE("members.invite"),
+  MEMBERS_REMOVE("members.remove"),
+  MEMBERS_ASSIGN_ROLE("members.assign_role");
   private final String code;
 
   Permission(String code) {

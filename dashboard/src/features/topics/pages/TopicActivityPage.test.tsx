@@ -15,6 +15,7 @@ const auth: AuthContextValue = {
   register: action,
   create: action,
   update: action,
+  acceptInvitation: action,
 };
 it('live unavailable does not render fake zero statistics', async () => {
   vi.stubGlobal(

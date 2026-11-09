@@ -66,7 +66,7 @@ export function AuthorFilters({
         authors in the selected window.
       </p>
       <fieldset>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Topic
             <select
@@ -87,7 +87,7 @@ export function AuthorFilters({
           </label>
           {renderFieldError('topic_id')}
         </div>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Ranking metric
             <select
@@ -110,7 +110,7 @@ export function AuthorFilters({
           </label>
           {renderFieldError('metric')}
         </div>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Top N
             <select
@@ -128,7 +128,7 @@ export function AuthorFilters({
           </label>
           {renderFieldError('top_n')}
         </div>
-        <div className="post-filter-field">
+        <div className="post-filter-field min-w-0">
           <label>
             Time range
             <select
@@ -154,7 +154,7 @@ export function AuthorFilters({
           </label>
         </div>
         {(['from', 'to', 'timezone'] as const).map((field) => (
-          <div className="post-filter-field" key={field}>
+          <div className="post-filter-field min-w-0" key={field}>
             <label>
               {labels[field]}
               <input
@@ -171,7 +171,7 @@ export function AuthorFilters({
           </div>
         ))}
         <button
-          className="button primary author-filter-submit"
+          className="button primary author-filter-submit [align-self:end]"
           disabled={!isSelectionValid}
         >
           Apply filters

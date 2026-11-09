@@ -44,7 +44,7 @@ export function TimezoneChoice({
         </button>
       </div>
       {isOther && (
-        <div className="timezone-other">
+        <div className="timezone-other max-w-[360px]">
           <label className="lbl" htmlFor={inputId}>
             IANA timezone
           </label>

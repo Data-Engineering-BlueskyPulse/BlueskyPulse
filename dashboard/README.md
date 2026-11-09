@@ -125,3 +125,37 @@ Topic activity now uses intent-revealing loading/action/callback names (`isLoadi
 ## Top posts — Feature06 (implementation)
 
 `features/posts` now owns /posts, typed source/query/ranking state, score chart/table and post engagement detail. Draft filters require Apply; scope changes clear old results. Missing/invalid URL selection is explicit and recoverable. Raw interactions and weighted contributions have separate units; only allowed previews/details are displayed. HorizontalBarChart is presentation-only with a scroll viewport on narrow screens, and display time uses shared lib/display-time.ts. IMPLEMENT preview and87 unit checks passed; simplify/full acceptance and main runtime deployment still require their respective approvals.
+
+## Local development and Tailwind — 2026-11-09
+
+This section supersedes earlier statements that the Vite dev server has no API proxy or that the dashboard uses system fonts only.
+
+Use Node.js 22.12 or newer. From this repository:
+
+```sh
+cd dashboard
+npm ci
+npm run dev
+```
+
+Open http://127.0.0.1:5173 (use the URL printed by Vite if the port is busy). React/TypeScript runs locally with hot reload; a production build is not required before development. `npm install` also installs dependencies, but `npm ci` reproduces `package-lock.json`. The commands are `npm run build` and `npm run dev`, not `npm build` or `npm dev`.
+
+The dev server binds to loopback and proxies `/api` to `http://127.0.0.1:3000` by default. Keep the existing Docker app running on port 3000: its Nginx forwards API requests to Spring Boot. A frontend dev process alone does not start the backend, PostgreSQL, or pipeline. It accesses the data/session environment of the configured target; use a test backend when you want test data.
+
+For a separately running Spring Boot backend or another Docker app port, set the proxy target before starting Vite:
+
+```sh
+APP_API_PROXY_TARGET=http://127.0.0.1:8080 npm run dev
+```
+
+`APP_API_PROXY_TARGET` is a dev-server setting, not a browser `VITE_` variable. No credentials belong in this URL. Keep API calls relative to `/api/v1`: Vite proxies cookies and CSRF requests without cross-origin browser calls. The current Docker backend has no host port; its existing frontend proxy at port 3000 is the default reachable target.
+
+To produce the static deployment bundle:
+
+```sh
+npm run build
+```
+
+Output is `dist/`; production hosting still needs SPA route fallback and an `/api` reverse proxy, as provided by `nginx.conf`.
+
+Styling uses Tailwind CSS 4 with `@tailwindcss/vite`. Edit isolated layout utilities in JSX and shared form/table/state recipes (`@apply`) in `src/styles/globals.css`. Semantic color/font tokens stay centralized there. Tailwind Preflight is intentionally omitted to preserve the existing native element baseline. Font faces are in `src/styles/fonts.css`; WOFF2 subsets and original licenses live in `public/fonts/`. No Google Fonts request is needed at runtime. All analytics and collaboration overlays use the shared native `ModalDialog`, with feature-specific dimensions and content.

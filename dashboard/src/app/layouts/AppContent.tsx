@@ -1,6 +1,6 @@
 import { OverviewPage } from '../../features/overview/pages/OverviewPage';
 import { ActivityHoursPage } from '../../features/activity-hours/pages/ActivityHoursPage';
-import { Link } from 'react-router';
+import { Link, matchPath } from 'react-router';
 import { AuthorAnalyticsPage } from '../../features/authors/pages/AuthorAnalyticsPage';
 import { LanguageAnalyticsPage } from '../../features/languages/pages/LanguageAnalyticsPage';
 import { TopPostsPage } from '../../features/posts/pages/TopPostsPage';
@@ -8,6 +8,7 @@ import { ViewingPreferencesPage } from '../../features/preferences/pages/Viewing
 import { WatchlistActivityPage } from '../../features/watchlists/pages/WatchlistActivityPage';
 import { TopicActivityPage } from '../../features/topics/pages/TopicActivityPage';
 import { WorkspaceSettingsPage } from '../../features/workspace/pages/WorkspaceSettingsPage';
+import { MemberPermissionsPage } from '../../features/workspace/pages/MemberPermissionsPage';
 import {
   canAccessPage,
   navigationPages,
@@ -24,6 +25,17 @@ export function AppContent({
   if (pathname === '/preferences')
     return <ViewingPreferencesPage permissions={permissions} />;
   if (pathname === '/workspace/settings') return <WorkspaceSettingsPage />;
+  const memberPermissions = matchPath(
+    '/workspace/members/:membershipId/permissions',
+    pathname,
+  );
+  if (memberPermissions?.params.membershipId)
+    return (
+      <MemberPermissionsPage
+        key={memberPermissions.params.membershipId}
+        membershipId={memberPermissions.params.membershipId}
+      />
+    );
 
   const page = navigationPages.find((item) => item.path === pathname);
   if (page && !canAccessPage(page.path, permissions)) {
@@ -49,7 +61,7 @@ function PagePlaceholder({ page }: { page?: NavigationPage }) {
   return (
     <>
       <header className="page-heading">
-        <div className="page-title">
+        <div className="page-title flex items-center gap-[12px]">
           <h1>{page?.label ?? 'Page not found'}</h1>
         </div>
         <p>

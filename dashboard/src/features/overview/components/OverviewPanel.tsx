@@ -34,8 +34,11 @@ export function OverviewPanel({
   const coverage =
     state.status === 'ready' ? state.response.meta.coverage.status : null;
   return (
-    <section className="card overview-panel" aria-labelledby={id}>
-      <header className="card-h">
+    <section
+      className="card overview-panel min-w-0 wrap-anywhere"
+      aria-labelledby={id}
+    >
+      <header className="card-h flex justify-between gap-[12px] items-start flex-wrap">
         <div>
           <h2 id={id}>{title}</h2>
           {subtitle && <p className="sub">{subtitle}</p>}
@@ -46,7 +49,7 @@ export function OverviewPanel({
           </Link>
         )}
       </header>
-      <div className="pills">
+      <div className="pills flex gap-[6px] flex-wrap">
         {source && (
           <span className="pill">
             {source.meta.source_mode === 'fixture'
@@ -71,7 +74,7 @@ export function OverviewPanel({
         )}
       </div>
       {state.status === 'error' ? (
-        <div className="panel-state">
+        <div className="panel-state flex flex-col gap-[10px] items-start">
           <FormFeedback
             error={
               state.error instanceof ApiError

@@ -27,7 +27,7 @@ export function Sparkline({
   if (current) segments.push(current);
   return (
     <svg
-      className="sparkline"
+      className="sparkline block w-full h-[40px]"
       viewBox={`0 0 ${width} ${height}`}
       preserveAspectRatio="none"
       aria-hidden="true"

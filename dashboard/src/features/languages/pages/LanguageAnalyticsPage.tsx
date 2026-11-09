@@ -36,7 +36,7 @@ export function LanguageAnalyticsPage() {
   const comparison = model.results?.comparison;
   const share = comparison?.data.unknown_share;
   return (
-    <section className="language-analytics-page">
+    <section className="language-analytics-page grid gap-[1.25rem] min-w-0">
       <header className="page-heading">
         <h1>Languages</h1>
         <p>

@@ -20,7 +20,7 @@ class WorkspaceIntegrationTest extends ApiTestSupport {
     var wa = a.create();
     String id = wa.get("id").asText();
     assertThat(wa.get("pipeline").get("status").asText()).isEqualTo("pending");
-    assertThat(wa.get("effective_permissions")).hasSize(12);
+    assertThat(wa.get("effective_permissions")).hasSize(16);
     var b = new Browser();
     b.account();
     var wb = b.create();

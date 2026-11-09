@@ -19,7 +19,7 @@ export function SetupReadyScreen({
   const goal = goalOption(preferences.goal);
   const topics = preferences.selected_analytics_topic_ids;
   return (
-    <div className="ob-screen">
+    <div className="ob-screen min-h-[100dvh] bg-canvas">
       <div className="gen">
         <span className="brand">
           <BrandName />
@@ -29,14 +29,20 @@ export function SetupReadyScreen({
         </h1>
         <ul>
           <li>
-            <span className="gen-check" aria-hidden="true">
+            <span
+              className="gen-check text-good-ink font-bold"
+              aria-hidden="true"
+            >
               ✓
             </span>
             Goal: {goal.label}. Overview shows {shownFirst(goal.id, 1)[0]}{' '}
             first.
           </li>
           <li>
-            <span className="gen-check" aria-hidden="true">
+            <span
+              className="gen-check text-good-ink font-bold"
+              aria-hidden="true"
+            >
               ✓
             </span>
             Topics:{' '}
@@ -47,7 +53,9 @@ export function SetupReadyScreen({
           </li>
           <li>
             <span
-              className={isPersistent ? 'gen-check' : 'gen-warn'}
+              className={
+                isPersistent ? 'gen-check text-good-ink font-bold' : 'gen-warn'
+              }
               aria-hidden="true"
             >
               {isPersistent ? '✓' : '!'}

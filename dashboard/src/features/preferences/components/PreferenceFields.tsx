@@ -9,7 +9,7 @@ export function PreferenceFields({
   onChange: (changes: Partial<PreferencesFormValues>) => void;
 }) {
   return (
-    <div className="preference-fields">
+    <div className="preference-fields grid gap-[14px] max-w-[600px]">
       <label>
         Viewing goal
         <select

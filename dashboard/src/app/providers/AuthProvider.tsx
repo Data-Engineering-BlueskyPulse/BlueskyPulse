@@ -11,6 +11,7 @@ import {
 } from '../../features/auth/hooks/auth-context';
 import * as auth from '../../features/auth/api/auth.api';
 import * as workspace from '../../features/workspace/api/workspace.api';
+import * as invitations from '../../features/invitations/api/invitations.api';
 import { ApiError, clearCsrf } from '../../lib/http';
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: 'loading' });
@@ -80,6 +81,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setState({ status: 'anonymous' });
         },
         create: (name) => mutation(() => workspace.createWorkspace(name)),
+        acceptInvitation: (id, code) =>
+          mutation(() => invitations.acceptInvitation(id, code)),
         update: (name, description) =>
           mutation(() => workspace.updateWorkspace(name, description)),
       }}

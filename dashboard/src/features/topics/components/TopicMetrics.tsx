@@ -6,7 +6,7 @@ import {
 
 export function TopicMetrics({ series }: { series: PostVolumeSeries[] }) {
   return (
-    <div className="metric-grid topic-metrics">
+    <div className="metric-grid topic-metrics flex flex-wrap gap-[1rem] m-[1.25rem_0]">
       {series.map((item) => (
         <MetricCard
           key={item.label_id}

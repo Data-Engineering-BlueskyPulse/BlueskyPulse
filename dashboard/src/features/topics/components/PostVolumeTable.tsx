@@ -23,7 +23,7 @@ export function PostVolumeTable({
   const pages = Math.max(1, Math.ceil(rows.length / 50));
   return (
     <>
-      <div className="post-volume-table">
+      <div className="post-volume-table overflow-x-auto">
         <table>
           <caption>New posts by label and UTC bucket</caption>
           <thead>

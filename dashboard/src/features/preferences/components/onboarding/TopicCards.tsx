@@ -76,7 +76,7 @@ export function TopicCards({
           together.
         </p>
       )}
-      <div className="topic-search">
+      <div className="topic-search max-w-[420px]">
         <label className="lbl" htmlFor={searchId}>
           Search topics
         </label>
@@ -90,7 +90,7 @@ export function TopicCards({
         />
       </div>
       {visible.length ? (
-        <div className="tgrid">
+        <div className="tgrid grid grid-cols-[repeat(auto-fill,_minmax(min(230px,_100%),_1fr))] gap-[12px]">
           {visible.map((label) => {
             const slot = chosen.indexOf(label.id);
             const isSelected = slot >= 0;
