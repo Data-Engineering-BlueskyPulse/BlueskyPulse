@@ -1,3 +1,4 @@
+import { BrandName } from '../../../components/shared/BrandName';
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../../auth/hooks/auth-context';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
@@ -21,10 +22,19 @@ export function CreateWorkspacePage() {
     }
   }
   return (
-    <main className="session-screen">
+    <main className="auth-layout">
+      <section className="auth-intro">
+        <span className="brand">
+          <BrandName />
+        </span>
+        <h1>Name your workspace, then choose what to follow.</h1>
+        <p>
+          Your workspace keeps your dashboard and access settings. After this
+          step, a short setup asks for your goal, topics and display options.
+        </p>
+      </section>
       <section className="auth-card">
-        <span className="availability">FIRST STEP</span>
-        <h1>Create workspace</h1>
+        <h2>Create workspace</h2>
         <p>Each account has one workspace. You are its admin.</p>
         <form onSubmit={submit}>
           <fieldset disabled={busy}>

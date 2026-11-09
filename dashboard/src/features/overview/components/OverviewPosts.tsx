@@ -1,67 +1,94 @@
-import type { PostRanking } from '../../posts/types/top-posts.types';
+import { displayTime } from '../../../lib/display-time';
+import { formatCount } from '../../../lib/format-count';
+import { postLink } from '../../posts/lib/post-link';
+import type {
+  RankedPost,
+  PostRanking,
+} from '../../posts/types/top-posts.types';
+
+const counts = [
+  ['Likes', 'likes'],
+  ['Reposts', 'reposts'],
+  ['Replies', 'replies'],
+  ['Quotes', 'quotes'],
+  ['Score', 'score'],
+] as const;
+
 export function OverviewPosts({
   data,
   canReadEvidence,
+  timezone,
 }: {
   data: PostRanking;
   canReadEvidence: boolean;
+  timezone: string;
 }) {
-  return (
-    <>
-      <p>
-        Top 5 posts by received interactions. Score = likes + reposts + replies
-        + quotes; self-engagement is included.
+  if (!data.items.length)
+    return (
+      <p role="status" className="empty">
+        No posts received interactions in this topic and window.
       </p>
-      {!data.items.length ? (
-        <p role="status">
-          No posts received interactions in this topic and window.
-        </p>
+    );
+  return (
+    <ol className="posts" aria-label="Overview posts">
+      {data.items.map((row) => (
+        <li key={row.subject_uri}>
+          <PostCard
+            row={row}
+            canReadEvidence={canReadEvidence}
+            timezone={timezone}
+          />
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function PostCard({
+  row,
+  canReadEvidence,
+  timezone,
+}: {
+  row: RankedPost;
+  canReadEvidence: boolean;
+  timezone: string;
+}) {
+  const isRestricted = !canReadEvidence || row.preview_status === 'restricted';
+  const preview = isRestricted ? null : row.preview;
+  const link = isRestricted ? null : postLink(row.subject_uri);
+  return (
+    <article className="post">
+      {isRestricted ? (
+        <p className="muted">Post preview is restricted.</p>
+      ) : preview ? (
+        <>
+          <div className="who">
+            <b>{preview.display_name ?? preview.author_did}</b>
+            {preview.handle && <span className="muted">@{preview.handle}</span>}
+            {preview.post_created_at && (
+              <span className="muted">
+                {displayTime(preview.post_created_at, timezone)}
+              </span>
+            )}
+          </div>
+          <p className="txt">{preview.text ?? 'Post text is unavailable.'}</p>
+        </>
       ) : (
-        <div
-          className="overview-table-scroll"
-          tabIndex={0}
-          role="region"
-          aria-label="Post ranking scroll area"
-        >
-          <table aria-label="Overview posts">
-            <thead>
-              <tr>
-                <th>Post</th>
-                <th>Likes</th>
-                <th>Reposts</th>
-                <th>Replies</th>
-                <th>Quotes</th>
-                <th>Score</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((row) => (
-                <tr key={row.subject_uri}>
-                  <td>
-                    {!canReadEvidence || row.preview_status === 'restricted' ? (
-                      <p>Post preview is restricted.</p>
-                    ) : row.preview ? (
-                      <>
-                        <strong>
-                          {row.preview.display_name ?? row.preview.author_did}
-                        </strong>
-                        <p>{row.preview.text ?? 'Post text is unavailable.'}</p>
-                      </>
-                    ) : (
-                      <p>Post preview is unavailable.</p>
-                    )}
-                  </td>
-                  <td>{row.likes}</td>
-                  <td>{row.reposts}</td>
-                  <td>{row.replies}</td>
-                  <td>{row.quotes}</td>
-                  <td>{row.score}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <p className="muted">Post preview is unavailable.</p>
       )}
-    </>
+      <dl className="cnt num">
+        {counts.map(([label, key]) => (
+          <div key={key}>
+            <dt>{label}</dt>
+            <dd>{formatCount(row[key])}</dd>
+          </div>
+        ))}
+      </dl>
+      {link && (
+        <a className="link sm" href={link} target="_blank" rel="noreferrer">
+          Open post on Bluesky
+        </a>
+      )}
+    </article>
   );
 }

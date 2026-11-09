@@ -1,3 +1,4 @@
+import { BrandName } from '../../components/shared/BrandName';
 import { useState } from 'react';
 import { Link, NavLink } from 'react-router';
 import { canAccessPage, navigationPages } from './navigation';
@@ -8,10 +9,7 @@ export function AppNavigation({ permissions }: { permissions: string[] }) {
   return (
     <aside className="sidebar">
       <Link className="brand" to="/" onClick={() => setIsMenuOpen(false)}>
-        <span className="brand-symbol" aria-hidden="true">
-          ⌁
-        </span>
-        BlueskyPulse
+        <BrandName />
       </Link>
       <button
         type="button"
@@ -45,14 +43,6 @@ export function AppNavigation({ permissions }: { permissions: string[] }) {
         <NavLink to="/preferences" onClick={() => setIsMenuOpen(false)}>
           Viewing preferences
         </NavLink>
-        {permissions.includes('workspace.read') && (
-          <NavLink
-            to="/workspace/settings"
-            onClick={() => setIsMenuOpen(false)}
-          >
-            Workspace settings
-          </NavLink>
-        )}
       </nav>
       <div className="sidebar-note">
         <span className="sidebar-dot" />

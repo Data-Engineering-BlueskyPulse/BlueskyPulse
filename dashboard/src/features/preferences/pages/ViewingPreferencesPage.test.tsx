@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ViewingPreferencesProvider } from '../components/ViewingPreferencesProvider';
 import { ViewingPreferencesPage } from './ViewingPreferencesPage';
@@ -26,11 +27,13 @@ afterEach(() => {
 
 function showPreferences() {
   return render(
-    <AuthContext.Provider value={auth}>
-      <ViewingPreferencesProvider userId="u" workspaceId="w">
-        <ViewingPreferencesPage permissions={['analytics.read']} />
-      </ViewingPreferencesProvider>
-    </AuthContext.Provider>,
+    <MemoryRouter>
+      <AuthContext.Provider value={auth}>
+        <ViewingPreferencesProvider userId="u" workspaceId="w">
+          <ViewingPreferencesPage permissions={['analytics.read']} />
+        </ViewingPreferencesProvider>
+      </AuthContext.Provider>
+    </MemoryRouter>,
   );
 }
 
@@ -140,6 +143,7 @@ it('does not request analytics data without analytics permission', async () => {
         <ViewingPreferencesPage permissions={[]} />
       </ViewingPreferencesProvider>
     </AuthContext.Provider>,
+    { wrapper: MemoryRouter },
   );
   await screen.findByText(
     'Your account cannot access analytics topics. Other viewing preferences are available.',
@@ -227,6 +231,7 @@ it('keeps a forbidden catalogue error stable without refreshing authentication',
         <ViewingPreferencesPage permissions={['analytics.read']} />
       </ViewingPreferencesProvider>
     </AuthContext.Provider>,
+    { wrapper: MemoryRouter },
   );
   expect(await screen.findByRole('alert')).toHaveTextContent(
     'Catalogue access denied.',

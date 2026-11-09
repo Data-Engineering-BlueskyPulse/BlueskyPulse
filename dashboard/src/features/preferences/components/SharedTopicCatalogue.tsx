@@ -1,14 +1,29 @@
+import type { ComponentType } from 'react';
 import type { TopicCatalogue } from '../hooks/useTopicCatalogue';
+import type { TopicLabel } from '../../topics/types/topic-activity.types';
 import { TopicSelection } from './TopicSelection';
+
+type TopicPickerProps = {
+  labels: TopicLabel[];
+  selected: string[];
+  onChange: (ids: string[]) => void;
+};
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 
 type Props = {
   catalogue: TopicCatalogue & { retry: () => void };
   selected: string[];
   onChange: (ids: string[]) => void;
+  Picker?: ComponentType<TopicPickerProps>;
 };
 
-export function SharedTopicCatalogue({ catalogue, selected, onChange }: Props) {
+// Catalogue loading/permission/error states are shared; the picker varies.
+export function SharedTopicCatalogue({
+  catalogue,
+  selected,
+  onChange,
+  Picker = TopicSelection,
+}: Props) {
   switch (catalogue.status) {
     case 'loading':
       return <p>Loading shared topics…</p>;
@@ -41,7 +56,7 @@ export function SharedTopicCatalogue({ catalogue, selected, onChange }: Props) {
           {catalogue.isDemo && (
             <p className="demo-data-notice">Demo topic catalogue</p>
           )}
-          <TopicSelection
+          <Picker
             labels={catalogue.labels}
             selected={selected}
             onChange={onChange}

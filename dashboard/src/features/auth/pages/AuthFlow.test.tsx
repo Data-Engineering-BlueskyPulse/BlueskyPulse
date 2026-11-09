@@ -177,10 +177,12 @@ it('logs in, creates and updates a workspace, then logs out', async () => {
   await userEvent.click(
     screen.getByRole('button', { name: 'Create workspace' }),
   );
-  await screen.findByRole('heading', { name: 'Viewing preferences' });
-  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
+  await screen.findByRole('heading', {
+    name: 'What will you use BlueskyPulse for?',
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Skip setup' }));
   expect(
-    await screen.findByRole('heading', { name: 'Overview' }),
+    await screen.findByRole('heading', { level: 1, name: /^Hello, / }),
   ).toBeVisible();
   await userEvent.click(
     screen.getByRole('link', { name: 'Workspace settings' }),

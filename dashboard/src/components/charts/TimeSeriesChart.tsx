@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { seriesColors } from './series-colors';
 
 export type TimeSeriesPoint = {
   id: string;
@@ -14,7 +15,6 @@ export type TimeSeries = {
 
 type PointSelection = (seriesId: string, pointId: string) => void;
 type ChartScale = { maximum: number; intervals: number };
-const colors = ['#79a5ff', '#f5a462', '#66d3b2', '#bc9af7', '#f28eaf'];
 
 // Nonnegative activity values share an aligned, evenly spaced grid; nulls leave gaps.
 export function TimeSeriesChart({
@@ -58,7 +58,7 @@ export function TimeSeriesChart({
           <button
             key={item.id}
             className="button"
-            style={{ color: colors[index % colors.length] }}
+            style={{ color: seriesColors[index % seriesColors.length] }}
             aria-pressed={!hiddenIds.includes(item.id)}
             onClick={() => toggleSeries(item.id)}
           >
@@ -77,7 +77,7 @@ export function TimeSeriesChart({
           <SeriesPoints
             key={item.id}
             series={item}
-            color={colors[series.indexOf(item) % colors.length]}
+            color={seriesColors[series.indexOf(item) % seriesColors.length]}
             scale={scale}
             onPointSelect={onPointSelect}
           />

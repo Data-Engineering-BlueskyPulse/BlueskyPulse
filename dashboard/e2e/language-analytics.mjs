@@ -525,7 +525,13 @@ async function verifyRuntimeAcceptance(page, user, errors) {
   assert.notEqual(secondUser, user);
   await page.goto(`${baseUrl}/languages`);
   await page.getByRole('table', { name: 'Language metrics' }).waitFor();
-  await page.getByText('Second language account', { exact: true }).waitFor();
+  // The header no longer shows the workspace name; check the session's own workspace directly.
+  assert.equal(
+    await page.evaluate(
+      async () => (await (await fetch('/api/v1/workspace')).json()).name,
+    ),
+    'Second language account',
+  );
   assert.deepEqual(errors, []);
   fs.writeFileSync(
     `${output}/language-browser.json`,

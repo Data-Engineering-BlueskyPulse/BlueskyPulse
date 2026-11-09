@@ -1,11 +1,10 @@
 import { OverviewPage } from '../../features/overview/pages/OverviewPage';
 import { ActivityHoursPage } from '../../features/activity-hours/pages/ActivityHoursPage';
-import { Link, Navigate } from 'react-router';
+import { Link } from 'react-router';
 import { AuthorAnalyticsPage } from '../../features/authors/pages/AuthorAnalyticsPage';
 import { LanguageAnalyticsPage } from '../../features/languages/pages/LanguageAnalyticsPage';
 import { TopPostsPage } from '../../features/posts/pages/TopPostsPage';
 import { ViewingPreferencesPage } from '../../features/preferences/pages/ViewingPreferencesPage';
-import { useViewingPreferences } from '../../features/preferences/hooks/preferences-context';
 import { WatchlistActivityPage } from '../../features/watchlists/pages/WatchlistActivityPage';
 import { TopicActivityPage } from '../../features/topics/pages/TopicActivityPage';
 import { WorkspaceSettingsPage } from '../../features/workspace/pages/WorkspaceSettingsPage';
@@ -22,18 +21,7 @@ export function AppContent({
   pathname: string;
   permissions: string[];
 }) {
-  const preferences = useViewingPreferences();
-  if (pathname === '/onboarding' && preferences?.preferences)
-    return <Navigate to="/" replace />;
-  const needsOnboarding =
-    preferences?.preferences === null &&
-    permissions.includes('analytics.read') &&
-    ['/', '/topics', '/onboarding'].includes(pathname);
-  if (
-    pathname === '/preferences' ||
-    pathname === '/onboarding' ||
-    needsOnboarding
-  )
+  if (pathname === '/preferences')
     return <ViewingPreferencesPage permissions={permissions} />;
   if (pathname === '/workspace/settings') return <WorkspaceSettingsPage />;
 

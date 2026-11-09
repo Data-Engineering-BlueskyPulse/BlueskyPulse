@@ -6,6 +6,8 @@ import App from './App';
 
 import {
   defaultPreferences,
+  loadPreferences,
+  preferencesKey,
   savePreferences,
 } from '../features/preferences/lib/preferences-storage';
 beforeEach(() => {
@@ -119,7 +121,7 @@ describe('foundation shell', () => {
       screen.getByRole('link', { name: 'Back to Overview' }),
     );
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Overview' }),
+      screen.getByRole('heading', { level: 1, name: /^Hello, / }),
     ).toBeVisible();
     await screen.findByText('Connected');
   });
@@ -182,15 +184,48 @@ it('onboards a new analytics reader and can reopen preferences after skipping', 
   localStorage.clear();
   mockFetch(vi.fn().mockResolvedValue(response()));
   renderApp();
-  await screen.findByRole('heading', { name: 'Viewing preferences' });
-  await userEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-  await screen.findByRole('heading', { name: 'Overview' });
+  await screen.findByRole('heading', {
+    name: 'What will you use BlueskyPulse for?',
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Skip setup' }));
+  await screen.findByRole('heading', { level: 1, name: /^Hello, / });
+  expect(loadPreferences('user', 'ws').preferences?.onboarding_status).toBe(
+    'skipped',
+  );
   await userEvent.click(
     screen.getByRole('link', { name: 'Viewing preferences' }),
   );
   expect(
     await screen.findByRole('heading', { name: 'Viewing preferences' }),
   ).toBeVisible();
+});
+
+it('lets a returning user reopen setup and cancel without changing preferences', async () => {
+  savePreferences('user', 'ws', {
+    ...defaultPreferences(),
+    onboarding_status: 'completed',
+    goal: 'research',
+    timezone: 'UTC',
+  });
+  const before = localStorage.getItem(preferencesKey('user', 'ws'));
+  mockFetch(vi.fn().mockResolvedValue(response()));
+  renderApp();
+  await screen.findByRole('heading', { level: 1, name: /^Hello, / });
+  await userEvent.click(screen.getByRole('link', { name: 'Edit setup' }));
+  await screen.findByRole('heading', {
+    name: 'What will you use BlueskyPulse for?',
+  });
+  expect(screen.queryByRole('button', { name: 'Skip setup' })).toBeNull();
+  expect(screen.getByRole('button', { name: /^Research/ })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await userEvent.click(
+    screen.getByRole('button', { name: /^Content and community/ }),
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await screen.findByRole('heading', { level: 1, name: /^Hello, / });
+  expect(localStorage.getItem(preferencesKey('user', 'ws'))).toBe(before);
 });
 
 it('keeps preferences usable when catalogue 403 persists after a valid session', async () => {

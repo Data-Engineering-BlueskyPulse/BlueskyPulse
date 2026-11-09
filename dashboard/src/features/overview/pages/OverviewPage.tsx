@@ -1,4 +1,5 @@
-import { Link, useSearchParams } from 'react-router';
+import { Fragment, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
 import { useAuth } from '../../auth/hooks/auth-context';
 import { useViewingPreferences } from '../../preferences/hooks/preferences-context';
 import { defaultPreferences } from '../../preferences/lib/preferences-storage';
@@ -11,6 +12,14 @@ import { OverviewTopicActivity } from '../components/OverviewTopicActivity';
 import { OverviewPosts } from '../components/OverviewPosts';
 import { OverviewLanguages } from '../components/OverviewLanguages';
 import { OverviewAuthors } from '../components/OverviewAuthors';
+import { OverviewTopicTiles } from '../components/OverviewTopicTiles';
+import { OverviewAppliedContext } from '../components/OverviewAppliedContext';
+import { OverviewMoreAnalysis } from '../components/OverviewMoreAnalysis';
+import {
+  goalOption,
+  overviewPanelOrder,
+  type OverviewPanelId,
+} from '../../preferences/lib/goals';
 export function OverviewPage() {
   const { state } = useAuth();
   if (state.status !== 'authenticated' || !state.session.workspace) return null;
@@ -55,18 +64,125 @@ function OverviewContent({
       languages.source.options.languages,
       languages.source.options.defaultLangs,
     ).langs.forEach((lang) => languageQuery.append('lang', lang));
+  const goal = preferences?.preferences?.goal ?? 'general';
+  const topicName = (id: string) =>
+    (topics.source?.available &&
+      topics.source.options.labels.find((label) => label.id === id)?.name) ||
+    id;
+  const activeName = active ? topicName(active) : null;
+  const canReadWatchlist =
+    permissions.includes('analytics.read') &&
+    permissions.includes('watchlists.read');
+  const panels: Record<OverviewPanelId, ReactNode> = {
+    topics: (
+      <OverviewPanel
+        title="Topic activity"
+        subtitle={
+          context
+            ? `New posts per hour · ${context.topics.length} ${context.topics.length === 1 ? 'topic' : 'topics'}`
+            : 'New posts per hour'
+        }
+        state={topics.state}
+        source={topics.source}
+        context={context}
+        retry={topics.retry}
+        detailsTo="/topics"
+        foot="Topics can overlap; their counts are never a combined total."
+      >
+        {context && topics.state.status === 'ready' && (
+          <OverviewTopicActivity
+            data={topics.state.response.data}
+            context={context}
+          />
+        )}
+      </OverviewPanel>
+    ),
+    posts: (
+      <OverviewPanel
+        title="Top posts"
+        subtitle={`Top 5 in ${activeName ?? 'the active topic'} · score = likes + reposts + replies + quotes, self-engagement included`}
+        state={posts.state}
+        source={posts.source}
+        context={context}
+        retry={posts.retry}
+        detailsTo={active ? `/posts?${postQuery}` : undefined}
+      >
+        {context && posts.state.status === 'ready' && (
+          <OverviewPosts
+            data={posts.state.response.data}
+            timezone={context.timezone}
+            canReadEvidence={
+              permissions.includes('evidence.read') &&
+              Boolean(
+                posts.source?.available && posts.source.options.canReadEvidence,
+              )
+            }
+          />
+        )}
+      </OverviewPanel>
+    ),
+    authors: (
+      <OverviewPanel
+        title="Authors"
+        subtitle={`Interactions received in ${activeName ?? 'the active topic'} · top 5, self-engagement excluded`}
+        state={authors.state}
+        source={authors.source}
+        context={context}
+        retry={authors.retry}
+        detailsTo={
+          active
+            ? `/authors?${new URLSearchParams({ topic: active })}`
+            : undefined
+        }
+        foot="Distinct engagers are counted over the whole window."
+      >
+        {authors.state.status === 'ready' && (
+          <OverviewAuthors data={authors.state.response.data} />
+        )}
+      </OverviewPanel>
+    ),
+    languages: (
+      <OverviewPanel
+        title="Languages"
+        subtitle={`New posts by declared language in ${activeName ?? 'the active topic'}`}
+        state={languages.state}
+        source={languages.source}
+        context={context}
+        retry={languages.retry}
+        detailsTo={active ? `/languages?${languageQuery}` : undefined}
+        foot="Interaction counts include self-engagement."
+      >
+        {context &&
+          languages.state.status === 'ready' &&
+          languages.source?.available && (
+            <OverviewLanguages
+              data={languages.state.response.data}
+              context={context}
+              options={languages.source.options}
+            />
+          )}
+      </OverviewPanel>
+    ),
+  };
   return (
     <section className="overview-page">
-      <header className="page-heading">
-        <h1>Overview</h1>
-        <p>
-          Hello, {name}. Explore new posts and engagement across your selected
-          topics.
+      <header className="ph">
+        <h1>Hello, {name}</h1>
+        <p className="q">
+          Activity in the topics you follow, with the posts and authors behind
+          it.
         </p>
+        {context && (
+          <OverviewAppliedContext
+            context={context}
+            topicName={topicName}
+            goalLabel={goalOption(goal).label}
+          />
+        )}
       </header>
       <FormFeedback error={filters.error} />
       {filters.notices.map((notice) => (
-        <p role="status" key={notice}>
+        <p role="status" className="note" key={notice}>
           {notice}
         </p>
       ))}
@@ -91,120 +207,19 @@ function OverviewContent({
           onApply={filters.apply}
         />
       )}
-      {context && (
-        <section
-          className="overview-applied-context"
-          aria-label="Applied overview filters"
-        >
-          <h2>Applied viewing context</h2>
-          <p>Selected topics: {context.topics.join(', ')}.</p>
-          <p>
-            Active topic:{' '}
-            {topics.source?.available
-              ? (topics.source.options.labels.find(
-                  (label) => label.id === context.activeTopic,
-                )?.name ?? context.activeTopic)
-              : context.activeTopic}{' '}
-            ({context.activeTopic}).
-          </p>
-          <p>
-            [{context.from}, {context.to}) UTC. Display timezone:{' '}
-            {context.timezone}.
-          </p>
-        </section>
+      {topics.state.status === 'ready' && (
+        <OverviewTopicTiles data={topics.state.response.data} />
       )}
-      <OverviewPanel
-        title="Topic activity"
-        state={topics.state}
-        source={topics.source}
-        context={context}
-        retry={topics.retry}
-      >
-        {context && topics.state.status === 'ready' && (
-          <OverviewTopicActivity
-            data={topics.state.response.data}
-            context={context}
-          />
-        )}
-      </OverviewPanel>
-      <div className="overview-supporting-panels">
-        <OverviewPanel
-          title="Top posts"
-          state={posts.state}
-          source={posts.source}
-          context={context}
-          retry={posts.retry}
-        >
-          {posts.state.status === 'ready' && (
-            <OverviewPosts
-              data={posts.state.response.data}
-              canReadEvidence={
-                permissions.includes('evidence.read') &&
-                Boolean(
-                  posts.source?.available &&
-                    posts.source.options.canReadEvidence,
-                )
-              }
-            />
-          )}
-        </OverviewPanel>
-        <OverviewPanel
-          title="Authors"
-          state={authors.state}
-          source={authors.source}
-          context={context}
-          retry={authors.retry}
-        >
-          {authors.state.status === 'ready' && (
-            <OverviewAuthors data={authors.state.response.data} />
-          )}
-        </OverviewPanel>
+      <div className="grid2">
+        {overviewPanelOrder(goal).map((id) => (
+          <Fragment key={id}>{panels[id]}</Fragment>
+        ))}
       </div>
-      <OverviewPanel
-        title="Languages"
-        state={languages.state}
-        source={languages.source}
-        context={context}
-        retry={languages.retry}
-      >
-        {context &&
-          languages.state.status === 'ready' &&
-          languages.source?.available && (
-            <OverviewLanguages
-              data={languages.state.response.data}
-              context={context}
-              options={languages.source.options}
-            />
-          )}
-      </OverviewPanel>
-      <section className="overview-links" aria-label="Focused analysis pages">
-        <h2>Explore further</h2>
-        <p>
-          Focused pages use their own time filters. Activity hours uses a
-          separate observation window of at least 7 days.
-        </p>
-        <Link to="/topics">Open Topics analysis</Link>
-        {active && (
-          <>
-            <Link to={`/posts?${postQuery}`}>Open Top posts analysis</Link>
-            <Link to={`/languages?${languageQuery}`}>
-              Open Languages analysis
-            </Link>
-            <Link to={`/authors?${new URLSearchParams({ topic: active })}`}>
-              Open Authors analysis
-            </Link>
-            <Link
-              to={`/hours?${new URLSearchParams({ kind: 'topic', value: active })}`}
-            >
-              Open Activity hours
-            </Link>
-          </>
-        )}
-        {permissions.includes('analytics.read') &&
-          permissions.includes('watchlists.read') && (
-            <Link to="/watchlist">Open Watchlist</Link>
-          )}
-      </section>
+      <OverviewMoreAnalysis
+        activeTopicId={active}
+        activeTopicName={activeName}
+        canReadWatchlist={canReadWatchlist}
+      />
     </section>
   );
 }

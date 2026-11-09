@@ -24,9 +24,23 @@ async function createWorkspaceAccount(page, name) {
     .getByRole('button', { name: 'Create workspace', exact: true })
     .click();
   await page
-    .getByRole('heading', { name: 'Viewing preferences', exact: true })
+    .getByRole('heading', { name: setupHeading, exact: true })
     .waitFor();
   return email;
+}
+
+const setupHeading = 'What will you use BlueskyPulse for?';
+const overviewHeading = (page) =>
+  page.getByRole('heading', { level: 1, name: /^Hello, / });
+const next = (page) =>
+  page.getByRole('button', { name: 'Continue', exact: true }).click();
+async function noOverflow(page) {
+  assert(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+    'Unexpected horizontal overflow',
+  );
 }
 
 async function signIn(page, email) {
@@ -49,34 +63,89 @@ try {
   const pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
 
-  // First account: select a shared topic and personal display preferences.
+  // First account: complete the four-step setup with a goal, topic and display choices.
   const firstEmail = await createWorkspaceAccount(page, 'Research');
-  await page.getByLabel('News', { exact: true }).check();
-  await page
-    .getByRole('combobox', { name: /Viewing goal/ })
-    .selectOption('research');
-  await page
-    .getByLabel('Preferred content languages', { exact: true })
-    .fill('vi, ja');
-  await page.getByLabel('Display timezone', { exact: true }).fill('UTC');
+  const continueButton = page.getByRole('button', {
+    name: 'Continue',
+    exact: true,
+  });
+  assert(await continueButton.isDisabled());
+  await page.getByRole('button', { name: /^Research/ }).click();
   await page.screenshot({
-    path: `${evidenceDirectory}/preferences-desktop.png`,
+    path: `${evidenceDirectory}/setup-goal-desktop.png`,
+    fullPage: true,
+  });
+  await next(page);
+  await page.getByRole('button', { name: 'News', exact: true }).click();
+  await page.getByText('Selected 1/5', { exact: true }).waitFor();
+  await page.screenshot({
+    path: `${evidenceDirectory}/setup-topics-desktop.png`,
+    fullPage: true,
+  });
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  assert.equal(
+    await page
+      .getByRole('button', { name: /^Research/ })
+      .getAttribute('aria-pressed'),
+    'true',
+  );
+  await next(page);
+  await page.getByText('Selected 1/5', { exact: true }).waitFor();
+  await next(page);
+  await page.getByRole('button', { name: 'Vietnamese', exact: true }).click();
+  await page.getByRole('button', { name: 'French', exact: true }).click();
+  await page.getByRole('button', { name: 'UTC', exact: true }).click();
+  await page.screenshot({
+    path: `${evidenceDirectory}/setup-display-desktop.png`,
+    fullPage: true,
+  });
+  await next(page);
+  await page
+    .getByRole('heading', { name: 'Review your setup', exact: true })
+    .waitFor();
+  assert.equal(
+    await page.evaluate(() => Object.keys(localStorage).length),
+    0,
+    'Setup must not write before Finish',
+  );
+  await page.screenshot({
+    path: `${evidenceDirectory}/setup-review-desktop.png`,
     fullPage: true,
   });
   await page.setViewportSize({ width: 375, height: 812 });
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  );
+  await noOverflow(page);
   await page.screenshot({
-    path: `${evidenceDirectory}/preferences-mobile.png`,
+    path: `${evidenceDirectory}/setup-review-mobile.png`,
     fullPage: true,
   });
+  await page.getByRole('button', { name: 'Edit topics' }).click();
+  await page.screenshot({
+    path: `${evidenceDirectory}/setup-topics-mobile.png`,
+    fullPage: true,
+  });
+  await noOverflow(page);
+  await next(page);
+  await next(page);
   await page
-    .getByRole('button', { name: 'Save preferences', exact: true })
+    .getByRole('button', { name: 'Create dashboard', exact: true })
     .click();
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await page
+    .getByRole('heading', { name: 'Viewing preferences saved', exact: true })
+    .waitFor();
+  await page.screenshot({
+    path: `${evidenceDirectory}/setup-saved-mobile.png`,
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole('link', { name: 'Open Overview', exact: true }).click();
+  await overviewHeading(page).waitFor();
+  assert(
+    (
+      await page
+        .getByRole('region', { name: 'Applied overview filters' })
+        .textContent()
+    ).includes('Ordered for Research'),
+  );
 
   // topic activity: saved selection changes query defaults without adding a language filter.
   const seriesResponse = page.waitForResponse((response) =>
@@ -95,19 +164,35 @@ try {
   await signOut(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
   await createWorkspaceAccount(page, 'Community');
-  await page.getByLabel('News', { exact: true }).waitFor();
-  assert(!(await page.getByLabel('News', { exact: true }).isChecked()));
   assert.equal(
-    await page.getByLabel('Display timezone', { exact: true }).inputValue(),
-    'Asia/Ho_Chi_Minh',
+    await page
+      .getByRole('button', { name: /^Research/ })
+      .getAttribute('aria-pressed'),
+    'false',
   );
-  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await page.getByRole('button', { name: /^General exploration/ }).click();
+  await next(page);
+  await page.getByRole('button', { name: 'News', exact: true }).waitFor();
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'News', exact: true })
+      .getAttribute('aria-pressed'),
+    'false',
+  );
+  await next(page);
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Asia/Ho_Chi_Minh (default)', exact: true })
+      .getAttribute('aria-pressed'),
+    'true',
+  );
+  await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
+  await overviewHeading(page).waitFor();
   await signOut(page);
 
   // Returning to the first account restores its preferences, not the second account's.
   await signIn(page, firstEmail);
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await overviewHeading(page).waitFor();
   await page.goto(`${baseUrl}/preferences`);
   await page.getByLabel('News', { exact: true }).waitFor();
   assert(await page.getByLabel('News', { exact: true }).isChecked());
@@ -119,7 +204,7 @@ try {
     await page
       .getByLabel('Preferred content languages', { exact: true })
       .inputValue(),
-    'vi, ja',
+    'vi, fr',
   );
   await page
     .getByRole('button', { name: 'Save preferences', exact: true })
@@ -155,7 +240,7 @@ try {
       {
         result: 'PASS',
         checks: [
-          'onboarding',
+          'four-step setup with Back/Edit and no write before Finish',
           'shared catalogue',
           'save/skip',
           'topic activity query defaults',

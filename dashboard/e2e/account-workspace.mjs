@@ -65,10 +65,13 @@ async function account(page, suffix) {
     .getByRole('button', { name: 'Create workspace', exact: true })
     .click();
   await page
-    .getByRole('heading', { name: 'Viewing preferences', exact: true })
+    .getByRole('heading', {
+      name: 'What will you use BlueskyPulse for?',
+      exact: true,
+    })
     .waitFor();
-  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
+  await page.getByRole('heading', { level: 1, name: /^Hello, / }).waitFor();
   assert(
     await page.evaluate(() =>
       Object.keys(localStorage).every((key) =>

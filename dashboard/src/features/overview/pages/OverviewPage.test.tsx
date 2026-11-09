@@ -9,11 +9,13 @@ import {
 } from '../../auth/hooks/auth-context';
 import { PreferencesContext } from '../../preferences/hooks/preferences-context';
 import { defaultPreferences } from '../../preferences/lib/preferences-storage';
+import type { ViewingPreferences } from '../../preferences/types/preferences.types';
 import { installOverviewFetch } from '../test-fixtures';
 const noop = async () => {};
 function show(
   permissions = ['analytics.read', 'evidence.read', 'watchlists.read'],
   path = '/',
+  goal: ViewingPreferences['goal'] = 'general',
 ) {
   const auth: AuthContextValue = {
     state: {
@@ -43,7 +45,7 @@ function show(
     <AuthContext.Provider value={auth}>
       <PreferencesContext.Provider
         value={{
-          preferences: { ...defaultPreferences(), timezone: 'UTC' },
+          preferences: { ...defaultPreferences(), timezone: 'UTC', goal },
           persistent: true,
           save: () => {},
         }}
@@ -60,7 +62,9 @@ it('renders four independent sources, topic counts and raw tables without a comb
   show();
   await screen.findByRole('table', { name: 'Overview topic totals' });
   await screen.findByRole('table', { name: 'Overview languages' });
-  expect(screen.getByRole('heading', { name: 'Overview' })).toBeInTheDocument();
+  expect(
+    screen.getByRole('heading', { level: 1, name: 'Hello, Reviewer' }),
+  ).toBeInTheDocument();
   expect(screen.getByText(/Independent demo datasets/)).toBeInTheDocument();
   expect(screen.getByText('br1-demo-v1')).toBeInTheDocument();
   expect(screen.getByText('authors-demo-v1')).toBeInTheDocument();
@@ -97,7 +101,7 @@ it('keeps a failed posts panel local while peers are usable', async () => {
 it('supports analytics without workspace details, restricts previews and hides Watchlist without permission', async () => {
   const fetch = installOverviewFetch();
   show(['analytics.read']);
-  await screen.findByRole('table', { name: 'Overview posts' });
+  await screen.findByRole('list', { name: 'Overview posts' });
   expect(
     screen.queryByText('A source-specific post preview.'),
   ).not.toBeInTheDocument();
@@ -122,7 +126,7 @@ it('keeps active topic edits draft until Apply, then queries all panels using on
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(count + 4));
   await screen.findByRole('table', { name: 'Overview authors' });
   expect(
-    screen.getByRole('link', { name: 'Open Authors analysis' }),
+    screen.getByRole('link', { name: 'View details for Authors' }),
   ).toHaveAttribute('href', '/authors?topic=news');
 });
 
@@ -143,7 +147,7 @@ it('links invalid time feedback and focuses only after explicit Apply', async ()
 it('keeps applied topic scope visible while a different active topic is only a draft', async () => {
   installOverviewFetch();
   show(undefined, '/?topics=tech&topics=news');
-  await screen.findByRole('table', { name: 'Overview posts' });
+  await screen.findByRole('list', { name: 'Overview posts' });
   const applied = screen.getByRole('region', {
     name: 'Applied overview filters',
   });
@@ -154,4 +158,30 @@ it('keeps applied topic scope visible while a different active topic is only a d
   expect(
     within(applied).getByText('Active topic: Technology (tech).'),
   ).toBeInTheDocument();
+});
+
+it('keeps topic tiles first and orders analysis panels by the saved goal', async () => {
+  installOverviewFetch();
+  show(undefined, '/?topics=tech&topics=news', 'research');
+  const tiles = await screen.findByRole('list', {
+    name: 'New posts by selected topic',
+  });
+  expect(within(tiles).getAllByRole('listitem')).toHaveLength(2);
+  const headings = screen
+    .getAllByRole('heading', { level: 2 })
+    .map((heading) => heading.textContent);
+  expect(headings.slice(0, 4)).toEqual([
+    'Languages',
+    'Authors',
+    'Topic activity',
+    'Top posts',
+  ]);
+  expect(
+    tiles.compareDocumentPosition(
+      screen.getByRole('heading', { name: 'Languages' }),
+    ) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    screen.getByRole('region', { name: 'Applied overview filters' }),
+  ).toHaveTextContent('Ordered for Research');
 });

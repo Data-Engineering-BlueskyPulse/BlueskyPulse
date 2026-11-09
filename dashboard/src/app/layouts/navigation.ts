@@ -70,3 +70,16 @@ export function canAccessPage(path: string, permissions: string[]) {
 
   return permissions.includes('analytics.read');
 }
+
+const extraTitles: Record<string, string> = {
+  '/preferences': 'Viewing preferences',
+  '/workspace/settings': 'Workspace settings',
+};
+
+export function pageTitle(pathname: string) {
+  return (
+    navigationPages.find((page) => page.path === pathname)?.label ??
+    extraTitles[pathname] ??
+    'BlueskyPulse'
+  );
+}

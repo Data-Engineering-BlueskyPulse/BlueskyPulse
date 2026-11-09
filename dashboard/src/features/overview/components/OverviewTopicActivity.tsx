@@ -1,3 +1,4 @@
+import { formatCount } from '../../../lib/format-count';
 import { TimeSeriesChart } from '../../../components/charts/TimeSeriesChart';
 import { displayTime } from '../../../lib/display-time';
 import type { OverviewContext, TopicSummary } from '../types/overview.types';
@@ -8,34 +9,17 @@ export function OverviewTopicActivity({
   data: TopicSummary;
   context: OverviewContext;
 }) {
-  const number = (value: number | null) =>
-    value === null
-      ? 'Unavailable'
-      : new Intl.NumberFormat('en-US').format(value);
   const series = data.series.map((row) => ({
     id: row.label_id,
     label: row.name,
     points: row.buckets.map((bucket) => ({
       id: bucket.from,
       value: bucket.count,
-      description: `${displayTime(bucket.from, context.timezone)} to ${displayTime(bucket.to, context.timezone)}: ${number(bucket.count)} new posts; ${bucket.status}; ${bucket.clipped ? 'clipped clock hour' : 'complete clock hour'}`,
+      description: `${displayTime(bucket.from, context.timezone)} to ${displayTime(bucket.to, context.timezone)}: ${formatCount(bucket.count)} new posts; ${bucket.status}; ${bucket.clipped ? 'clipped clock hour' : 'complete clock hour'}`,
     })),
   }));
   return (
     <>
-      <p>
-        New posts per topic. Topics can overlap; their counts are not a combined
-        total.
-      </p>
-      <div className="overview-topic-kpis">
-        {data.series.map((row) => (
-          <div key={row.label_id}>
-            <h3>{row.name}</h3>
-            <strong>{number(row.total)}</strong>
-            <p>New posts in the applied window</p>
-          </div>
-        ))}
-      </div>
       <TimeSeriesChart
         series={series}
         label="Overview new posts by hour"
@@ -45,7 +29,7 @@ export function OverviewTopicActivity({
         ]}
       />
       <div
-        className="overview-table-scroll"
+        className="overview-table-scroll tbl-wrap"
         tabIndex={0}
         role="region"
         aria-label="Topic totals scroll area"
@@ -62,7 +46,7 @@ export function OverviewTopicActivity({
             {data.series.map((row) => (
               <tr key={row.label_id}>
                 <th scope="row">{row.name}</th>
-                <td>{number(row.total)}</td>
+                <td className="n">{formatCount(row.total)}</td>
                 <td>{row.status}</td>
               </tr>
             ))}
@@ -95,7 +79,7 @@ export function OverviewTopicActivity({
                     <th scope="row">{row.name}</th>
                     <td>{displayTime(bucket.from, context.timezone)}</td>
                     <td>{displayTime(bucket.to, context.timezone)}</td>
-                    <td>{number(bucket.count)}</td>
+                    <td>{formatCount(bucket.count)}</td>
                     <td>{bucket.status}</td>
                     <td>{bucket.clipped ? 'Clipped' : 'Full'}</td>
                   </tr>

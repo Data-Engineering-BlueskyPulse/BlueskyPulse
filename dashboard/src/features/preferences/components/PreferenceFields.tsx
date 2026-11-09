@@ -1,3 +1,4 @@
+import { goalOptions } from '../lib/goals';
 import type { PreferencesFormValues } from '../types/preferences.types';
 
 export function PreferenceFields({
@@ -19,9 +20,11 @@ export function PreferenceFields({
             })
           }
         >
-          <option value="general">General exploration</option>
-          <option value="content_community">Content and community</option>
-          <option value="research">Research</option>
+          {goalOptions.map((goal) => (
+            <option key={goal.id} value={goal.id}>
+              {goal.label}
+            </option>
+          ))}
         </select>
       </label>
       <label>

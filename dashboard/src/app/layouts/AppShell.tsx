@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLocation } from 'react-router';
+import { Link, NavLink, Navigate, useLocation } from 'react-router';
 import { HealthStatus } from '../../features/health/components/HealthStatus';
 import { useAuth } from '../../features/auth/hooks/auth-context';
 import { FormFeedback } from '../../components/shared/FormFeedback';
@@ -7,6 +7,8 @@ import { AppNavigation } from './AppNavigation';
 import { AppContent } from './AppContent';
 import { ViewingPreferencesProvider } from '../../features/preferences/components/ViewingPreferencesProvider';
 import { useViewingPreferences } from '../../features/preferences/hooks/preferences-context';
+import { OnboardingPage } from '../../features/preferences/pages/OnboardingPage';
+import { pageTitle } from './navigation';
 
 export default function AppShell() {
   const { state } = useAuth();
@@ -32,8 +34,24 @@ function WorkspaceShell() {
   const [logoutError, setLogoutError] = useState<unknown>();
   const [isSigningOut, setIsSigningOut] = useState(false);
   if (auth.state.status !== 'authenticated') return null;
-  const { session, workspace } = auth.state;
+  const { session } = auth.state;
   const permissions = session.workspace?.effective_permissions ?? [];
+  const { pathname } = location;
+  // First-time analytics readers start in setup; returning users open it on purpose.
+  const needsSetup =
+    preferences?.preferences === null &&
+    permissions.includes('analytics.read') &&
+    ['/', '/topics'].includes(pathname);
+  if (needsSetup)
+    return (
+      <Navigate
+        to="/onboarding"
+        replace
+        state={{ from: `${pathname}${location.search}` }}
+      />
+    );
+  if (pathname === '/onboarding')
+    return <OnboardingPage permissions={permissions} />;
   function handleLogout() {
     setIsSigningOut(true);
     setLogoutError(undefined);
@@ -51,10 +69,34 @@ function WorkspaceShell() {
       <AppNavigation permissions={permissions} />
       <div className="workspace">
         <header className="topbar">
-          <span>{workspace?.name ?? 'Workspace'}</span>
+          <b className="topbar-title">{pageTitle(pathname)}</b>
+          <span className="topbar-spacer" />
+          <Link
+            className="btn-ghost sm"
+            to="/onboarding"
+            state={{ from: `${pathname}${location.search}` }}
+          >
+            Edit setup
+          </Link>
           <div className="account-actions">
-            <span>
-              {session.workspace?.role === 'ADMIN' ? 'Admin' : 'User'}
+            {permissions.includes('workspace.read') && (
+              <NavLink
+                className="icon-link"
+                to="/workspace/settings"
+                aria-label="Workspace settings"
+                title="Workspace settings"
+              >
+                <GearIcon />
+              </NavLink>
+            )}
+            <span className="avatar" aria-hidden="true">
+              {session.user.email.charAt(0).toUpperCase() || '?'}
+            </span>
+            <span className="account-name">
+              <span>{session.user.email}</span>
+              <small>
+                {session.workspace?.role === 'ADMIN' ? 'Admin' : 'User'}
+              </small>
             </span>
             <button
               className="button"
@@ -73,9 +115,6 @@ function WorkspaceShell() {
               page reloads.
             </p>
           )}
-          <p className="pending-banner">
-            Analytics availability is shown on each page.
-          </p>
           <AppContent pathname={location.pathname} permissions={permissions} />
           <HealthStatus />
           <footer className="page-footer">
@@ -84,5 +123,25 @@ function WorkspaceShell() {
         </main>
       </div>
     </div>
+  );
+}
+
+function GearIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+    </svg>
   );
 }

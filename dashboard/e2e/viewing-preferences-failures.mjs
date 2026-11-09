@@ -54,6 +54,28 @@ async function runScenario(browser, scenario) {
   }
 }
 
+const setupHeading = 'What will you use BlueskyPulse for?';
+const overviewHeading = (page) =>
+  page.getByRole('heading', { level: 1, name: /^Hello, / });
+const next = (page) =>
+  page.getByRole('button', { name: 'Continue', exact: true }).click();
+async function chooseGoal(page) {
+  await page
+    .getByRole('heading', { name: setupHeading, exact: true })
+    .waitFor();
+  await page.getByRole('button', { name: /^Research/ }).click();
+  await next(page);
+}
+async function finishSetup(page) {
+  await next(page);
+  await next(page);
+  await page
+    .getByRole('button', { name: 'Create dashboard', exact: true })
+    .click();
+  await page.getByRole('link', { name: 'Open Overview', exact: true }).click();
+  await overviewHeading(page).waitFor();
+}
+
 async function checkCorruptPreferences(page, account) {
   const key = `blueskypulse:view:v1:${account.userId}:${account.workspaceId}`;
   for (const value of ['{', '{"schema_version":2}']) {
@@ -63,14 +85,10 @@ async function checkCorruptPreferences(page, account) {
     });
     await page.goto(`${baseUrl}/`);
     await page
-      .getByRole('heading', { name: 'Viewing preferences', exact: true })
+      .getByRole('heading', { name: setupHeading, exact: true })
       .waitFor();
-    await page
-      .getByRole('button', { name: 'Skip for now', exact: true })
-      .click();
-    await page
-      .getByRole('heading', { name: 'Overview', exact: true })
-      .waitFor();
+    await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
+    await overviewHeading(page).waitFor();
   }
 }
 
@@ -95,15 +113,13 @@ async function checkUnavailableSource(page) {
     }),
   );
   await page.goto(`${baseUrl}/`);
+  await chooseGoal(page);
   await page
     .getByText(
       'The shared analytics source is not connected yet. You can still save your viewing preferences.',
     )
     .waitFor();
-  await page
-    .getByRole('button', { name: 'Save preferences', exact: true })
-    .click();
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await finishSetup(page);
   await page.goto(`${baseUrl}/topics`);
   await page
     .getByRole('heading', { name: 'No data source connected', exact: true })
@@ -126,23 +142,22 @@ async function checkCatalogueRetry(page) {
     });
   });
   await page.goto(`${baseUrl}/`);
-  await page
-    .getByRole('button', { name: 'Retry catalogue', exact: true })
-    .waitFor();
-  await page.getByLabel('Display timezone', { exact: true }).fill('UTC');
+  await chooseGoal(page);
   await page
     .getByRole('button', { name: 'Retry catalogue', exact: true })
     .click();
-  await page.getByLabel('News', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'News', exact: true }).click();
+  // Retry keeps the draft: the goal chosen before the failure is still selected.
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
   assert.equal(
-    await page.getByLabel('Display timezone', { exact: true }).inputValue(),
-    'UTC',
+    await page
+      .getByRole('button', { name: /^Research/ })
+      .getAttribute('aria-pressed'),
+    'true',
   );
-  await page.getByLabel('News', { exact: true }).check();
-  await page
-    .getByRole('button', { name: 'Save preferences', exact: true })
-    .click();
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await next(page);
+  await page.getByText('Selected 1/5', { exact: true }).waitFor();
+  await finishSetup(page);
 }
 
 async function checkForbiddenCatalogue(page) {
@@ -159,8 +174,8 @@ async function checkForbiddenCatalogue(page) {
     });
   });
   await page.goto(`${baseUrl}/`);
+  await chooseGoal(page);
   await page.getByRole('alert').getByText('Catalogue access denied.').waitFor();
-  await page.getByLabel('Display timezone', { exact: true }).fill('UTC');
   await page
     .getByRole('button', { name: 'Retry catalogue', exact: true })
     .click();
@@ -170,10 +185,7 @@ async function checkForbiddenCatalogue(page) {
     2,
     'Onboarding makes one initial read and one explicit Retry',
   );
-  await page
-    .getByRole('button', { name: 'Save preferences', exact: true })
-    .click();
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await finishSetup(page);
   // Overview now loads its own primary source; this is separate from onboarding Retry.
   await page
     .getByRole('button', { name: 'Retry Topic activity', exact: true })
@@ -199,23 +211,26 @@ async function checkUnavailableStorage(page) {
   });
   await page.goto(`${baseUrl}/`);
   await page
-    .getByRole('heading', { name: 'Viewing preferences', exact: true })
+    .getByRole('heading', { name: setupHeading, exact: true })
     .waitFor();
   await page
-    .getByText(/Browser storage is unavailable. Changes cannot be persisted/)
+    .getByText(/Browser storage is unavailable. Your setup will last/)
     .waitFor();
   assert.equal(
     await page.getByText(/Preferences are saved for this session only/).count(),
     0,
   );
-  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
+  await overviewHeading(page).waitFor();
+  await page
+    .getByText(/Browser storage is unavailable. Changes cannot be persisted/)
+    .waitFor();
 }
 
 async function checkWriteFailureAcrossSessionRefresh(page) {
   await page.goto(`${baseUrl}/`);
-  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
+  await overviewHeading(page).waitFor();
   // Simulate quota failure while existing preferences remain readable.
   await page.evaluate(() => {
     Storage.prototype.setItem = () => {

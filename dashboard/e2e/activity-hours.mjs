@@ -589,7 +589,13 @@ async function verifyAcceptance(user) {
   const second = await createAccount(page, 'Second hours account');
   assert.notEqual(second, user);
   await loadTech();
-  await page.getByText('Second hours account', { exact: true }).waitFor();
+  // The header no longer shows the workspace name; check the session's own workspace directly.
+  assert.equal(
+    await page.evaluate(
+      async () => (await (await fetch('/api/v1/workspace')).json()).name,
+    ),
+    'Second hours account',
+  );
   assert.deepEqual(errors, []);
   fs.writeFileSync(
     `${output}/activity-hours-browser.json`,

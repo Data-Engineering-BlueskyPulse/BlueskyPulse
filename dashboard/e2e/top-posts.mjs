@@ -538,7 +538,13 @@ try {
   await createAccount(page, 'Second posts account');
   await page.goto(`${baseUrl}/posts`);
   await page.getByRole('table').waitFor();
-  await page.getByText('Second posts account', { exact: true }).waitFor();
+  // The header no longer shows the workspace name; check the session's own workspace directly.
+  assert.equal(
+    await page.evaluate(
+      async () => (await (await fetch('/api/v1/workspace')).json()).name,
+    ),
+    'Second posts account',
+  );
   assert.deepEqual(await scores(page), [6, 5, 2, 2]);
   assert.deepEqual(errors, []);
   fs.writeFileSync(

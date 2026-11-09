@@ -49,11 +49,12 @@ async function phase(action, user) {
     });
     await page.goto('http://dashboard/topics');
     await page
-      .getByRole('heading', { name: 'Viewing preferences', exact: true })
+      .getByRole('heading', {
+        name: 'What will you use BlueskyPulse for?',
+        exact: true,
+      })
       .waitFor();
-    await page
-      .getByRole('button', { name: 'Skip for now', exact: true })
-      .click();
+    await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
     await page.locator('.topic-metrics strong').waitFor();
     assert.equal(await page.locator('.topic-metrics strong').innerText(), '5');
     assert(

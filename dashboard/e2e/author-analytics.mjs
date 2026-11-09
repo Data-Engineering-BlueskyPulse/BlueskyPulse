@@ -551,7 +551,13 @@ async function verifyAcceptance(page, user, errors) {
   assert.notEqual(other, user);
   await page.goto(`${base}/authors`);
   await page.getByRole('table', { name: 'Author rankings' }).waitFor();
-  await page.getByText('Second author account', { exact: true }).waitFor();
+  // The header no longer shows the workspace name; check the session's own workspace directly.
+  assert.equal(
+    await page.evaluate(
+      async () => (await (await fetch('/api/v1/workspace')).json()).name,
+    ),
+    'Second author account',
+  );
   assert.deepEqual(errors, []);
   fs.writeFileSync(
     `${output}/author-browser.json`,

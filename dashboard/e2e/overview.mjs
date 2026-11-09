@@ -52,7 +52,7 @@ async function ready() {
   for (const name of ['Overview topic totals', 'Overview languages'])
     await page.getByRole('table', { name, exact: true }).waitFor();
   await page
-    .getByRole('table', { name: 'Overview posts', exact: true })
+    .getByRole('list', { name: 'Overview posts', exact: true })
     .or(
       page.getByText(
         'No posts received interactions in this topic and window.',
@@ -90,7 +90,7 @@ try {
   fs.rmSync(`${output}/overview-browser.json`, { force: true });
   const user = await createAccount(page);
   await page.goto(`${base}/`);
-  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
   await ready();
   await page.goto(`${base}/?topics=tech&topics=news`);
   await ready();
@@ -195,7 +195,7 @@ try {
     .getByRole('button', { name: 'Retry Top posts', exact: true })
     .click();
   await page
-    .getByRole('table', { name: 'Overview posts', exact: true })
+    .getByRole('list', { name: 'Overview posts', exact: true })
     .waitFor();
   assert.equal(
     requests.filter((url) => url.includes('/analytics/br1/series?')).length,
@@ -495,7 +495,7 @@ async function verifySelectionAndIsolation() {
     .waitFor();
   assert.equal(
     await page
-      .getByRole('table', { name: 'Overview posts', exact: true })
+      .getByRole('list', { name: 'Overview posts', exact: true })
       .count(),
     0,
   );
@@ -527,7 +527,7 @@ async function verifySelectionAndIsolation() {
   await page.getByLabel('Active topic').selectOption('news');
   await apply();
   const newsPosts = await page
-    .getByRole('table', { name: 'Overview posts', exact: true })
+    .getByRole('list', { name: 'Overview posts', exact: true })
     .textContent();
   releaseData();
   await page.unrouteAll({ behavior: 'wait' });
@@ -545,7 +545,7 @@ async function verifySelectionAndIsolation() {
   );
   assert.equal(
     await page
-      .getByRole('table', { name: 'Overview posts', exact: true })
+      .getByRole('list', { name: 'Overview posts', exact: true })
       .textContent(),
     newsPosts,
   );
@@ -729,7 +729,7 @@ async function verifyAcceptance(user) {
   const second = await createAccount(page, 'Second Overview account');
   assert.notEqual(second, user);
   await page.goto(`${base}/`);
-  await page.getByRole('button', { name: 'Skip for now', exact: true }).click();
+  await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
   await ready();
   assert.deepEqual(errors, []);
   fs.writeFileSync(
@@ -973,7 +973,7 @@ async function verifySyntheticRefresh() {
   holdPosts = false;
   releasePosts();
   await page
-    .getByRole('table', { name: 'Overview posts', exact: true })
+    .getByRole('list', { name: 'Overview posts', exact: true })
     .waitFor();
   await page.clock.runFor(1);
   await waitUntil(() => counts.topics === retryBusy.topics + 1);

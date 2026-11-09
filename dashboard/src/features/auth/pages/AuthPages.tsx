@@ -1,3 +1,4 @@
+import { BrandName } from '../../../components/shared/BrandName';
 import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../hooks/auth-context';
@@ -40,23 +41,18 @@ export function AuthPage({ registration = false }: { registration?: boolean }) {
     <main className="auth-layout">
       <section className="auth-intro">
         <Link className="brand" to="/">
-          <span className="brand-symbol" aria-hidden="true">
-            ⌁
-          </span>
-          BlueskyPulse
+          <BrandName />
         </Link>
-        <h1>
-          Track conversations
-          <br />
-          on Bluesky, with
-          <br />
-          posts as evidence.
-        </h1>
+        <h1>Track Bluesky conversations, with posts as evidence.</h1>
         <p>
-          Choose the topics you care about. Explore new posts over time and view
-          the posts behind each number.
+          Choose the topics you care about. BlueskyPulse charts new posts, top
+          posts, languages, activity hours and authors, and each number links to
+          the posts behind it.
         </p>
-        <span>Internal development build</span>
+        <span className="auth-disclaimer">
+          BlueskyPulse analyses public data collected from Bluesky. It is not an
+          official Bluesky product. Internal development build.
+        </span>
       </section>
       <section className="auth-card">
         <nav className="auth-tabs" aria-label="Account">
@@ -70,8 +66,8 @@ export function AuthPage({ registration = false }: { registration?: boolean }) {
         <h2>{registration ? 'Create account' : 'Sign in'}</h2>
         <p>
           {registration
-            ? 'Get started with your own workspace.'
-            : 'Continue to your workspace.'}
+            ? 'Next, sign in, name your workspace and choose your topics.'
+            : 'Open your dashboard with the topics you saved.'}
         </p>
         {!registration && location.state?.registered && (
           <p role="status" className="notice">

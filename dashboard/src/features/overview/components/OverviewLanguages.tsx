@@ -1,7 +1,8 @@
-import { HorizontalBarChart } from '../../../components/charts/HorizontalBarChart';
 import type { LanguageComparison } from '../../languages/types/language-analytics.types';
 import type { LanguageOptions, OverviewContext } from '../types/overview.types';
 import { selectOverviewLanguages } from '../lib/overview-selection';
+import { BarCell } from './BarCell';
+
 export function OverviewLanguages({
   data,
   options,
@@ -19,46 +20,44 @@ export function OverviewLanguages({
   const rows = selection.langs.map(
     (code) => data.rows.find((row) => row.lang === code)!,
   );
+  const maximum = Math.max(...rows.map((row) => row.new_post_count));
   const name = (code: string) =>
     options.languages.find((language) => language.code === code)?.name ?? code;
   return (
     <>
-      <p>
-        New posts by selected language group in the active topic.
-        Self-engagement is included in interaction counts.
-      </p>
-      {selection.notice && <p role="status">{selection.notice}</p>}
-      <HorizontalBarChart
-        label="Overview language new posts"
-        points={rows.map((row) => ({
-          id: row.lang,
-          label: name(row.lang),
-          value: row.new_post_count,
-          description: `${name(row.lang)}: ${row.new_post_count} new posts`,
-        }))}
-      />
+      {selection.notice && (
+        <p role="status" className="note">
+          {selection.notice}
+        </p>
+      )}
       <div
         className="overview-table-scroll"
         tabIndex={0}
         role="region"
         aria-label="Language counts scroll area"
       >
-        <table aria-label="Overview languages">
+        <table className="bar-table" aria-label="Overview languages">
           <thead>
             <tr>
-              <th>Language</th>
-              <th>New posts</th>
-              <th>Active posts</th>
-              <th>Interactions</th>
+              <th scope="col">Language</th>
+              <th scope="col">New posts</th>
+              <th scope="col" className="n">
+                Active posts
+              </th>
+              <th scope="col" className="n">
+                Interactions
+              </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.lang}>
-                <th scope="row">{name(row.lang)}</th>
-                <td>{row.new_post_count}</td>
-                <td>{row.active_post_count}</td>
-                <td>{row.interaction_count}</td>
+                <th scope="row" className="lab">
+                  {name(row.lang)}
+                </th>
+                <BarCell value={row.new_post_count} maximum={maximum} />
+                <td className="n">{row.active_post_count}</td>
+                <td className="n">{row.interaction_count}</td>
               </tr>
             ))}
           </tbody>

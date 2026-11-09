@@ -1,3 +1,4 @@
+import { Link } from 'react-router';
 import { useTopicCatalogue } from '../hooks/useTopicCatalogue';
 import { usePreferencesForm } from '../hooks/usePreferencesForm';
 import { PreferenceFields } from '../components/PreferenceFields';
@@ -15,12 +16,18 @@ export function ViewingPreferencesPage({
   return (
     <section className="preferences-page">
       <header className="page-heading">
-        <span className="availability">PERSONAL VIEW</span>
         <h1>Viewing preferences</h1>
         <p>
           Choose topics from the shared analytics catalogue. Your choices only
           change your view; they do not change collection or processing rules.
         </p>
+        <Link
+          className="btn-ghost sm"
+          to="/onboarding"
+          state={{ from: '/preferences' }}
+        >
+          Run guided setup
+        </Link>
       </header>
       <form
         className="analytics-panel"
