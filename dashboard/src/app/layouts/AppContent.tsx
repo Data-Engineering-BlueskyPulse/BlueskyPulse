@@ -1,3 +1,4 @@
+import { OverviewPage } from '../../features/overview/pages/OverviewPage';
 import { ActivityHoursPage } from '../../features/activity-hours/pages/ActivityHoursPage';
 import { Link, Navigate } from 'react-router';
 import { AuthorAnalyticsPage } from '../../features/authors/pages/AuthorAnalyticsPage';
@@ -45,6 +46,7 @@ export function AppContent({
       </section>
     );
   }
+  if (pathname === '/') return <OverviewPage />;
   if (pathname === '/topics') return <TopicActivityPage />;
   if (pathname === '/watchlist') return <WatchlistActivityPage />;
   if (pathname === '/posts') return <TopPostsPage />;

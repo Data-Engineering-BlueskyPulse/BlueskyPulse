@@ -382,3 +382,51 @@ it('blocks Activity hours before fetching its API when analytics permission is a
     requests.some((url) => url.includes('/analytics/activity-hours/')),
   ).toBe(false);
 });
+
+it('blocks Overview before fetching its APIs when analytics permission is absent', async () => {
+  const requests: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      requests.push(url);
+      const restricted = {
+        ...workspace,
+        role: 'USER',
+        effective_permissions: ['workspace.read'],
+      };
+      if (url.endsWith('/auth/me'))
+        return new Response(
+          JSON.stringify({
+            user: {
+              id: 'user',
+              email: 'user@example.com',
+              display_name: 'User',
+            },
+            workspace: restricted,
+          }),
+        );
+      if (url.endsWith('/workspace'))
+        return new Response(JSON.stringify(restricted));
+      return response();
+    }),
+  );
+  renderApp('/');
+  await screen.findByRole('heading', { name: 'Access denied' });
+  expect(
+    requests.some(
+      (url) =>
+        url.includes('/analytics/posts/') ||
+        url.includes('/analytics/authors/') ||
+        url.includes('/analytics/languages/') ||
+        url.includes('/analytics/br1/'),
+    ),
+  ).toBe(false);
+});
+
+it('renders the protected Overview panels instead of the root placeholder', async () => {
+  mockFetch(vi.fn().mockResolvedValue(response()));
+  renderApp('/');
+  await screen.findByRole('heading', { name: 'Topic activity' });
+  await screen.findByRole('heading', { name: 'Authors' });
+  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
+});

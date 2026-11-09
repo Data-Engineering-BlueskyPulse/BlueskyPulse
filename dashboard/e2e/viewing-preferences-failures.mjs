@@ -165,19 +165,28 @@ async function checkForbiddenCatalogue(page) {
     .getByRole('button', { name: 'Retry catalogue', exact: true })
     .click();
   await page.getByRole('alert').getByText('Catalogue access denied.').waitFor();
+  assert.equal(
+    catalogueReads,
+    2,
+    'Onboarding makes one initial read and one explicit Retry',
+  );
   await page
     .getByRole('button', { name: 'Save preferences', exact: true })
     .click();
   await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  // Overview now loads its own primary source; this is separate from onboarding Retry.
+  await page
+    .getByRole('button', { name: 'Retry Topic activity', exact: true })
+    .waitFor();
   assert.equal(sessionReads, 1);
-  assert.equal(catalogueReads, 2);
+  assert.equal(catalogueReads, 3);
 
   await page.goto(`${baseUrl}/topics`);
   await page
     .getByRole('button', { name: 'Retry topic activity', exact: true })
     .waitFor();
   assert.equal(sessionReads, 2);
-  assert.equal(catalogueReads, 3);
+  assert.equal(catalogueReads, 4);
 }
 
 async function checkUnavailableStorage(page) {
