@@ -134,13 +134,12 @@ function Group({
           <span className="permission-group-count num">
             {summary.enabled} / {summary.total} enabled
           </span>
-          <span aria-hidden="true" className="permission-group-chevron">
-            {isOpen ? '⌄' : '›'}
-          </span>
+          <span aria-hidden="true" className="permission-group-chevron" />
         </button>
       </div>
-      {isOpen && (
-        <ul id={bodyId} className="permission-rows">
+      {/* Rows stay mounted so the height can animate; inert keeps collapsed rows out of reach. */}
+      <div id={bodyId} className="permission-rows-wrap" inert={!isOpen}>
+        <ul className="permission-rows">
           {group.codes.map((code) => {
             const action = byCode.get(code);
             const isLocked = !isEditable || !action?.assignable;
@@ -184,7 +183,7 @@ function Group({
             );
           })}
         </ul>
-      )}
+      </div>
     </div>
   );
 }

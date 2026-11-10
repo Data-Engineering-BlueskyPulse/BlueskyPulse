@@ -1,6 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { ModalDialog } from '../../../components/shared/ModalDialog';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
+import { useToast } from '../../../components/shared/toast-context';
+import { errorMessage } from '../../../lib/error-message';
 import { useAuth } from '../hooks/auth-context';
 import type { User } from '../types/auth.types';
 
@@ -15,6 +17,7 @@ export function AccountDialog({
   onClose: () => void;
 }) {
   const auth = useAuth();
+  const toast = useToast();
   const [displayName, setDisplayName] = useState(user.display_name);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -28,9 +31,11 @@ export function AccountDialog({
     setError(undefined);
     try {
       await auth.updateProfile(trimmed);
+      toast.success('Display name updated.');
       onClose();
     } catch (failure) {
       setError(failure);
+      toast.error(errorMessage(failure));
       setIsBusy(false);
     }
   }

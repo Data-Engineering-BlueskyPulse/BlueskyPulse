@@ -99,16 +99,30 @@ async function invite(page, email, roleName) {
   return { code, dialog };
 }
 
+async function assignRoleDraft(page, email, roleName) {
+  await page.goto(`${baseUrl}/workspace/roles`);
+  await roleButton(page, roleName).click();
+  await page.getByText(`${roleName} permissions`, { exact: true }).waitFor();
+  const users = page.getByRole('combobox', { name: 'Assigned users' });
+  await users.fill(email);
+  await page.getByRole('option', { name: new RegExp(email) }).click();
+  await users.press('Escape');
+}
+
 async function changeRole(page, email, roleName) {
+  await assignRoleDraft(page, email, roleName);
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      /\/api\/v1\/workspace\/roles\/[^/]+$/.test(
+        new URL(response.url()).pathname,
+      ),
+  );
+  await saveButton(page).click();
+  assert.equal((await saved).status(), 200);
   await page
-    .getByLabel(`Role for ${email}`, { exact: true })
-    .selectOption({ label: roleName });
-  const dialog = page.getByRole('dialog');
-  await dialog
-    .getByRole('button', { name: `Make ${roleName}`, exact: true })
-    .click();
-  // The dialog closes only after the request succeeded.
-  await dialog.waitFor({ state: 'detached' });
+    .locator('.role-form[aria-busy="true"]')
+    .waitFor({ state: 'detached' });
 }
 
 const roleButton = (page, name) =>
@@ -333,45 +347,42 @@ try {
   assert(!afterDelete.includes('members.read'));
   checks.push('deleted role moves its people to User');
 
-  // Members page: role changes apply immediately; the last Admin is protected.
-  await a.goto(`${baseUrl}/workspace/settings`);
+  // Role assignments apply immediately; the last Admin is protected.
   await changeRole(a, emailB, 'Admin');
   const promoted = await effectivePermissions(b);
   assert(
     promoted.includes('evidence.read') && promoted.includes('members.invite'),
   );
   await changeRole(a, emailB, 'User');
+  await assignRoleDraft(a, emailA, 'User');
+  await saveButton(a).click();
   await a
-    .getByLabel(`Role for ${emailA}`, { exact: true })
-    .selectOption({ label: 'User' });
-  await a.getByRole('button', { name: 'Make User', exact: true }).click();
-  await a
-    .getByRole('dialog')
     .getByRole('alert')
-    .getByText('at least one Admin')
+    .getByText(/at least one Admin/)
     .waitFor();
   await a.getByRole('button', { name: 'Cancel', exact: true }).click();
-  checks.push('role change from Members; last Admin is protected');
+  await a
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Discard changes', exact: true })
+    .click();
+  checks.push('role assignment from Roles; last Admin is protected');
 
   // With a second Admin, A may step down and B promotes A back.
   await changeRole(a, emailB, 'Admin');
+  await changeRole(a, emailA, 'User');
   await a
-    .getByLabel(`Role for ${emailA}`, { exact: true })
-    .selectOption({ label: 'User' });
-  await a.getByRole('button', { name: 'Make User', exact: true }).click();
-  await a.getByRole('heading', { name: 'Members', exact: true }).waitFor({
-    state: 'detached',
-  });
-  await b.goto(`${baseUrl}/workspace/settings`);
+    .getByRole('heading', { name: 'Access denied', exact: true })
+    .waitFor();
   await changeRole(b, emailA, 'Admin');
-  await a.reload();
-  await a.getByRole('heading', { name: 'Members', exact: true }).waitFor();
+  await a.goto(`${baseUrl}/workspace/roles`);
+  await a.getByText('Admin permissions', { exact: true }).waitFor();
   checks.push(
     'Admin steps down when another Admin remains and is promoted back',
   );
 
   // A removes B; B lands on create-workspace.
   await changeRole(a, emailB, 'User');
+  await a.goto(`${baseUrl}/workspace/settings`);
   await a
     .getByRole('button', { name: new RegExp(`^Remove ${emailB}`) })
     .click();

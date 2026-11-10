@@ -109,6 +109,7 @@ export function MembersSection({ permissions }: { permissions: string[] }) {
         <ConfirmDialog
           title={confirmTitle(pending)}
           confirmLabel={confirmLabel(pending)}
+          successMessage={successMessage(pending)}
           onConfirm={() => runPendingAction(pending)}
           onClose={() => setPending(null)}
         >
@@ -166,6 +167,12 @@ function confirmTitle(action: PendingAction) {
 
 function confirmLabel(action: PendingAction) {
   return action.kind === 'remove' ? 'Remove member' : 'Revoke invitation';
+}
+
+function successMessage(action: PendingAction) {
+  return action.kind === 'remove'
+    ? `${action.member.email} was removed from the workspace.`
+    : `The invitation for ${action.invitation.email} was revoked.`;
 }
 
 function confirmMessage(action: PendingAction) {

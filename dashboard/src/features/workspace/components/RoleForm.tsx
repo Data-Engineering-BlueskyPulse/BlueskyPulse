@@ -225,6 +225,7 @@ export function RoleForm({
         <ConfirmDialog
           title="Delete role"
           confirmLabel="Delete role"
+          successMessage={`The ${current.name} role was deleted.`}
           onConfirm={async () => {
             await deleteRole(current.id);
             onDeleted();

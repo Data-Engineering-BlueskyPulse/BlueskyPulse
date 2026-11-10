@@ -218,7 +218,10 @@ try {
     page.getByRole('combobox', { name: /Watchlist/ }),
     'Data platforms',
   );
-  await page.locator('.watchlist-metrics strong').waitFor();
+  await page
+    .locator('.watchlist-metrics strong')
+    .filter({ hasText: /^2$/ })
+    .waitFor();
   assert.equal(
     await page.locator('.watchlist-metrics strong').innerText(),
     '2',
@@ -237,7 +240,10 @@ try {
     page.getByRole('combobox', { name: /Watchlist/ }),
     'Quiet watchlist',
   );
-  await page.locator('.watchlist-metrics strong').waitFor();
+  await page
+    .locator('.watchlist-metrics strong')
+    .filter({ hasText: /^0$/ })
+    .waitFor();
   assert.equal(
     await page.locator('.watchlist-metrics strong').innerText(),
     '0',

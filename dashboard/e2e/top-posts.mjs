@@ -320,7 +320,7 @@ try {
     page.getByRole('combobox', { name: /^Scope/ }),
     'One topic',
   );
-  assert.equal(await page.locator('.top-posts-page table').count(), 0);
+  await page.locator('.top-posts-page table').waitFor({ state: 'detached' });
   await apply(page);
   assert.deepEqual(await scores(page), [9, 4]);
   await chooseOption(

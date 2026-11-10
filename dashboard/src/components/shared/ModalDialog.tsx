@@ -5,6 +5,7 @@ export function ModalDialog({
   onClose,
   children,
   closeLabel = 'Close',
+  hasHeaderClose = true,
   className = 'modal-dialog',
   headerClassName = 'modal-dialog-header',
   closeButtonClassName = 'btn-ghost sm',
@@ -13,6 +14,8 @@ export function ModalDialog({
   onClose: () => void;
   children: ReactNode;
   closeLabel?: string;
+  // False when the dialog body supplies its own dismiss button.
+  hasHeaderClose?: boolean;
   className?: string;
   headerClassName?: string;
   closeButtonClassName?: string;
@@ -42,14 +45,16 @@ export function ModalDialog({
     >
       <header className={headerClassName}>
         <h2 id={titleId}>{title}</h2>
-        <button
-          ref={closeButton}
-          type="button"
-          className={closeButtonClassName}
-          onClick={onClose}
-        >
-          {closeLabel}
-        </button>
+        {hasHeaderClose && (
+          <button
+            ref={closeButton}
+            type="button"
+            className={closeButtonClassName}
+            onClick={onClose}
+          >
+            {closeLabel}
+          </button>
+        )}
       </header>
       {children}
     </dialog>

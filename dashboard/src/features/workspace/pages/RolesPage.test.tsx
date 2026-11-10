@@ -164,9 +164,12 @@ it('filters permissions by search and collapses groups', async () => {
   expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await userEvent.click(toggle);
   expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  // Collapsed rows stay mounted for the height animation but are inert.
   expect(
-    screen.queryByText('View analytics', { selector: '.permission-row-title' }),
-  ).toBeNull();
+    screen
+      .getByText('View analytics', { selector: '.permission-row-title' })
+      .closest('.permission-rows-wrap'),
+  ).toHaveAttribute('inert');
 });
 
 it('creates a role from New role with assigned users', async () => {

@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ModalDialog } from '../../../components/shared/ModalDialog';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
+import { useToast } from '../../../components/shared/toast-context';
 import { Select } from '../../../components/shared/Select';
+import { errorMessage } from '../../../lib/error-message';
 import { displayTime } from '../../../lib/display-time';
 import { createInvitation } from '../api/members.api';
 import { getRoleCatalogue } from '../api/roles.api';
@@ -19,6 +21,7 @@ export function InviteUserDialog({
   onClose: () => void;
   onInvited?: () => void;
 }) {
+  const toast = useToast();
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [created, setCreated] = useState<CreatedInvitation | null>(null);
@@ -49,15 +52,16 @@ export function InviteUserDialog({
     setIsBusy(true);
     setError(undefined);
     try {
-      setCreated(
-        await createInvitation(
-          String(form.get('email')),
-          String(form.get('role_id')),
-        ),
+      const result = await createInvitation(
+        String(form.get('email')),
+        String(form.get('role_id')),
       );
+      setCreated(result);
+      toast.success(`Invitation created for ${result.invitation.email}.`);
       onInvited?.();
     } catch (failure) {
       setError(failure);
+      toast.error(errorMessage(failure));
     } finally {
       setIsBusy(false);
     }
