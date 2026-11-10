@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — ClickHouse runtime
 
-**Phiên bản:** 1.9.0
+**Phiên bản:** 2.0.1
 
-**Ngày cập nhật:** 2026-11-03
+**Ngày cập nhật:** 2026-11-10
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -24,6 +24,7 @@
 
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
+| 2.0.1 | 2026-11-10 | Đồng bộ hai đường ghi CH, hashtag enabled theo snapshot batch và giới hạn lỗi sink; schema/MV không đổi. |
 | 1.9.0 | 2026-11-03 | Migration 007 thêm hai bảng/ba MV BR6, distinct người tương tác và SQL xếp hạng/diễn biến; loại self riêng BR6. |
 | 1.8.0 | 2026-11-03 | Bốn query BR5 dùng lại rollup, kiểm chứng grain giờ/phút; không thêm bảng/MV, tính heatmap/xếp hạng để backend. |
 | 1.7.0 | 2026-11-03 | Migration 006 thêm sáu bảng/chín MV BR4; SQL so sánh ngôn ngữ, topic, Top hashtag và diễn biến giờ. |
@@ -39,11 +40,11 @@
 
 [001_normalized_tables.sql](migrations/001_normalized_tables.sql) tạo ba bảng normalized thấp nhất: `post_changes`, `interaction_changes` và `post_watchlist_checks`. Các file `002–007` chỉ tạo rollup/materialized view. Schema normalized chỉ giữ field nghiệp vụ theo [thiết kế phục vụ](../docs/04_serving_vi.md); metadata collector/Kafka và giờ xử lý nằm trong Bronze hoặc state nội bộ. Các mốc thời gian dùng `DateTime64(6, 'UTC')`, giữ microsecond. `post_changes` có khóa sắp xếp `(record_uri, event_time)`; không đổi kiểu field nghiệp vụ, khóa hoặc cửa sổ dedup.
 
-Spark chuẩn hóa Kafka micro-batch trong bộ nhớ rồi insert synchronous `JSONEachRow`; không đọc/ghi Silver Parquet. `non_replicated_deduplication_window=10000` cho phép nhận diện lại token của run/batch/chunk khi retry; không phải unique constraint hay dedup sự kiện nghiệp vụ vô hạn. `002_tag_rollups.sql` thêm `tag_minute/hour` và hai MV BR1. Rollup `tag_minute/hour` cũng giữ cửa sổ dedup 10000; writer bật dedup MV để retry không tăng state. Nhánh topic BR1 đã có tại D; BR2 đã có ở E; interaction_changes đã có ở F; rollup BR3 đã có ở G; BR4 đã có ở H; SQL BR5 đã có ở I; rollup/query BR6 đã có ở J; phần tính toán BR5 phía backend chưa triển khai. `post_changes.hashtags` mới chỉ giữ hashtag theo dõi đã lọc trong processing, không phải toàn bộ nhãn nguồn; Bronze vẫn giữ nguyên. Chỉ tạo MV không tự tổng hợp Silver đã tồn tại trước đó.
+Spark nguồn chuẩn hóa raw micro-batch rồi insert post/watchlist; buffer Python publish interaction đã enrich lên Kafka để Spark sink riêng ghi CH. Cả hai đường ghi dùng synchronous `JSONEachRow`; không đọc/ghi Silver Parquet. `non_replicated_deduplication_window=10000` cho phép nhận diện lại token của run/batch/chunk khi retry; không phải unique constraint hay dedup sự kiện nghiệp vụ vô hạn. `002_tag_rollups.sql` thêm `tag_minute/hour` và hai MV BR1. Rollup `tag_minute/hour` cũng giữ cửa sổ dedup 10000; writer bật dedup MV để retry không tăng state. Nhánh topic BR1 đã có tại D; BR2 đã có ở E; interaction_changes đã có ở F; rollup BR3 đã có ở G; BR4 đã có ở H; SQL BR5 đã có ở I; rollup/query BR6 đã có ở J; phần tính toán BR5 phía backend chưa triển khai. `post_changes.hashtags` mới chỉ giữ hashtag theo dõi đã lọc trong processing, không phải toàn bộ nhãn nguồn; Bronze vẫn giữ nguyên. Chỉ tạo MV không tự tổng hợp Silver đã tồn tại trước đó.
 
 ## B. Khởi tạo
 
-Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized và rollup hashtag/topic/watchlist sau khi ClickHouse healthy:
+Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized cùng rollup BR1–BR4/BR6 ở 001–007 sau khi ClickHouse healthy (BR5 dùng lại rollup, không thêm migration):
 
 ```powershell
 docker compose --env-file .env -f infra/docker-compose.yml up -d clickhouse processing
@@ -52,7 +53,7 @@ docker compose --env-file .env -f infra/docker-compose.yml exec processing pytho
 
 Lệnh dùng `CREATE TABLE IF NOT EXISTS`, không sửa bảng cũ có schema khác. Xem [hướng dẫn processing](../processing/README.md#f2-chạy-bằng-docker-compose) để chạy mới từ latest hoặc tiếp tục checkpoint.
 
-Với database có schema cũ, dừng process `stream` và `enrich-pending`, cập nhật source/image, chạy init để tạo bảng còn thiếu rồi nâng cấp:
+Với database có schema cũ, dừng process `stream` và `stream-interactions`, cập nhật source/image, chạy init để tạo bảng còn thiếu rồi nâng cấp:
 
 ```powershell
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-clickhouse
@@ -65,7 +66,7 @@ Lệnh nâng cấp chạy [upgrades/001_remove_ingestion_metadata.sql](migration
 - `interaction_changes` bỏ `kafka_topic`, `kafka_partition`, `kafka_offset`.
 - Giữ `source_record_uri`: đây là URI record nghiệp vụ tạo tương tác, cần phân biệt với URI bài đích. Giữ `post_created_at` và `subject_created_at` theo contract thời gian.
 
-Bronze giữ nguyên raw và metadata. Spark/state vẫn giữ tọa độ Kafka để sắp chunk và nhận diện hàng chờ; writer không gửi chúng sang Silver. Outbox cũ được chiếu về field nghiệp vụ lúc gửi, giữ token retry và payload lưu trên đĩa. Pipeline version vẫn là 5: không thay offset, thứ tự/chunk, snapshot hoặc binding; tiếp tục checkpoint hiện có sau khi nâng cấp, không tạo run mới để replay.
+Bronze giữ raw Kafka và metadata tiếp nhận. Writer chỉ gửi cột nghiệp vụ vào CH. Runtime mới dùng Hazelcast và Kafka enriched topic, manifest pipeline version 6; không có SQLite/outbox hay migration dữ liệu cũ trong phạm vi demo. Script nâng schema CH phía trên là công cụ độc lập đã có, không phải bước chuyển đổi bắt buộc cho luồng mới.
 
 ## C. Rollup hashtag BR1
 
@@ -112,7 +113,7 @@ Cả Silver checks và hai bảng rollup có non_replicated_deduplication_window
 
 ## F. Tương tác đã enrichment
 
-[001_normalized_tables.sql](migrations/001_normalized_tables.sql) tạo MergeTree `interaction_changes` nhận dữ liệu đủ metadata từ worker, không ghi URI thiếu bài đích vào bảng này. event_time giữ record.createdAt của like/repost hoặc post chứa reply/quote, subject_created_at là giờ tạo bài đích. Hai timestamp DateTime64(6, UTC).
+[001_normalized_tables.sql](migrations/001_normalized_tables.sql) tạo MergeTree `interaction_changes` nhận dữ liệu đủ metadata từ Spark sink Kafka kết quả, không ghi URI thiếu bài đích vào bảng này. event_time giữ record.createdAt của like/repost hoặc post chứa reply/quote, subject_created_at là giờ tạo bài đích. Hai timestamp DateTime64(6, UTC).
 
 | Field | Kiểu | Ý nghĩa |
 |---|---|---|
@@ -123,9 +124,9 @@ Cả Silver checks và hai bảng rollup có non_replicated_deduplication_window
 | subject_author_did / subject_text | String | Tác giả/text bài đích từ snapshot chuẩn. |
 | subject_created_at | DateTime64(6, UTC) | Giờ tạo bài đích, không thay event_time. |
 | subject_lang | LowCardinality(String) | Ngôn ngữ chuẩn hóa, có thể unknown. |
-| subject_hashtags / subject_topic_ids | Array(String) | Nhãn theo dõi tại event_time và topic từ metadata đầy đủ trước lọc. |
+| subject_hashtags / subject_topic_ids | Array(String) | Hashtag giữ theo tập enabled trong snapshot batch nguồn, không xét event_time/interval; topic từ metadata đầy đủ trước lọc. |
 
-ORDER BY (source_record_uri,interaction_type,event_time) phục vụ đọc cùng nguồn/quan hệ, không phải unique constraint; chưa partition/TTL/index phụ. Dedup window 10000 hỗ trợ token chunk bền từ outbox, không dedup nghiệp vụ vô hạn. Ghi Silver và ack outbox không cùng transaction; retry giữ đúng token/nội dung sau mất phản hồi. MV/rollup BR3 đã có ở G; BR4 đã có ở H; rollup/query BR6 đã có ở J. Hướng dẫn worker và trạng thái pending tại [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4).
+ORDER BY (source_record_uri,interaction_type,event_time) phục vụ đọc cùng nguồn/quan hệ, không phải unique constraint. Sink Kafka kết quả gửi chunk tối đa 1.000, token run/batch/chunk và dedup window 10.000 block. urllib không retry native: insert interaction lỗi được log/bỏ để checkpoint tiến tiếp. Không có ack/outbox SQLite. Chi tiết tại [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4).
 
 
 ## G. Rollup và xếp hạng BR3

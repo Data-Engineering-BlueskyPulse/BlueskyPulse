@@ -1,0 +1,20 @@
+hazelcast:
+  cluster-name: blueskypulse
+  network:
+    rest-api:
+      enabled: true
+      endpoint-groups:
+        HEALTH_CHECK:
+          enabled: true
+    join:
+      multicast:
+        enabled: false
+      auto-detection:
+        enabled: false
+  map:
+    default:
+      backup-count: 0
+      eviction:
+        eviction-policy: LRU
+        max-size-policy: PER_NODE
+        size: 10000

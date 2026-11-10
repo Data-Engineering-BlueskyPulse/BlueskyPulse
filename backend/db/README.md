@@ -1,15 +1,15 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Cấu hình PostgreSQL
 
-**Phiên bản:** 1.2.0
+**Phiên bản:** 2.0.1
 
-**Ngày cập nhật:** 2026-11-02
+**Ngày cập nhật:** 2026-11-10
 
 **Tác giả:** Nhóm BlueskyPulse
 
 ## Mục lục
 
 - [Lịch sử thay đổi](#lịch-sử-thay-đổi)
-- [A. Khoảng theo dõi hashtag](#a-khoảng-theo-dõi-hashtag)
+- [A. Danh sách hashtag](#a-danh-sách-hashtag)
 - [B. Quản lý và hiệu lực](#b-quản-lý-và-hiệu-lực)
 - [C. Dictionary topic](#c-dictionary-topic)
 - [D. Watchlist BR2](#d-watchlist-br2)
@@ -18,28 +18,30 @@
 
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
+| 2.0.1 | 2026-11-10 | Làm rõ nơi đọc cấu hình và hiệu lực topic khi metadata còn trong cache hoặc được lấy lại. |
+| 2.0.0 | 2026-11-10 | Hashtag là danh sách enabled hiện tại; bỏ interval. |
 | 1.2.0 | 2026-11-02 | Thêm watchlist_dictionary, CLI và snapshot BR2 theo batch. |
 | 1.1.0 | 2026-11-02 | Thêm topic_dictionary, CLI tạo/sửa/bật/tắt và snapshot topic theo batch. |
 | 1.0.0 | 2026-11-02 | Thêm cấu hình hashtag theo khoảng hiệu lực, độc lập schema collector. |
 
-## A. Khoảng theo dõi hashtag
+## A. Danh sách hashtag
 
-[001_tracked_hashtags.sql](001_tracked_hashtags.sql) tạo bảng `tracked_hashtag_intervals`:
+[001_tracked_hashtags.sql](001_tracked_hashtags.sql) tạo bảng `tracked_hashtags`:
 
 | Field | Kiểu | Ý nghĩa |
 |---|---|---|
-| `id` | bigint identity, primary key | Định danh một lần bật theo dõi. |
-| `hashtag` | text, not null | Nhãn không có dấu # đầu, NFC/chữ thường qua CLI; không được rỗng. |
-| `effective_from` | timestamptz, not null | Giờ PostgreSQL mở khoảng; CLI không cho nhập giờ quá khứ. |
-| `effective_to` | timestamptz, nullable | Giờ kết thúc, không nhỏ hơn from; null là khoảng đang mở. |
+| hashtag | text primary key | Nhãn chuẩn hóa NFC/chữ thường, không rỗng, không bắt đầu bằng #. |
+| enabled | boolean not null, mặc định true | Nhãn được giữ trong output batch mới. |
 
-Khóa chính xác định một khoảng, không phải một hashtag duy nhất xuyên suốt lịch sử. Partial unique index trên hashtag có `effective_to IS NULL` bảo đảm tối đa một khoảng đang bật cho mỗi nhãn. PostgreSQL advisory transaction lock theo hashtag tuần tự hóa các lệnh bật/tắt cùng nhãn. Chưa có TTL hoặc tự xóa khoảng cũ vì chúng phục vụ xác định event đến muộn.
+Chỉ có index khóa chính, không TTL hoặc lịch sử interval. CLI track/untrack upsert enabled, không xóa hàng cấu hình.
 
 ## B. Quản lý và hiệu lực
 
-Dùng CLI processing `init-postgres`, `track-hashtag --hashtag "#Spark"`, `untrack-hashtag --hashtag spark`, `list-hashtags`; hướng dẫn đầy đủ tại [processing/I](../../processing/README.md#i-hashtag-theo-dõi-và-rollup-br1). Gọi bật một nhãn đang bật không tạo thêm khoảng; tắt rồi bật lại mở khoảng mới. Không sửa trực tiếp các khoảng lịch sử nếu còn batch sử dụng.
+`init-postgres`, `track-hashtag --hashtag spark`, `untrack-hashtag --hashtag spark`, `list-hashtags` giữ tên lệnh. List trả snapshot các nhãn đang bật. Processing lấy snapshot theo batch; retry batch dùng snapshot đã lưu. Bộ lọc là phép giao hashtag đầy đủ với tập enabled, không so event_time. Post cũ/interaction vào bài cũ vẫn có thể giữ nhãn đang bật. Không tự tính lại dữ liệu đã ghi khi sửa cấu hình.
 
-Processing lưu snapshot theo batch trước insert, dùng event_time thuộc `[effective_from,effective_to)` để lọc mảng hashtag trước Silver. Không sửa Bronze, không bỏ cả post, không dùng hashtag đã lọc để khớp topic và không tính lại quá khứ khi thêm nhãn. Dictionary topic đã triển khai ở C; watchlist đã có ở D; giao diện quản lý chưa triển khai.
+Ba dictionary được pipeline nguồn đọc/đóng băng theo batch trước khi chuẩn hóa và seed cache. Interaction chờ trong RAM giữ labels/topic rules của batch nguồn; consumer Kafka enriched không query PostgreSQL.
+
+Topic luôn xét hashtag đầy đủ trước lọc; watchlist giữ logic nội dung riêng. Không có migration/backfill dữ liệu cũ trong phạm vi phát triển này.
 
 ## C. Dictionary topic
 
@@ -56,7 +58,7 @@ Processing lưu snapshot theo batch trước insert, dùng event_time thuộc `[
 
 Cần ít nhất một keyword hoặc hashtag. PK hỗ trợ upsert/quản lý theo ID; snapshot đọc danh mục dùng chung nên chưa thêm index phụ/TTL. Không xóa topic đã được dữ liệu cũ tham chiếu; dùng disable. Backend tương lai phải chuẩn hóa rule như CLI, không chèn keyword/hashtag chưa chuẩn hóa trực tiếp. Quy tắc đã dùng được giữ trong file snapshot theo batch, không phụ thuộc vào row hiện tại sau khi sửa.
 
-CLI `set-topic`, `enable-topic`, `disable-topic`, `list-topics` được mô tả ở [processing/J](../../processing/README.md#j-dictionary-topic-và-br1). set-topic thay toàn bộ rule nhưng giữ trạng thái tắt nếu topic đang tắt. Không tự phân loại lại Silver/Gold đã tồn tại.
+CLI `set-topic`, `enable-topic`, `disable-topic`, `list-topics` được mô tả ở [processing/J](../../processing/README.md#j-dictionary-topic-và-br1). set-topic thay toàn bộ rule nhưng giữ trạng thái tắt nếu topic đang tắt. Không tự phân loại lại Silver/Gold đã tồn tại. Metadata Hazelcast dùng put_if_absent: khi URI còn trong cache, topic_ids cũ vẫn được dùng dù dictionary đã sửa; sau LRU eviction hoặc mất cache, lần lấy mới có thể áp rule snapshot mới. Hashtag output lọc lại theo labels snapshot của từng batch nguồn. Không coi cache là lịch sử phân loại bền.
 
 
 ## D. Watchlist BR2

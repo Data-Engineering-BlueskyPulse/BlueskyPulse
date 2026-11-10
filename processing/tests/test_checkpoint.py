@@ -85,3 +85,13 @@ def test_resume_rejects_old_unfiltered_pipeline_checkpoint(tmp_path, version):
     manifest.write_text(json.dumps(saved))
     with pytest.raises(RuntimeError, match="different source, target or pipeline version"):
         prepare_run(settings, resume=True)
+
+
+def test_sink_has_independent_checkpoint_and_cannot_resume_source_run(tmp_path):
+    settings = settings_at(tmp_path)
+    source = prepare_run(settings)
+    sink = prepare_run(settings, interactions=True)
+    assert source.checkpoint.parent != sink.checkpoint.parent
+    assert prepare_run(settings, interactions=True, resume=True) == sink
+    with pytest.raises(RuntimeError, match="different source, target or pipeline version"):
+        prepare_run(settings, checkpoint=source.checkpoint.parent, interactions=True, resume=True)

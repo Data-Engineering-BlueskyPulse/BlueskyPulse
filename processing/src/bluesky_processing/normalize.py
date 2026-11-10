@@ -61,7 +61,7 @@ def parse_envelopes(bronze: "DataFrame") -> "DataFrame":
     )
 
 
-def to_post_changes(events: "DataFrame", tracked_bounds: dict | None = None, topic_rules: list | None = None,
+def to_post_changes(events: "DataFrame", tracked_labels: frozenset[str] | None = None, topic_rules: list | None = None,
                     canonical_posts: dict | None = None) -> "DataFrame":
     from pyspark.sql import functions as F
     from bluesky_processing.hashtags import filter_hashtags
@@ -90,7 +90,7 @@ def to_post_changes(events: "DataFrame", tracked_bounds: dict | None = None, top
                    if record_uri in canonical_posts else match_topics(text, tags, topic_rules or []),
                    "array<string>", useArrow=False)
     posts = posts.withColumn("topic_ids", topics(F.col("_content.text_match"), F.col("_content.hashtags"), uri))
-    tracked = F.udf(lambda tags, micros: filter_hashtags(tags, micros, tracked_bounds or {}),
+    tracked = F.udf(lambda tags: filter_hashtags(tags, tracked_labels or frozenset()),
                     "array<string>", useArrow=False)
     return posts.select(
         F.concat(F.lit("at://"), F.col("did"), F.lit("/"), F.col("collection"), F.lit("/"), F.col("rkey")).alias("record_uri"),
@@ -99,7 +99,7 @@ def to_post_changes(events: "DataFrame", tracked_bounds: dict | None = None, top
         "event_time",
         F.col("event_time").alias("post_created_at"),
         "_content.text_raw", "_content.text_match", "_content.lang",
-        tracked(F.col("_content.hashtags"), F.unix_micros("event_time")).alias("hashtags"),
+        tracked(F.col("_content.hashtags")).alias("hashtags"),
         "topic_ids",
         # Internal ordering only; the ClickHouse writer projects business columns.
         "kafka_topic", "kafka_partition", "kafka_offset",
