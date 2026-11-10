@@ -24,6 +24,13 @@ class Settings(BaseSettings):
         default="bsky.raw.jetstream.live", pattern=r"^[A-Za-z0-9._-]+$", validation_alias="KAFKA_TOPIC_LIVE"
     )
     kafka_max_offsets_per_trigger: int = Field(default=10000, gt=0)
+    kafka_interaction_topic: str = Field(default="bsky.enriched.interactions", pattern=r"^[A-Za-z0-9._-]+$")
+    interaction_max_offsets_per_trigger: int = Field(default=1000, gt=0)
+    kafka_producer_config: dict = Field(default_factory=dict, repr=False)
+    hazelcast_members: list[str] = Field(default_factory=lambda: ["localhost:5701"])
+    hazelcast_cluster_name: str = "blueskypulse"
+    hazelcast_map_name: str = "post-metadata"
+    hazelcast_timeout_seconds: float = Field(default=10, gt=0)
     postgres_dsn: SecretStr = Field(
         default="postgresql://bluesky:bluesky@localhost:5432/bluesky",
         validation_alias="POSTGRES_DSN",
@@ -50,8 +57,8 @@ class Settings(BaseSettings):
     appview_min_request_interval_seconds: float = Field(default=1.0, gt=0)
     appview_timeout_seconds: int = Field(default=15, gt=0)
     enrichment_interval_seconds: int = Field(default=60, ge=60)
-    enrichment_max_uris: int = Field(default=250, gt=0, le=500)
-    enrichment_max_rows: int = Field(default=10000, gt=0)
+    enrichment_max_uris: int = Field(default=25, gt=0, le=25)
+    enrichment_max_rows: int = Field(default=1000, gt=0)
 
     @field_validator("data_dir", "checkpoint_dir", "cache_dir")
     @classmethod
@@ -71,6 +78,10 @@ class Settings(BaseSettings):
             raise ValueError("AppView URL must not embed credentials")
         if self.clickhouse_url.username or self.clickhouse_url.password:
             raise ValueError("Use separate ClickHouse credentials, not URL credentials")
+        if self.kafka_interaction_topic == self.kafka_topic:
+            raise ValueError("Raw and enriched Kafka topics must be different")
+        if not self.hazelcast_members or any(not member.strip() for member in self.hazelcast_members):
+            raise ValueError("Hazelcast requires at least one member address")
         return self
 
     @property
@@ -85,12 +96,17 @@ class Settings(BaseSettings):
     def processing_checkpoint_dir(self) -> Path:
         return self.checkpoint_dir / "processing-live"
 
-    def kafka_options(self) -> dict[str, str]:
+    @property
+    def interaction_checkpoint_dir(self) -> Path:
+        return self.checkpoint_dir / "interaction-sink"
+
+    def kafka_options(self, *, interactions: bool = False) -> dict[str, str]:
         return {
             "kafka.bootstrap.servers": self.kafka_bootstrap,
-            "subscribe": self.kafka_topic,
-            "startingOffsets": "latest",
+            "subscribe": self.kafka_interaction_topic if interactions else self.kafka_topic,
+            "startingOffsets": "earliest" if interactions else "latest",
             "failOnDataLoss": "true",
             "includeHeaders": "true",
-            "maxOffsetsPerTrigger": str(self.kafka_max_offsets_per_trigger),
+            "maxOffsetsPerTrigger": str(self.interaction_max_offsets_per_trigger if interactions
+                                         else self.kafka_max_offsets_per_trigger),
         }

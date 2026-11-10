@@ -1,4 +1,4 @@
-"""Load event-time tracking intervals and freeze them for each processing batch."""
+"""Load the current hashtag allowlist and freeze it for each processing batch."""
 
 import unicodedata
 from dataclasses import dataclass
@@ -26,36 +26,24 @@ def timestamp_micros(value: str) -> int:
 @dataclass(frozen=True)
 class HashtagSnapshot:
     captured_at: str
-    intervals: tuple[tuple[str, str, str | None], ...]
+    hashtags: tuple[str, ...]
 
     def as_dict(self) -> dict:
-        return {"version": 1, "captured_at": self.captured_at, "intervals": self.intervals}
+        return {"version": 2, "captured_at": self.captured_at, "hashtags": self.hashtags}
 
     @property
     def fingerprint(self) -> str:
         return fingerprint(self.as_dict())
 
-    def bounds(self) -> dict[str, list[tuple[int, int | None]]]:
-        result: dict[str, list[tuple[int, int | None]]] = {}
+    def labels(self) -> frozenset[str]:
         timestamp_micros(self.captured_at)
-        for tag, start, end in self.intervals:
-            if normalize_hashtag(tag) != tag:
-                raise ValueError("Tracking snapshot contains a non-normalized hashtag")
-            lower, upper = timestamp_micros(start), timestamp_micros(end) if end else None
-            if upper is not None and upper < lower:
-                raise ValueError("Tracking interval ends before it starts")
-            result.setdefault(tag, []).append((lower, upper))
-        return result
+        if any(normalize_hashtag(tag) != tag for tag in self.hashtags):
+            raise ValueError("Tracking snapshot contains a non-normalized hashtag")
+        return frozenset(self.hashtags)
 
 
-def filter_hashtags(tags: list[str], event_micros: int | None,
-                    bounds: dict[str, list[tuple[int, int | None]]]) -> list[str]:
-    if event_micros is None:
-        return []
-    return [tag for tag in tags if any(
-        start <= event_micros and (end is None or event_micros < end)
-        for start, end in bounds.get(tag, ())
-    )]
+def filter_hashtags(tags: list[str], labels: frozenset[str]) -> list[str]:
+    return [tag for tag in tags if tag in labels]
 
 
 class HashtagStore:
@@ -90,21 +78,10 @@ class HashtagStore:
         tag = normalize_hashtag(value)
         try:
             with self._connect() as conn:
-                # Serialize enable/disable for this tag without locking other tags.
-                conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (tag,))
-                if enabled:
-                    conn.execute("""
-                        INSERT INTO tracked_hashtag_intervals (hashtag)
-                        SELECT %s WHERE NOT EXISTS (
-                            SELECT 1 FROM tracked_hashtag_intervals
-                            WHERE hashtag = %s AND effective_to IS NULL
-                        )
-                    """, (tag, tag))
-                else:
-                    conn.execute("""
-                        UPDATE tracked_hashtag_intervals SET effective_to = clock_timestamp()
-                        WHERE hashtag = %s AND effective_to IS NULL
-                    """, (tag,))
+                conn.execute("""
+                    INSERT INTO tracked_hashtags (hashtag, enabled) VALUES (%s, %s)
+                    ON CONFLICT (hashtag) DO UPDATE SET enabled = EXCLUDED.enabled
+                """, (tag, enabled))
         except psycopg.Error:
             raise RuntimeError("Hashtag configuration update failed; inspect PostgreSQL logs") from None
         return tag
@@ -117,22 +94,21 @@ class HashtagStore:
                 # One statement gives both the timestamp and rows a consistent view.
                 captured, rows = conn.execute("""
                     SELECT statement_timestamp(), COALESCE(
-                        jsonb_agg(jsonb_build_array(hashtag, effective_from, effective_to)
-                                  ORDER BY hashtag, effective_from, id), '[]'::jsonb)
-                    FROM tracked_hashtag_intervals
+                        jsonb_agg(hashtag ORDER BY hashtag), '[]'::jsonb)
+                    FROM tracked_hashtags WHERE enabled
                 """).fetchone()
         except psycopg.Error:
             raise RuntimeError("Hashtag configuration read failed; inspect PostgreSQL logs") from None
-        snapshot = HashtagSnapshot(captured.isoformat(), tuple(tuple(row) for row in rows))
-        snapshot.bounds()
+        snapshot = HashtagSnapshot(captured.isoformat(), tuple(rows))
+        snapshot.labels()
         return snapshot
 
 
 def snapshot_for_batch(store: HashtagStore, checkpoint: Path, batch_id: int) -> HashtagSnapshot:
     path = checkpoint / "hashtag-snapshots" / f"{batch_id:020d}.json"
     saved = freeze_snapshot(path, lambda: store.snapshot().as_dict())
-    if saved["version"] != 1:
+    if saved["version"] != 2:
         raise RuntimeError("Unsupported hashtag snapshot version")
-    snapshot = HashtagSnapshot(saved["captured_at"], tuple(tuple(row) for row in saved["intervals"]))
-    snapshot.bounds()
+    snapshot = HashtagSnapshot(saved["captured_at"], tuple(saved["hashtags"]))
+    snapshot.labels()
     return snapshot

@@ -5,9 +5,9 @@ BlueskyPulse is a data engineering project for collecting Bluesky events, normal
 ## Repository layout
 
 - `docs/` - design documents for the data plane and business requirements.
-- `infra/` - local infrastructure for Kafka, ClickHouse, PostgreSQL, and Spark.
-- `collector/` - Python Jetstream and AppView ingestion.
-- `processing/` - PySpark normalization and loading to Parquet and ClickHouse.
+- `infra/` - local infrastructure for Kafka, ClickHouse, PostgreSQL, Hazelcast, and Spark.
+- `collector/` - Python Jetstream ingestion and sample backfill.
+- `processing/` - PySpark streams, raw Bronze Parquet, Hazelcast/AppView enrichment, and ClickHouse loading.
 - `clickhouse/` - numbered DDL migrations and BR1-BR6 materialized views.
 - `backend/` - Spring Boot API, alert worker, and PostgreSQL schema.
 - `dashboard/` - frontend application.
@@ -15,7 +15,7 @@ BlueskyPulse is a data engineering project for collecting Bluesky events, normal
 
 ## Current status
 
-This repository contains the initial project structure and design artifacts. Runtime services and production deployment configuration are not implemented yet.
+The collector/processing data path and ClickHouse rollups/queries are implemented alongside the design documents. Processing uses Spark for raw Kafka and an enriched-interaction Kafka sink, Hazelcast for post metadata, and an in-memory AppView miss buffer. AppView and final publish/interaction-insert failures follow the documented demo drop policy; Kafka publishing uses configurable native retries. Backend API/UI remain separate work. See [runtime verification and limits](processing/README.md).
 
 ## Shared environment configuration
 
