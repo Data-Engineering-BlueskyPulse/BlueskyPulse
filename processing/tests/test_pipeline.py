@@ -8,6 +8,7 @@ from bluesky_processing.pipeline import prepare_run, start_processing
 
 def test_stream_uses_latest_source_and_saved_checkpoint(tmp_path, monkeypatch):
     monkeypatch.setattr("bluesky_processing.pipeline.ClickHouseClient", MagicMock())
+    monkeypatch.setattr("bluesky_processing.pipeline.EnrichmentRuntime", MagicMock())
     settings = Settings(_env_file=None, data_dir=tmp_path / "data", checkpoint_dir=tmp_path / "checkpoints")
     run = prepare_run(settings)
     spark = MagicMock()
@@ -22,3 +23,14 @@ def test_stream_uses_latest_source_and_saved_checkpoint(tmp_path, monkeypatch):
     writer.trigger.assert_not_called()
     start_processing(spark, settings, run, available_now=True)
     writer.trigger.assert_called_once_with(availableNow=True)
+
+
+def test_stream_start_failure_closes_runtime(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setattr("bluesky_processing.pipeline.ClickHouseClient", MagicMock())
+    settings = Settings(_env_file=None, data_dir=tmp_path/"data", checkpoint_dir=tmp_path/"checkpoints")
+    runtime, spark = MagicMock(), MagicMock()
+    spark.readStream.format.side_effect = RuntimeError("cannot create Kafka source")
+    with pytest.raises(RuntimeError):
+        start_processing(spark, settings, prepare_run(settings), runtime=runtime)
+    runtime.close.assert_called_once()

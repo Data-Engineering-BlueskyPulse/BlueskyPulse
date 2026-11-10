@@ -96,3 +96,19 @@ def test_postgres_dsn_is_secret_and_can_be_configured():
     assert "private-test" not in repr(settings)
     assert "private-test" not in json.dumps(settings.model_dump(mode="json"))
     assert settings.postgres_dsn.get_secret_value().endswith("/config")
+
+
+def test_enriched_stream_defaults_and_native_producer_environment(monkeypatch):
+    monkeypatch.setenv("PROCESSING_KAFKA_PRODUCER_CONFIG", '{"retries":3,"retry_backoff_ms":250}')
+    settings = Settings(_env_file=None)
+    assert settings.kafka_producer_config == {"retries": 3, "retry_backoff_ms": 250}
+    options = settings.kafka_options(interactions=True)
+    assert options["subscribe"] == "bsky.enriched.interactions"
+    assert options["maxOffsetsPerTrigger"] == "1000" and options["startingOffsets"] == "earliest"
+    assert settings.kafka_options()["maxOffsetsPerTrigger"] == "10000"
+    assert settings.interaction_checkpoint_dir != settings.processing_checkpoint_dir
+
+
+def test_raw_and_enriched_topics_cannot_be_identical():
+    with pytest.raises(ValidationError, match="must be different"):
+        Settings(_env_file=None, kafka_interaction_topic="bsky.raw.jetstream.live")

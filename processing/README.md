@@ -1,14 +1,22 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Ghi chú triển khai Processing
 
-**Phiên bản:** 1.26.0
+**Phiên bản:** 2.0.1
 
-**Ngày cập nhật:** 2026-11-03
+**Ngày cập nhật:** 2026-11-10
 
 **Tác giả:** Nhóm BlueskyPulse
 
-**Trạng thái:** Luồng chính đọc Kafka một lần, lưu raw vào Bronze Parquet và chuẩn hóa post để insert trực tiếp ClickHouse. Không ghi hoặc đọc Silver Parquet. `event_time` lấy từ `record.createdAt`, mọi timestamp chuẩn hóa UTC (+00:00). Đã có lọc hashtag theo cấu hình PostgreSQL và rollup hashtag BR1; đã có phân loại topic cho post và rollup topic BR1; đã có watchlist/rollup mention BR2; đã có tách tương tác, nhóm chờ và worker enrichment L4; đã triển khai rollup và SQL xếp hạng BR3 (mục M), thống kê ngôn ngữ/topic–ngôn ngữ BR4 (mục N), SQL dữ liệu hoạt động BR5 (mục O) và rollup/query tác giả–topic BR6 (mục P); tính heatmap/xếp hạng BR5 để giai đoạn backend/API. Demo collector live sẽ thực hiện khi hoàn thành pipeline; kiểm thử tình huống lỗi chuyên sâu để về sau.
+**Trạng thái:** Luồng chính đọc Kafka một lần, lưu raw vào Bronze Parquet và chuẩn hóa post để insert trực tiếp ClickHouse. Không ghi hoặc đọc Silver Parquet. `event_time` lấy từ `record.createdAt`, mọi timestamp chuẩn hóa UTC (+00:00). Đã có lọc hashtag theo cấu hình PostgreSQL và rollup hashtag BR1; đã có phân loại topic cho post và rollup topic BR1; đã có watchlist/rollup mention BR2; đã có enrichment Hazelcast/RAM, Kafka kết quả và Spark sink interaction riêng; đã triển khai rollup và SQL xếp hạng BR3 (mục M), thống kê ngôn ngữ/topic–ngôn ngữ BR4 (mục N), SQL dữ liệu hoạt động BR5 (mục O) và rollup/query tác giả–topic BR6 (mục P); tính heatmap/xếp hạng BR5 để giai đoạn backend/API. Demo collector live sẽ thực hiện khi hoàn thành pipeline; kiểm thử tình huống lỗi chuyên sâu để về sau.
 
-**Checkpoint:** luôn được lưu. `stream` mặc định tạo lượt mới từ `latest`; `stream --checkpoint` tiếp tục lượt gần nhất ở thư mục mặc định; `stream --checkpoint <PATH>` dùng thư mục riêng. Xem F.2–F.3. Kiểm thử dùng dữ liệu giả lập trên topic Kafka và database ClickHouse riêng, chưa phải Jetstream → collector → topic live.
+**Checkpoint:** hai stream luôn lưu riêng tiến độ. Sink fresh bắt đầu earliest. `stream` mặc định tạo lượt mới từ `latest`; `stream --checkpoint` tiếp tục lượt gần nhất ở thư mục mặc định; `stream --checkpoint <PATH>` dùng thư mục riêng. Xem F.2–F.3. Kiểm thử dùng dữ liệu giả lập trên topic Kafka và database ClickHouse riêng, chưa phải Jetstream → collector → topic live.
+
+**Runtime hiện tại (2026-11-10):** metadata Hazelcast LRU, cache miss trong RAM (25 URI / tổng 1.000 interaction / ngưỡng 60 giây mặc định), Kafka enriched topic và Spark sink riêng. Không dùng SQLite hay archive AppView. Hashtag vẫn lọc theo danh sách PostgreSQL enabled, không interval. Các số nghiệm thu trước 2026-11-10 là lịch sử của phiên bản trước, không chứng nhận luồng mới.
+
+**Kiểm chứng runtime mới (2026-11-10):** image `blueskypulse-processing:local` build thành công từ lockfile có hash, pip check hợp lệ. Full suite chạy bằng image mới đạt **142 passed, 0 skipped** trong 115,32 giây với Kafka/PostgreSQL/Hazelcast/ClickHouse thật và AppView HTTP fixture. Sau khi thêm regression cho timer tại deadline và cleanup khi start lỗi, bộ kiểm tra tập trung trên image cuối đạt **50 passed** trong 4,20 giây (có trùng test với full suite, không cộng hai số). Log/JUnit trong `/tmp/bp-built-image-suite.*` và `/tmp/bp-final-regressions.*`. Đã kiểm tra eviction bằng 12.000 lần nạp, map còn 9.655 entry; đây không phải benchmark tải. Tài liệu đã chuyển HTML bằng Pandoc và kiểm tra liên kết; Mermaid chưa preview trực quan trong VS Code.
+
+**Kiểm chứng trước commit BP-002 (2026-11-10):** chạy lại toàn bộ suite với source/tests hiện tại bind mount read-only vào image runtime đã build, Spark/Kafka/PostgreSQL/Hazelcast/ClickHouse thật và AppView HTTP fixture: **144 passed, 0 failed, 0 skipped** trong **154,25 giây**. Đã sửa unit test native producer vốn phụ thuộc endpoint Kafka của môi trường bằng cách truyền cấu hình endpoint rõ ràng; các assertion retry vẫn giữ nguyên. JUnit: `/tmp/bp-precommit-final-suite.xml`. Compose kiểm tra bằng `.env.example` vì checkout chưa có `.env`; không tạo/sửa file `.env`. Chưa chạy collector live, public AppView, benchmark hoặc preview Mermaid trực quan.
+
+**Kết quả lịch sử:** Các đoạn nghiệm thu ngày 2026-10-31 đến 2026-11-03 dưới đây ghi lại phiên bản cũ, gồm cả SQLite/outbox và archive AppView khi còn tồn tại. Không dùng các con số hoặc kịch bản cũ để mô tả luồng hiện tại; kiểm chứng luồng mới ở đoạn 2026-11-10 phía trên và L.5.
 
 **Kiểm chứng rollup BR6 (2026-11-03):** full suite runtime đạt **123 passed, 1 deselected, 0 skipped** trong 119.91 giây; loại audit script `invalid_spark_archive` như trước. Bao gồm hai bảng/ba MV BR6, SQL ranking/diễn biến giờ, kiểm chứng loại self riêng BR6, distinct người tương tác và đối soát Kafka; regression BR1–BR5 pass. Database/topic test riêng, chưa chạy collector live hoặc API/UI. Chi tiết ở P.
 
@@ -18,11 +26,11 @@
 
 **Kiểm chứng rollup BR3 (2026-11-03):** suite runtime đạt **120 passed, 1 deselected, 0 skipped** trong 110.29 giây; loại audit script `invalid_spark_archive` như lần trước. Bao gồm ClickHouse thật với sáu bảng/sáu MV BR3, SQL Top N phút/giờ và Kafka → processing → enrichment → rollup. Database/topic riêng, AppView HTTP fixture; chưa chạy collector live hoặc benchmark. Chi tiết ở M.
 
-**Kiểm chứng schema normalized (2026-11-02):** suite hiện tại đạt **119 passed, 1 deselected, 0 skipped** trong Docker Compose, 77.25 giây; loại audit test `invalid_spark_archive` như phạm vi trước. Gồm Spark/Kafka/PostgreSQL/ClickHouse thật, AppView HTTP fixture; database/topic riêng. Test nâng cấp mô phỏng bảng cũ có metadata và dữ liệu, chạy `migrate-clickhouse` hai lần, đối chiếu field nghiệp vụ/rollup và retry token trước–sau; outbox cũ còn field Kafka vẫn gửi được. Database `bluesky` trên Docker Desktop đã init/nâng cấp và đối chiếu schema; trước nâng cấp chỉ có `post_changes`, 0 dòng. Artifact nghiệm thu và snapshot trước–sau trong `processing/data/acceptance-normalized-schema` đã được dọn theo yêu cầu để lần test sau bắt đầu sạch; chưa chạy collector live.
+**Kiểm chứng schema normalized (2026-11-02):** suite tại thời điểm đó đạt **119 passed, 1 deselected, 0 skipped** trong Docker Compose, 77.25 giây; loại audit test `invalid_spark_archive` như phạm vi trước. Gồm Spark/Kafka/PostgreSQL/ClickHouse thật, AppView HTTP fixture; database/topic riêng. Test nâng cấp mô phỏng bảng cũ có metadata và dữ liệu, chạy `migrate-clickhouse` hai lần, đối chiếu field nghiệp vụ/rollup và retry token trước–sau; outbox cũ còn field Kafka vẫn gửi được. Database `bluesky` trên Docker Desktop đã init/nâng cấp và đối chiếu schema; trước nâng cấp chỉ có `post_changes`, 0 dòng. Artifact nghiệm thu và snapshot trước–sau trong `processing/data/acceptance-normalized-schema` đã được dọn theo yêu cầu để lần test sau bắt đầu sạch; chưa chạy collector live.
 
 VS Code và Git chạy trên Windows; collector và processing chạy trong container Linux riêng qua Docker Compose. Xem G và [hướng dẫn Compose](../infra/README.md). Đã bỏ cấu hình Dev Container; người dùng tự build và khởi động các dịch vụ.
 
-Processing được viết bằng **Python với PySpark**, dùng **Spark Structured Streaming** đọc Kafka. Trong mỗi `foreachBatch`, cùng DataFrame được lưu raw vào Bronze Parquet và chuẩn hóa thành Silver trong bộ nhớ để insert ClickHouse. Hiện triển khai `post_changes` và `post_watchlist_checks`; `interaction_changes` được worker enrichment ghi sau khi đủ metadata bài đích. Không cần đọc lại Bronze để phục vụ luồng realtime.
+Processing được viết bằng **Python với PySpark**, dùng **Spark Structured Streaming** đọc Kafka. Trong mỗi `foreachBatch`, cùng DataFrame được lưu raw vào Bronze Parquet và chuẩn hóa thành Silver trong bộ nhớ để insert ClickHouse. Hiện triển khai `post_changes` và `post_watchlist_checks`; `interaction_changes` được Spark sink Kafka kết quả ghi sau enrichment. Không cần đọc lại Bronze để phục vụ luồng realtime.
 
 Phạm vi đã thống nhất:
 
@@ -83,6 +91,8 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 2.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Rà tài liệu theo code; sửa checklist, lệnh khởi tạo/hai stream, ngưỡng timer và giới hạn cache; tách nghiệm thu lịch sử. |
+| 2.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast LRU, nhóm miss RAM, topic enriched và sink riêng; hashtag enabled không interval; retry producer native. |
 | 1.26.0 | 2026-11-03 | Nhóm BlueskyPulse | Rollup tác giả–topic BR6 phút/giờ, loại self-engagement, distinct người tương tác và SQL xếp hạng/diễn biến giờ. |
 | 1.25.0 | 2026-11-03 | Nhóm BlueskyPulse | SQL BR5 dùng lại rollup BR1/BR3/BR4 cho toàn tập/ngôn ngữ/hashtag/topic; tính heatmap, độ phủ và xếp hạng để backend/API. |
 | 1.24.0 | 2026-11-03 | Nhóm BlueskyPulse | Rollup BR4 toàn tập/topic–ngôn ngữ/hashtag, distinct trên cửa sổ, SQL so sánh/tỷ lệ và diễn biến giờ; chưa có API/UI. |
@@ -127,12 +137,12 @@ Thực hiện từ trên xuống; mốc đầu tiên là hoàn thành nhánh pos
 - [x] Chuẩn hóa post: URI, tác giả, `event_time=post_created_at=record.createdAt` theo UTC, text Unicode NFC/chữ thường, ngôn ngữ và hashtag không lặp trong một bài. Kiểm thử bằng sample có giờ tạo khác giờ nguồn/nhận/xử lý để bảo đảm chọn đúng thời gian.
 - [x] Chuyển luồng chính sang Kafka → Spark → ClickHouse; chỉ giữ Bronze Parquet làm archive, bỏ nhánh Silver Parquet.
 - [x] Luôn lưu checkpoint; mặc định lượt mới latest, bật `--checkpoint` để tiếp tục và chỉ thêm đường dẫn khi muốn override.
-- [x] Triển khai nhánh post và rollup hashtag phút/giờ cho BR1. Kết quả kiểm thử mới ghi riêng ở I.4.
+- [x] Triển khai nhánh post và rollup hashtag phút/giờ cho BR1. Phạm vi kiểm chứng xem I.4 và L.5.
   - [x] ClickHouse HTTP writer và migration `post_changes` với timestamp UTC.
   - [x] Migration `tag_minute/hour`, `mv_tag_minute/hour` và query đối soát.
-  - [x] Bảng PostgreSQL lưu khoảng hiệu lực theo dõi hashtag, CLI thêm/bật/tắt/list; không tính lại quá khứ khi thêm nhãn.
+  - [x] Bảng PostgreSQL lưu hashtag/enable hiện tại, CLI thêm/bật/tắt/list; không có interval hoặc tự tính lại output cũ.
   - [x] Đọc và lưu snapshot cấu hình theo run/batch trong checkpoint trước khi ghi Silver; retry dùng lại snapshot.
-  - [x] Lọc hashtag trước Silver theo event_time và khoảng hiệu lực; giữ Bronze nguyên bản, không bỏ post không khớp.
+  - [x] Lọc hashtag trước Silver theo tập PostgreSQL enabled của batch; giữ Bronze nguyên bản, không bỏ post không khớp.
   - [x] Topic dùng text/hashtag đầy đủ trước lọc; độc lập danh sách hashtag theo dõi.
   - [x] Nghiệm thu Kafka thật → Bronze → Silver đã lọc → rollup với cấu hình PostgreSQL thật, event đến muộn, stop/resume và retry đúng batch.
   - [x] Kiểm tra đường dẫn run_id=/batch_id= thực tế và _SUCCESS để retry không ghi lại raw.
@@ -144,10 +154,11 @@ Thực hiện từ trên xuống; mốc đầu tiên là hoàn thành nhánh pos
 - [x] Tạo `post_watchlist_checks` cho post-create có watchlist khớp. Mỗi bài/watchlist chỉ có một phần tử trong `matches`, dù khớp nhiều keyword.
 - [x] Migration watchlist_minute/hour và hai MV BR2; đếm mention mới, retry cùng batch không tăng số đếm trong cửa sổ dedup.
 - [x] Tách like/repost từ collection tương ứng, reply từ `record.reply.parent.uri`, quote từ embed trỏ tới post; post thường không sinh tương tác.
-- [x] Gom URI thiếu metadata tối đa một phút hoặc đủ 25 URI khác nhau; chia request tối đa 25 URI; dùng metadata bài đã có hoặc AppView `getPosts` để bổ sung. Không gọi API riêng cho từng like.
-- [x] Lưu request/response L4 và `fetched_at`; giữ tương tác thiếu metadata trong nhóm chờ, retry theo URI và theo dõi số đang chờ.
-- [x] Ghi tương tác đủ metadata trực tiếp vào `interaction_changes` trong ClickHouse; giữ `event_time` gốc khi phải chờ API.
-- [ ] Hoàn thiện load theo batch và checkpoint, ghi nhận tiến độ/lỗi từng nơi lưu. Kiểm thử tình huống lỗi chuyên sâu để giai đoạn sau.
+- [x] Cache Hazelcast dùng URI → metadata JSON đầy đủ; miss gom trong RAM, flush khi 25 URI OR tổng 1.000 interaction OR ngưỡng 60 giây mặc định, getPosts tối đa 25 URI/request.
+- [x] AppView lỗi/429/thiếu metadata log và bỏ; không archive response, không retry API hoặc giữ pending SQLite. Sau flush luôn clear nhóm/count và reset timer trước khi thêm tiếp.
+- [x] Cache hit và kết quả getPosts cùng publish Kafka enriched; Spark sink riêng ghi `interaction_changes`, giữ event_time gốc và checkpoint riêng. Producer retry native theo config; CH insert lỗi log/bỏ.
+- [x] Hai stream có manifest/checkpoint riêng, insert theo chunk và log lỗi theo chính sách demo.
+- [ ] Phục hồi nâng cao, độ phủ dữ liệu và kiểm thử tình huống lỗi chuyên sâu để giai đoạn sau.
 - [x] Kiểm chứng bằng post thường, post reply/quote, like, repost, post khớp/không khớp watchlist, thiếu ngôn ngữ và metadata đích chưa có; phạm vi kiểm thử ở L.5.
 - [x] Rollup BR3 phút/giờ theo bài, bài–hashtag và bài–topic; SQL Top N theo cửa sổ thời gian, giữ self-engagement. Xem M.
 - [x] Rollup BR4 phút/giờ theo ngôn ngữ, topic–ngôn ngữ, ngôn ngữ–hashtag; SQL distinct/tỷ lệ và diễn biến giờ. Xem N.
@@ -156,11 +167,11 @@ Thực hiện từ trên xuống; mốc đầu tiên là hoàn thành nhánh pos
 - [x] BR6: rollup tác giả–topic phút/giờ, loại self-engagement, SQL xếp hạng bài mới/tương tác/người tương tác và diễn biến giờ. Xem P.
 - [ ] API/dashboard và chỉ số trung bình BR6 cần thiết kế mẫu số riêng; chưa triển khai.
 
-Checkpoint phục vụ tiếp tục đọc sau restart; chưa được coi là cam kết exactly-once giữa Kafka, Parquet và ClickHouse. State nhóm chờ/cache/outbox hiện có ở L.2.
+Checkpoint phục vụ tiếp tục đọc sau restart; chưa được coi là cam kết exactly-once giữa Kafka, Parquet và ClickHouse. Cache Hazelcast và buffer RAM được mô tả tại L.2.
 
 ## B. Chạy collector cho input của processing
 
-Chỉ dùng cấu hình dưới đây cho luồng chính, không cần chạy backfill worker. Các lệnh PowerShell chạy từ thư mục gốc repository. Cần Python 3.11 trở lên và Docker Compose.
+Các bước collector ở B giữ nguyên; khi chạy processing, thêm hai stream nguồn/sink theo F và L. Không cần backfill worker cho luồng chính. Các lệnh PowerShell chạy từ thư mục gốc repository. Cần Python 3.11 trở lên và Docker Compose.
 
 ### B.1. Chuẩn bị môi trường
 
@@ -325,11 +336,11 @@ Collector hiện đưa raw Jetstream vào Kafka, chưa cung cấp record chuẩn
 | **Silver `interaction_changes`** | Tương tác create có đủ metadata đích: `source_record_uri`, `operation`, `interaction_type`, `actor_did`, `subject_uri`, `event_time`, `subject_author_did`, `subject_created_at`, `subject_text`, `subject_lang`, `subject_hashtags`, `subject_topic_ids`. |
 | **Silver `post_watchlist_checks`** | Post-create có ít nhất một watchlist khớp: `record_uri`, `operation`, `event_time`, `matches`. Mỗi phần tử matches chứa `watchlist_id`, `matched_keywords`; không khớp thì không sinh dòng. |
 | **Ba bảng ClickHouse cùng tên Silver** | Nạp record chuẩn hóa theo batch làm nguồn cho MV/SQL ở phần serving; processing không chỉ ghi số tổng cuối cùng. |
-| **Dữ liệu chờ và tiến độ** | Tương tác thiếu metadata đích, số record đang chờ, tiến độ đọc và ghi. Phân biệt bài thiếu ngôn ngữ với bài đích chưa lấy được; không có nhánh tách raw lỗi. |
+| **Buffer và tiến độ** | Interaction miss chỉ chờ trong RAM; hai checkpoint giữ offset riêng. Chưa có bảng/API số pending hoặc độ phủ bền. Phân biệt thiếu ngôn ngữ với chưa lấy được bài đích. |
 
-`operation` trong cả ba output nghiệp vụ luôn là `create` ở phạm vi này. Giữ tên bảng/field theo [schema chuẩn hóa](../docs/04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa); không triển khai nhánh tăng/giảm mention còn có trong thiết kế cũ. URI nhận diện bài/quan hệ, không được coi là unique constraint chống replay. Khóa sắp xếp ClickHouse, partition, TTL và index sẽ được xác nhận khi viết migration; hiện chưa có DDL thực thi trong module ClickHouse.
+`operation` trong cả ba output nghiệp vụ luôn là `create` ở phạm vi này. Giữ tên bảng/field theo [schema chuẩn hóa](../docs/04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa); không triển khai nhánh tăng/giảm mention còn có trong thiết kế cũ. URI nhận diện bài/quan hệ, không được coi là unique constraint chống replay. DDL thực thi đã có ở `clickhouse/migrations/001–007`: normalized dùng MergeTree với ORDER BY nghiệp vụ, rollup dùng AggregatingMergeTree và partition ngày UTC; chưa thêm TTL/index phụ.
 
-Thời gian lưu UTC, giữ độ chính xác microsecond nếu nguồn cung cấp. `event_time` lấy từ `record.createdAt` của hoạt động nguồn theo [quy ước thời gian ở thiết kế 03](../docs/03_processing_vi.md); `subject_created_at` là giờ tạo bài đích riêng biệt. Giờ collector nhận, timestamp Kafka, giờ xử lý và `fetched_at` chỉ dùng truy vết; chờ enrichment/retry không làm đổi `event_time`. Không tự bù `createdAt` thiếu/sai bằng giờ nhận hoặc giờ hiện tại. Post thiếu ngôn ngữ được gán `unknown`; hashtag được chuẩn hóa NFC/chữ thường và loại trùng trong một bài. Tương tác chỉ đi vào bảng phục vụ khi có URI, tác giả, text và giờ tạo hợp lệ của bài đích; text rỗng hoặc hashtag/topic rỗng vẫn có thể hợp lệ. Metadata bài đích dùng snapshot nhất quán theo thiết kế 03, không tự đổi nhãn giữa các đợt gọi API.
+Thời gian lưu UTC, giữ độ chính xác microsecond nếu nguồn cung cấp. `event_time` lấy từ `record.createdAt` của hoạt động nguồn theo [quy ước thời gian ở thiết kế 03](../docs/03_processing_vi.md); `subject_created_at` là giờ tạo bài đích riêng biệt. Giờ collector nhận, timestamp Kafka và giờ xử lý chỉ dùng truy vết; runtime không lưu `fetched_at` AppView; chờ enrichment/retry không làm đổi `event_time`. Không tự bù `createdAt` thiếu/sai bằng giờ nhận hoặc giờ hiện tại. Post thiếu ngôn ngữ được gán `unknown`; hashtag được chuẩn hóa NFC/chữ thường và loại trùng trong một bài. Tương tác chỉ đi vào bảng phục vụ khi có URI, tác giả, text và giờ tạo hợp lệ của bài đích; text rỗng hoặc hashtag/topic rỗng vẫn có thể hợp lệ. Metadata bài đích giữ giá trị đầu tiên trong thời gian entry còn ở Hazelcast. Sau eviction hoặc mất cache, lần lấy lại có thể dùng nội dung/rule mới; output CH cũ không được sửa. Hashtag đầu ra vẫn lọc theo labels snapshot của từng batch nguồn.
 
 ### D.2. Ví dụ record chuẩn hóa
 
@@ -389,7 +400,7 @@ P là post thường nên bản thân việc tạo P không sinh `interaction_ch
 
 - Collector chạy đúng cấu hình B và có message mới trong topic realtime.
 - Processing lưu được Bronze, chuẩn hóa post-create sang Silver và nạp `post_changes` trong ClickHouse.
-- Post chứa `tags=["DataEngineering","dataengineering"]` tạo một hashtag chuẩn hóa `dataengineering` và đóng góp một post vào bucket khi nhãn được theo dõi tại event_time; ngoài khoảng theo dõi Silver giữ mảng rỗng, không bỏ post.
+- Post chứa `tags=["DataEngineering","dataengineering"]` tạo một hashtag chuẩn hóa `dataengineering` và đóng góp một post vào bucket khi nhãn đang bật trong snapshot batch; không khớp danh sách thì Silver giữ mảng rỗng, không bỏ post.
 - Có thể query rollup phút/giờ của BR1 để đối chiếu với tập post-create kiểm chứng. Tạo bảng/MV trước khi nạp dữ liệu dùng kiểm chứng.
 - Dùng trực tiếp stream commit-create thuộc ba collection đã được collector lọc để tạo output nghiệp vụ; không lọc lại event trong processing.
 - Có checkpoint và thông tin lỗi/tiến độ để xác định đã đọc và ghi tới đâu; tương tác chưa đủ metadata được phân biệt với dữ liệu đã phục vụ.
@@ -418,15 +429,18 @@ Collector và processing dùng chung `.env` ở root repository. Kafka dùng `KA
 | [clickhouse.py](src/bluesky_processing/clickhouse.py) | Insert post đã chuẩn hóa qua HTTP theo chunk, token retry ổn định và timestamp UTC. |
 | [Dockerfile](Dockerfile), [.dockerignore](.dockerignore) | Runtime processing Linux với Python environment ở `/app/processing/.venv`. Không copy `.env`, `.venv` Windows, cache hoặc dữ liệu vào image. |
 
-Các lockfile được tạo và kiểm tra trên Windows với Python 3.15.0 và Java 25.0.4.1; chưa kiểm chứng cài đặt trên phiên bản Python hoặc hệ điều hành khác. Spark 4.2.1 đã chạy thành công phép đếm `spark.range(1).count()`. Environment Windows từng nằm trong `processing/.venv` và cache trong `processing/.cache`; các thư mục host cũ được dọn khi chuyển sang Dev Container. Environment Linux sẽ được build lại từ lockfile trong image, không dùng global Python trên máy.
+Lockfile ban đầu được kiểm tra trên Windows với Python 3.15.0/Java 25.0.4.1. Runtime hiện dùng Docker Linux, đã build từ lockfile và kiểm chứng suite mới ngày 2026-11-10 như đầu tài liệu. Environment Windows cũ không được tái sử dụng trong image; Python và dependency nằm trong container, không dùng global Python trên host.
 
 | Cấu hình | Mặc định |
 |---|---|
 | Kafka bootstrap / topic | `localhost:9094` / `bsky.raw.jetstream.live`. |
-| Kafka starting offsets | `latest` cho query mới; khi resume dùng offset trong checkpoint. |
+| Kafka starting offsets | Raw fresh `latest`; enriched sink fresh `earliest`; resume dùng offset của checkpoint tương ứng. |
 | Giới hạn / trigger Bronze | Tối đa 10.000 offset mỗi micro-batch; trigger mặc định xử lý tiếp sớm nhất có thể, không thêm khoảng chờ cố định. |
-| Bronze / Silver | Raw ở `processing/data/bronze/jetstream`; Silver dự kiến ở `processing/data/silver`. |
-| Checkpoint processing | Root mặc định `processing/data/checkpoints/processing-live`; mỗi lượt có thư mục riêng, `latest-run.json` trỏ tới lượt gần nhất. |
+| Bronze / Silver | Raw ở `processing/data/bronze/jetstream`; Silver ghi trực tiếp CH, không có Silver Parquet. |
+| Kafka enriched / giới hạn sink | `bsky.enriched.interactions` / mặc định 1.000 offset mỗi trigger; không chờ đủ 1.000. |
+| Hazelcast | Cluster `blueskypulse`, map `post-metadata`; Docker một member, LRU 10.000 entry/member, không TTL/backup. |
+| Buffer miss | Mặc định 25 URI OR tổng 1.000 interaction OR ngưỡng 60 giây từ phần tử đầu; timer độc lập batch Kafka. |
+| Checkpoint processing | Hai root `processing/data/checkpoints/processing-live` và `interaction-sink`; mỗi run có thư mục riêng, latest-run.json trỏ tới run đã chuẩn bị gần nhất. |
 | Cache Spark/connector | Host dùng `processing/.cache`; container dùng thư mục con `.cache/container`. |
 | Spark master / timezone | `local[2]` / `UTC`; driver host và bind address là `127.0.0.1`, UI tắt. |
 | ClickHouse | `http://localhost:8123`, database/user `bluesky`; mật khẩu demo ở `.env.example` root; Compose truyền cùng bộ `CLICKHOUSE_*` cho server và processing. |
@@ -435,7 +449,7 @@ Các lockfile được tạo và kiểm tra trên Windows với Python 3.15.0 v�
 
 ### E.2. Cài đặt và kiểm tra
 
-Workflow chính cho phát triển là Dev Container ở G. Các lệnh dưới đây là tùy chọn để tạo lại environment Windows, không cần chạy nếu chỉ dùng container. Từ thư mục gốc repository, dùng Python 3.15 và chạy bằng PowerShell:
+Workflow chính là Docker Compose ở G; Dev Container đã được bỏ. Các lệnh dưới đây là tùy chọn để tạo lại environment Windows, không cần chạy nếu chỉ dùng container. Từ thư mục gốc repository, dùng Python 3.15 và chạy bằng PowerShell:
 
 ```powershell
 python -m venv processing/.venv
@@ -514,7 +528,7 @@ docker compose --env-file .env -f infra/docker-compose.yml up -d
 docker compose --env-file .env -f infra/docker-compose.yml ps
 ```
 
-Compose đã được kiểm tra cấu hình; chưa kiểm chứng healthcheck hoặc kết nối tới service đang chạy. Chỉ Spark session và các test Python được chạy trong lượt triển khai này.
+Cấu hình Compose và kết nối các dịch vụ test đã được kiểm chứng trong suite runtime ngày 2026-11-10. Các ghi chú cài đặt/security có ngày cũ ở E ghi lại thời điểm khởi tạo; chúng không thay cho kiểm chứng luồng mới. Chưa chạy collector live hoặc benchmark.
 
 ## F. Chạy Kafka → Bronze Parquet
 
@@ -526,22 +540,23 @@ PySpark không kèm sẵn Kafka source. [Hướng dẫn Apache Spark](https://sp
 
 Lệnh `prepare-kafka` tải các JAR còn thiếu vào cache của project, kiểm tra hash và tra OSV. Lệnh thất bại nếu có advisory ở JAR mới, hash sai, hoặc lỗi/thiếu kết quả tra cứu. Báo cáo local được lưu cùng cache ở `kafka-jars/audit.json`; `stream` chỉ nạp các JAR đã chuẩn bị, kiểm tra lại hash và lock, không gọi Maven để tải thêm lúc khởi động.
 
-Snapshot ngày **2026-10-31**: 4 JAR mới không có advisory được OSV trả về; 9 JAR dùng lại vẫn có finding ở LZ4 và Snappy. Xem [báo cáo connector](security/kafka-audit.json). Trạng thái `no-known-new-findings` chỉ áp dụng cho phần thêm mới, không tuyên bố toàn bộ Spark sạch CVE. Các cảnh báo trong PySpark tiếp tục thuộc [quyết định demo local](security/local-demo-acceptance.json); báo cáo này không quét lại các thành phần shaded của Hadoop. Không thay đổi lockfile Python hoặc thêm Python package.
+Snapshot ngày **2026-10-31**: 4 JAR mới không có advisory được OSV trả về; 9 JAR dùng lại vẫn có finding ở LZ4 và Snappy. Xem [báo cáo connector](security/kafka-audit.json). Trạng thái `no-known-new-findings` chỉ áp dụng cho phần thêm mới, không tuyên bố toàn bộ Spark sạch CVE. Các cảnh báo trong PySpark tiếp tục thuộc [quyết định demo local](security/local-demo-acceptance.json); báo cáo này không quét lại các thành phần shaded của Hadoop. Bước chuẩn bị JAR này không sửa lockfile Python; thay đổi Hazelcast/kafka-python có lockfile Python riêng đã cập nhật cho runtime mới.
 
 Chạy lại `prepare-kafka` khi cần cập nhật kết quả advisory. Kết quả scan là snapshot, không phải chứng nhận an toàn vĩnh viễn. Các JAR được khóa hash trong project; image Linux và package Java của hệ điều hành chưa được quét CVE trong bước này.
 
 ### F.2. Chạy bằng Docker Compose
 
-Chạy từ repository root trên host. Build rồi khởi động Kafka, ClickHouse và container processing:
+Chạy từ repository root trên host. Build rồi khởi động PostgreSQL, Kafka, Hazelcast, ClickHouse và container processing:
 
 ```powershell
 docker compose --env-file .env -f infra/docker-compose.yml build processing
-docker compose --env-file .env -f infra/docker-compose.yml up -d kafka kafka-init clickhouse processing
+docker compose --env-file .env -f infra/docker-compose.yml --profile processing up -d postgres kafka kafka-init clickhouse hazelcast processing
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing prepare-kafka
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-postgres
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-clickhouse
 ```
 
-Migration `clickhouse/migrations/001_normalized_tables.sql` được mount read-only vào container. Lệnh `init-clickhouse` tạo ba bảng `post_changes`, `interaction_changes`, `post_watchlist_checks` trong database đã cấu hình, chỉ giữ field nghiệp vụ; không ghi đè dữ liệu và không tự sửa bảng cũ có schema khác. Lệnh init cũng chạy 002 để tạo rollup hashtag BR1, 003 tạo topic BR1, 004 tạo rollup watchlist BR2, 005 tạo rollup tương tác BR3, 006 tạo rollup ngôn ngữ BR4 và 007 tạo rollup tác giả–topic BR6. Database cũ chạy thêm `python -m bluesky_processing migrate-clickhouse` sau khi dừng stream/worker; xem [nâng cấp schema](../clickhouse/README.md#b-khởi-tạo). Hướng dẫn worker ở L.
+Migration `clickhouse/migrations/001_normalized_tables.sql` được mount read-only vào container. Lệnh `init-clickhouse` tạo ba bảng `post_changes`, `interaction_changes`, `post_watchlist_checks` trong database đã cấu hình, chỉ giữ field nghiệp vụ; không ghi đè dữ liệu và không tự sửa bảng cũ có schema khác. Lệnh init cũng chạy 002 để tạo rollup hashtag BR1, 003 tạo topic BR1, 004 tạo rollup watchlist BR2, 005 tạo rollup tương tác BR3, 006 tạo rollup ngôn ngữ BR4 và 007 tạo rollup tác giả–topic BR6. Database cũ chạy thêm `python -m bluesky_processing migrate-clickhouse` sau khi dừng cả hai stream; xem [nâng cấp schema](../clickhouse/README.md#b-khởi-tạo). Hai stream nguồn/sink và cache ở L. Bước migrate-clickhouse chỉ là công cụ có sẵn cho database legacy, không cần cho database mới của demo.
 
 | Lệnh | Cách bắt đầu | Checkpoint được lưu |
 |---|---|---|
@@ -559,6 +574,14 @@ docker compose --env-file .env -f infra/docker-compose.yml exec processing pytho
 # Override thư mục checkpoint khi cần.
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing stream --checkpoint data/checkpoints/demo
 ```
+
+Mở terminal thứ hai cho sink (thêm `--checkpoint` khi muốn resume run gần nhất):
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing stream-interactions
+```
+
+Sink fresh đọc earliest, dùng root `interaction-sink` riêng; không dùng chung root với nguồn. Tạo run sink mới có thể đọc lại Kafka kết quả và tạo trùng CH. PostgreSQL phải được init trước nguồn; cấu hình hashtag/topic/watchlist qua I/J/K nếu cần dữ liệu có nhãn.
 
 Chờ query bắt đầu đọc Kafka trước khi chạy collector nếu muốn quan sát sự kiện mới. Luồng realtime dùng trigger micro-batch mặc định, batch trước xong thì xử lý tiếp, không thêm chu kỳ chờ cố định. Không cần chạy job Bronze và Silver riêng.
 
@@ -593,7 +616,7 @@ Checkpoint luôn lưu bền qua bind mount, không dùng checkpoint tạm. Khôn
 
 Bộ kiểm thử chạy trong Docker Linux, gồm test Spark và test tùy chọn Kafka + ClickHouse. Dữ liệu thử được gửi bằng Kafka producer vào topic nghiệm thu riêng và database `acceptance_*`, không dùng collector live. Các test xác nhận:
 
-Kết quả lịch sử processing ngày 2026-10-31 (kết quả mới nhất xem I.5): **59 test pass, 1 deselected** (58 test runtime/Spark/config và 1 integration Kafka + ClickHouse), không skip test. Test bị loại là script audit không thuộc runtime. Phạm vi gom env chỉ giữ thay đổi trong processing và file root; code/test collector và các service hạ tầng vốn có được giữ nguyên. Migration được chạy thành công trên image ClickHouse 26.8.36.3 của Compose.
+Kết quả lịch sử processing ngày 2026-10-31 (kết quả mới nhất xem đầu tài liệu và L.5): **59 test pass, 1 deselected** (58 test runtime/Spark/config và 1 integration Kafka + ClickHouse), không skip test. Test bị loại là script audit không thuộc runtime. Phạm vi gom env chỉ giữ thay đổi trong processing và file root; code/test collector và các service hạ tầng vốn có được giữ nguyên. Migration được chạy thành công trên image ClickHouse 26.8.36.3 của Compose.
 
 - Query mới từ latest bỏ qua record đã có trước khi query bắt đầu; post/like phát sinh sau đó được archive raw, chỉ post đi vào bảng `post_changes`.
 - Stop query, gửi post khi đang dừng, rồi resume cùng checkpoint: query ID được giữ, post mới được insert tiếp.
@@ -601,7 +624,7 @@ Kết quả lịch sử processing ngày 2026-10-31 (kết quả mới nhất xe
 - ClickHouse giữ UTC/microsecond từ createdAt, text NFC/chữ thường và hashtag không trùng; không tạo thư mục Silver Parquet.
 - Gửi lại cùng run/batch/chunk: `_SUCCESS` ngăn ghi lại raw, token insert ngăn tăng số dòng ClickHouse trong cửa sổ dedup đã cấu hình.
 
-Chưa demo Jetstream → collector → topic live, chưa kiểm thử lỗi hạ tầng chuyên sâu. Các kết quả Bronze/Silver Parquet ở phiên bản 1.14.x là lịch sử nghiệm thu của code cũ; không dùng lệnh cũ để chạy phiên bản hiện tại. Các file acceptance cũ được giữ nguyên để đối soát.
+Chưa demo Jetstream → collector → topic live, chưa kiểm thử lỗi hạ tầng chuyên sâu. Các kết quả Bronze/Silver Parquet ở phiên bản 1.14.x là lịch sử nghiệm thu của code cũ; không dùng lệnh cũ để chạy phiên bản hiện tại. Các snapshot fixture còn trong repository chỉ dùng đối soát lịch sử; artifact tạm có thể đã được dọn, không phải state vận hành mới.
 
 ## G. Làm việc với container Linux
 
@@ -663,7 +686,7 @@ Migration nằm tại [001_normalized_tables.sql](../clickhouse/migrations/001_n
 
 Batch ghi Bronze trước, sau đó insert ClickHouse; Spark chỉ commit batch khi callback thành công. Hai nơi lưu không có transaction chung. Retry token xác định từ run_id/batch_id/chunk_id; sort Kafka topic/partition/offset giữ thứ tự và chunk ổn định. Bảng MergeTree bật `non_replicated_deduplication_window=10000`; dedup có giới hạn cửa sổ, không phải dedup nghiệp vụ hoặc cam kết exactly-once toàn hệ thống. Lượt mới dùng run_id mới, không khử trùng với một lượt replay độc lập.
 
-[`ClickHouse: deduplicating inserts on retries`](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries) mô tả giới hạn token và cửa sổ dedup. Rollup/materialized view chưa được triển khai; không coi retry vào bảng post là bảo đảm đúng đắn cho MV tương lai.
+[`ClickHouse: deduplicating inserts on retries`](https://clickhouse.com/docs/concepts/features/operations/insert/deduplicating-inserts-on-retries) mô tả giới hạn token và cửa sổ dedup. Rollup/materialized view đã triển khai ở 002–007 và được kiểm thử storage; writer bật dependent MV dedup. Điều này vẫn không bảo đảm exactly-once khi replay khác run hoặc lỗi một phần chuỗi MV. Source post/checks truyền lỗi insert cho Spark; interaction sink log/bỏ chunk insert lỗi theo chính sách demo.
 
 Đã bổ sung rollup hashtag BR1 theo I; topic BR1 đã có ở J; watchlist BR2 đã có ở K; enrichment và bảng tương tác đã có ở L; rollup tương tác BR3 đã có ở M; BR4 đã có ở N; rollup/query BR6 đã có ở P. Demo collector live và kiểm thử lỗi chuyên sâu tiếp tục hoãn theo phạm vi đã thống nhất.
 
@@ -671,88 +694,30 @@ Batch ghi Bronze trước, sau đó insert ClickHouse; Spark chỉ commit batch 
 
 ### I.1. Quy tắc và ranh giới với topic
 
-Bronze lưu raw nguyên bản. Processing trích text/ngôn ngữ/hashtag đầy đủ trong bộ nhớ; bước topic dùng `_content.hashtags` đầy đủ trước lọc, không dùng mảng `hashtags` Silver đã lọc. Dictionary topic được triển khai ở J; không khớp thì `topic_ids=[]`.
-
-Silver chỉ giữ giao của nhãn bài với khoảng theo dõi hợp lệ: `effective_from <= event_time < effective_to` (không có end thì đang bật). Bài không có nhãn hợp lệ vẫn được insert với `hashtags=[]`. Dùng `record.createdAt` UTC, không dùng giờ nhận hoặc giờ đọc cấu hình.
-
-Thêm/bật nhãn ghi mốc bắt đầu theo đồng hồ PostgreSQL; tắt kết thúc khoảng đó; bật lại mở khoảng mới. Không có tùy chọn đặt thời điểm quá khứ qua CLI và không backfill hashtag mới. Event trước khi theo dõi dù đến muộn vẫn không nhận nhãn. Sau này một tương tác mới tới bài cũ cần dùng metadata hashtag đầy đủ của bài đích rồi áp dụng cấu hình theo event_time tương tác; nhánh tương tác chưa triển khai.
+Hashtag nguồn được chuẩn hóa đầy đủ trước khi xét topic. Output post/interaction chỉ giữ giao với tập nhãn `enabled=true` trong `tracked_hashtags`; không xét thời gian tạo sự kiện so với lúc bật/tắt. Mảng rỗng vẫn giữ record. Cache Hazelcast chứa đầy đủ hashtag và topic trước lọc.
 
 ### I.2. Khởi tạo và quản lý
 
-Dùng `.env` root với `POSTGRES_DSN` đã có. Trong Compose, processing dùng DSN tới `postgres:5432`; password/DSN được che trong config/log lỗi. Dependency mới `psycopg==3.2.10` có hash trong cả hai lockfile; Docker runtime cần `libpq5`. Rebuild image sau khi đổi dependencies.
-
-```powershell
-docker compose --env-file .env -f infra/docker-compose.yml --profile processing up -d --build processing
-docker compose --env-file .env -f infra/docker-compose.yml exec -T processing python -m bluesky_processing init-postgres
-docker compose --env-file .env -f infra/docker-compose.yml exec -T processing python -m bluesky_processing init-clickhouse
-docker compose --env-file .env -f infra/docker-compose.yml exec -T processing python -m bluesky_processing track-hashtag --hashtag "#DataEngineering"
-docker compose --env-file .env -f infra/docker-compose.yml exec -T processing python -m bluesky_processing list-hashtags
-docker compose --env-file .env -f infra/docker-compose.yml exec -T processing python -m bluesky_processing untrack-hashtag --hashtag "dataengineering"
+```bash
+python -m bluesky_processing init-postgres
+python -m bluesky_processing track-hashtag --hashtag spark
+python -m bluesky_processing untrack-hashtag --hashtag spark
+python -m bluesky_processing list-hashtags
 ```
 
-`init-postgres` khởi tạo cấu hình hashtag tại `backend/db/001_tracked_hashtags.sql` và topic tại `002_topic_dictionary.sql`; không thay bảng collector. `init-clickhouse` chạy 001/002/003 theo thứ tự, từng statement riêng; 002 tạo rollup nhưng không tính lại dòng Silver cũ. Tạo đủ bảng/MV trước khi ingest dữ liệu dùng đối soát. CLI không thay thế giao diện quản lý sẽ làm sau.
+Bật/tắt chỉ upsert enabled; không lịch sử interval. Bảng mới được tạo trực tiếp cho môi trường phát triển, không migrate dữ liệu cũ.
 
 ### I.3. Snapshot, checkpoint và retry
 
-Mỗi batch không rỗng lưu raw trước, đọc cấu hình PostgreSQL bằng một query nhất quán, rồi lưu snapshot có checksum tại `<checkpoint>/<run_id>/hashtag-snapshots/<batch_id>.json` trước insert ClickHouse. Retry cùng batch dùng file đó, kể cả cấu hình đã đổi hoặc PostgreSQL tạm không truy cập được. Snapshot hỏng làm dừng batch, không tự đọc cấu hình mới để che lỗi. Mỗi checkpoint chỉ được một process sử dụng như trước.
-
-Manifest pipeline hiện là phiên bản 3 (bản hashtag trước đó là 2) và ràng buộc fingerprint DSN cấu hình. Checkpoint phiên bản cũ bị từ chối để không trộn Silver chưa lọc với pipeline mới; không xóa checkpoint/Bronze cũ. Cần tạo run mới theo quy trình đã có, lưu ý run mới bắt đầu từ latest nên không tự tiếp tục backlog của run cũ. Không migrate hoặc đọc lại lịch sử trong bước này.
-
-Snapshot giữ các khoảng đã đóng để xác định đúng event đến muộn. Thời điểm snapshot được ghi trong log batch; không cam kết cấu hình UI có hiệu lực tức thì trước batch kế tiếp. Rollup phút/giờ cũng bật cửa sổ dedup 10000 và writer bật `deduplicate_blocks_in_dependent_materialized_views=1`; test retry phải kiểm tra cả Silver lẫn rollup. Retry token ClickHouse và `_SUCCESS` Bronze vẫn chỉ hỗ trợ retry trong phạm vi đã mô tả; chưa có dedup nghiệp vụ cross-run/live/backfill hoặc transaction chung giữa các nơi lưu. Giữ checkpoint/snapshot đủ lâu để resume, chưa có cơ chế TTL/dọn tự động.
+Đầu micro-batch nguồn, đọc tập enabled và đóng băng snapshot version 2 trong checkpoint. Retry cùng batch dùng snapshot cũ, batch mới đọc cấu hình mới. Manifest pipeline version 6. Cấu hình thay đổi không tự sửa output đã ghi; interaction chờ trong RAM dùng tham chiếu snapshot batch nguồn. Không serialize cả snapshot cho từng interaction.
 
 ### I.4. Kiểm chứng và query
 
-Bộ test mới kiểm tra chuẩn hóa cấu hình, khoảng bật/tắt/bật lại, biên microsecond, event đến muộn, snapshot retry khi cấu hình đổi và checksum hỏng. Test Spark kiểm tra Silver chỉ giữ nhãn theo dõi trong khi post/text/raw vẫn còn; test storage dùng PostgreSQL và ClickHouse riêng để đối soát rollup và retry.
-
-```powershell
-# Unit và Spark; không chạy Kafka/storage integration trong lệnh này.
-docker compose --env-file .env -f infra/docker-compose.yml exec -T -e PROCESSING_SPARK_TESTS=1 processing python -m pytest tests -q -p no:cacheprovider --ignore=tests/test_bronze_spark.py -k "not invalid_spark_archive and not pipeline_live and not hashtag_storage"
-# PostgreSQL + Spark + ClickHouse; tự tạo và xóa database acceptance riêng.
-docker compose --env-file .env -f infra/docker-compose.yml exec -T -e PROCESSING_STORAGE_TESTS=1 processing python -m pytest tests/test_hashtag_storage.py -q -p no:cacheprovider
-```
-
-```sql
-SELECT tag, bucket_time, sumMerge(post_count_state) AS new_posts
-FROM tag_minute
-GROUP BY tag, bucket_time
-ORDER BY tag, bucket_time;
-
-SELECT tag, bucket_time, sumMerge(post_count_state) AS new_posts
-FROM tag_hour
-GROUP BY tag, bucket_time
-ORDER BY tag, bucket_time;
-```
-
-Các query trả số post-create theo hashtag đã theo dõi, không phải trending đã có baseline/distinct tác giả. Kết quả 59 test ở F.4 là lịch sử phiên bản trước, không dùng thay kết quả lần này.
-
-Kết quả mới ngày 2026-11-02: bộ unit/Spark **66 passed, 3 deselected** (bỏ audit script, Kafka live và storage integration; file Bronze/Kafka-provider được loại riêng); storage integration **1 passed** trên PostgreSQL 16 và ClickHouse 26.8.36.3 đúng digest Compose. Kiểm tra ban đầu dùng Python 3.12/Java 21. Sau đó build thành công image runtime từ Dockerfile (Python 3.15/Java 25), cài lockfile với hash và pip check thành công; bộ unit/Spark + storage trên image runtime đạt **67 passed, 2 deselected** (audit script và Kafka live bị loại; file Bronze/Kafka-provider loại riêng). Test runtime kiểm tra thêm batch kế tiếp đọc cấu hình đã tắt và vẫn giữ đúng số rollup. PySpark 4.2.1, pydantic-settings 2.16.2, psycopg 3.2.10 và pytest 9.2.0. Tại mốc này chưa chạy Jetstream/collector hoặc Kafka integration; lượt Kafka bổ sung ở I.5. Test dùng database acceptance riêng và xóa khi kết thúc; không dùng dữ liệu live. Đây là kết quả trước lượt nghiệm thu Kafka ở I.5, không phải kết quả mới nhất.
+Test kiểm tra nhãn cũ/mới không bị giới hạn bởi event_time, normalize, bật/tắt idempotent, checksum và freeze snapshot. Storage test đối soát post, watchlist và rollup; Kafka integration kiểm tra hai stream và bốn loại interaction. Các query hashtag CH giữ schema hiện tại.
 
 ### I.5. Nghiệm thu qua Kafka thật trong Docker
 
-Chạy trong image runtime Python 3.15/Java 25/PySpark 4.2.1, source/tests bind mount read-only. Broker Kafka 3.8.0 (đúng Compose), PostgreSQL 16 và ClickHouse 26.8.36.3 nằm trên network Docker riêng, không mở host port. Không cài dependency hay chạy pytest trên host. `prepare-kafka` tải/kiểm tra connector đúng `kafka-jars.lock` trong container trước khi chạy; bước chuẩn bị runtime này độc lập với audit pytest đã thống nhất bỏ.
-
-`test_pipeline_live.py` tạo topic và hai database acceptance riêng, dùng producer gửi create giả lập qua broker, không mock cấu hình PostgreSQL:
-
-- Gửi một post trước khi start: run mới từ latest bỏ qua backlog.
-- Bật Spark, gửi post có hashtag lặp và một like: Bronze giữ cả hai raw; Silver chỉ ghi post, hashtag theo dõi đã loại trùng.
-- Tắt Spark, bật Kafka rồi gửi post mới: batch mới dùng cấu hình mới. Post đến muộn có event_time trước khi bắt đầu theo dõi vẫn được lưu nhưng không nhận hashtag.
-- Stop query, gửi post, resume cùng checkpoint: giữ query ID và đọc tiếp backlog lúc dừng.
-- Đối chiếu text/ngôn ngữ, UTC/microsecond, raw hashtag gốc và toàn bộ nhóm hashtag/phút/giờ với kết quả mong đợi tính riêng bằng Python.
-- Đọc lại chính range offset của batch đã ghi, gọi process_batch với đúng run/batch: dùng snapshot cũ, Silver và hai rollup không tăng. Không dùng batch ID mới để giả lập retry.
-- Tạo run mới: bỏ backlog cũ và nhận post tiếp theo; mỗi run vẫn giữ checkpoint riêng. Sau test xóa topic và database acceptance do test tạo.
-
-Test Bronze còn kiểm tra raw bytes/header/tombstone, JVM Kafka provider và file Parquet không bị viết lại khi _SUCCESS đã có. Regression mới dùng đường dẫn thật có `run_id=.../batch_id=...`: writer truyền đường dẫn local trực tiếp thay vì Path.as_uri(), tránh Hadoop tạo thư mục `%3D` khiến kiểm tra _SUCCESS trỏ nhầm chỗ.
-
-Lệnh chạy toàn bộ suite trong container khi hạ tầng đã sẵn sàng (không bỏ file Bronze):
-
-```powershell
-docker compose --env-file .env -f infra/docker-compose.yml exec -T processing python -m bluesky_processing prepare-kafka
-docker compose --env-file .env -f infra/docker-compose.yml exec -T -e PROCESSING_SPARK_TESTS=1 -e PROCESSING_STORAGE_TESTS=1 -e PROCESSING_LIVE_TESTS=1 processing python -m pytest tests -q -p no:cacheprovider -k "not invalid_spark_archive"
-```
-
-Kết quả cuối ngày 2026-11-02: **71 passed, 1 deselected**, không skip test, chạy trong 79.54 giây. Chỉ loại `test_invalid_spark_archive_cannot_generate_a_passing_audit` theo thống nhất; không loại Kafka integration hoặc file Bronze. PostgreSQL/ClickHouse và topic acceptance được dọn sau test; không dùng dữ liệu live. `docker compose config --quiet`, kiểm tra Markdown/link và whitespace đều đạt.
-
-Giới hạn: chưa dùng Jetstream/collector, chưa thử broker outage, offset hết retention, crash máy hoặc đo tải lớn; không suy ra exactly-once toàn hệ thống từ test retry này.
+Dùng `PROCESSING_SPARK_TESTS=1 PROCESSING_STORAGE_TESTS=1 PROCESSING_LIVE_TESTS=1` và database/topic tạm của test. Cần thêm Hazelcast. Kết quả kiểm thử mới được báo riêng, không dùng số nghiệm thu phiên bản SQLite làm bằng chứng cho kiến trúc mới.
 
 ## J. Dictionary topic và BR1
 
@@ -781,13 +746,13 @@ docker compose --env-file .env -f infra/docker-compose.yml exec -T processing py
 
 ### J.3. Snapshot và lịch sử
 
-Trước insert, lưu snapshot tại `<checkpoint>/<run_id>/topic-snapshots/<batch_id>.json`, checksum và ghi fingerprint/thời gian snapshot vào log. Batch mới đọc rule hiện hành; retry đúng batch dùng snapshot cũ dù database/rule đã thay đổi. Hashtag và topic có snapshot riêng; không giả định chúng được chỉnh đồng thời trong một transaction. Cả hai dùng chung cơ chế ghi file tạm/fsync/rename và kiểm tra checksum, giữ định dạng snapshot hashtag trước đó.
+Trước insert, lưu snapshot tại `<checkpoint>/<run_id>/topic-snapshots/<batch_id>.json`, checksum và ghi fingerprint/thời gian snapshot vào log. Batch mới đọc rule hiện hành; retry đúng batch dùng snapshot cũ dù database/rule đã thay đổi. Hashtag và topic có snapshot riêng; không giả định chúng được chỉnh đồng thời trong một transaction. Cả hai dùng chung cơ chế ghi file tạm/fsync/rename và kiểm tra checksum, snapshot hashtag hiện dùng version 2 (tập enabled, không interval).
 
-Khác với khoảng theo dõi hashtag, topic áp dụng dictionary của đợt xử lý, không thêm điều kiện event_time >= giờ tạo rule. Sửa/bật/tắt ảnh hưởng các post chưa xử lý ở batch tiếp theo; không update các post hoặc rollup đã ghi. Không tự đọc lại Bronze để phân loại lịch sử. Topic rule có thể được chuẩn bị trước khi nạp tập lịch sử demo; snapshot của từng batch là căn cứ đã dùng.
+Topic áp dụng dictionary của đợt xử lý, không thêm điều kiện event_time >= giờ tạo rule. Sửa/bật/tắt ảnh hưởng các post chưa xử lý ở batch tiếp theo; không update các post hoặc rollup đã ghi. Không tự đọc lại Bronze để phân loại lịch sử. Topic rule có thể được chuẩn bị trước khi nạp tập lịch sử demo; snapshot của từng batch là căn cứ đã dùng.
 
-Pipeline version tăng lên 3 để không retry batch cũ thiếu snapshot topic bằng rule mới. Checkpoint phiên bản 1/2 bị từ chối; giữ nguyên checkpoint/Bronze cũ. Khi chủ động tạo run mới vẫn bắt đầu latest; bước này không di chuyển checkpoint hoặc tự đọc lại backlog cũ.
+Manifest hiện dùng pipeline version 6 và kiểm tra binding khi resume; manifest khác version/binding bị từ chối. Source fresh bắt đầu latest; sink fresh bắt đầu earliest. Không có bước chuyển dữ liệu/checkpoint cũ trong phạm vi phát triển này.
 
-Tương tác/L4 chưa triển khai: subject_topic_ids sau này phải dùng metadata đầy đủ và quy tắc snapshot nhất quán của 03, không phân loại từ mảng hashtag Silver đã lọc. Watchlist, cảnh báo, API/UI quản lý và distinct tác giả phục vụ trending chưa làm trong bước topic này.
+Tương tác/L4 đã triển khai ở L: subject_topic_ids lấy từ metadata đầy đủ trong Hazelcast, không phân loại từ hashtag Silver đã lọc. Khi URI còn cache, topic_ids giữ nguyên; sau eviction, getPosts có thể phân loại bằng rule snapshot mới. Watchlist đã có ở K; API/UI quản lý và cảnh báo vẫn để sau.
 
 ### J.4. Rollup và kiểm chứng
 
@@ -800,7 +765,7 @@ GROUP BY topic_id, bucket_time
 ORDER BY topic_id, bucket_time;
 ```
 
-Test unit/Spark kiểm tra word/phrase/Unicode, nhiều rule khớp một topic, nhiều topic, topic tắt, không khớp và snapshot retry/checksum. Test Kafka/PostgreSQL/ClickHouse đọc cấu hình thật, tạo topic bằng CLI, đối soát topic_ids và rollup phút/giờ, đổi/tắt rule giữa các batch, resume và retry đúng batch. Topic khớp qua hashtag `other` không nằm trong danh sách theo dõi là trường hợp kiểm chứng bắt buộc. Kết quả cuối ngày 2026-11-02: **83 passed, 1 deselected**, không skip test, 74.02 giây; audit test là test duy nhất bị loại. Toàn bộ pytest chạy trong Docker Python 3.15/Java 25/PySpark 4.2.1, PostgreSQL 16, Kafka 3.8.0 và ClickHouse 26.8.36.3 trên network test riêng. Dùng image runtime đã build ở lượt hashtag với source/tests hiện tại bind mount read-only; không thay dependencies, không pip install hoặc chạy pytest trên host. Kịch bản Kafka đã kiểm chứng CLI tạo/tắt topic, sửa rule, topic khớp hashtag không được theo dõi, Silver/rollup topic từng phút/giờ và retry giữ snapshot. Các con số ở I.5 là nghiệm thu hashtag trước khi thêm topic.
+Test unit/Spark kiểm tra word/phrase/Unicode, nhiều rule khớp một topic, nhiều topic, topic tắt, không khớp và snapshot retry/checksum. Kịch bản Kafka ngày 2026-11-02 từng kiểm tra CLI/rule/rollup/resume/retry như mô tả tiếp theo; đây là nghiệm thu lịch sử, phạm vi Kafka mới ở L.5. Topic khớp qua hashtag `other` không nằm trong danh sách theo dõi là trường hợp kiểm chứng bắt buộc. Kết quả cuối ngày 2026-11-02: **83 passed, 1 deselected**, không skip test, 74.02 giây; audit test là test duy nhất bị loại. Toàn bộ pytest chạy trong Docker Python 3.15/Java 25/PySpark 4.2.1, PostgreSQL 16, Kafka 3.8.0 và ClickHouse 26.8.36.3 trên network test riêng. Dùng image runtime đã build ở lượt hashtag với source/tests hiện tại bind mount read-only; không thay dependencies, không pip install hoặc chạy pytest trên host. Kịch bản Kafka đã kiểm chứng CLI tạo/tắt topic, sửa rule, topic khớp hashtag không được theo dõi, Silver/rollup topic từng phút/giờ và retry giữ snapshot. Các con số ở I.5 là nghiệm thu hashtag trước khi thêm topic.
 
 Chưa chạy Jetstream/collector; watchlist đã có ở K, enrichment đã có ở L, chưa có API/UI; không tự tính lại lịch sử khi thay dictionary. Lệnh suite đầy đủ vẫn như I.5, bật cả PROCESSING_SPARK_TESTS/PROCESSING_STORAGE_TESTS/PROCESSING_LIVE_TESTS và chỉ loại invalid_spark_archive.
 
@@ -839,14 +804,14 @@ ORDER BY watchlist_id, bucket_time;
 
 Writer ghi post_changes rồi checks, synchronous và chunk theo thứ tự Kafka. Hai insert không có transaction chung: có thể tạm thấy post khi checks chưa ghi xong. Retry cùng run/batch dùng snapshot và token cũ trên từng bảng, trong cửa sổ dedup 10000 block ở Silver/rollup; không bảo đảm dedup nghiệp vụ cross-run hoặc phục hồi mọi lỗi MV. Không có baseline, ngưỡng cảnh báo, API hoặc UI trong bước này.
 
-**Checkpoint v4:** từ chối resume manifest v1/v2/v3 để tránh bỏ sót nhánh watchlist khi batch cũ đã hoàn tất. Tạo lượt mới mặc định latest chỉ nhận dữ liệu sau mốc khởi động, không tự chuyển hoặc replay lịch sử checkpoint cũ. Giữ checkpoint/Bronze cũ để đối soát.
+**Checkpoint hiện tại:** manifest version 6 ràng buộc stream/nguồn/đích và cấu hình quan trọng; khác version/binding bị từ chối. Source fresh latest và sink fresh earliest, hai root riêng. Không có chuyển đổi checkpoint/dữ liệu cũ trong phạm vi này.
 
 ### K.3. Kiểm chứng trong Docker
 
-Suite đầy đủ: **91 passed, 1 deselected, 0 skipped**, 83.12 giây. Dùng cùng runtime image đã có dependency, mount source/test/migration hiện tại read-only; không cài pip hoặc chạy pytest trên host. Kafka, PostgreSQL, ClickHouse là các container riêng với database/topic kiểm thử cô lập. Audit test invalid_spark_archive tiếp tục được loại theo phạm vi đã thống nhất.
+Kết quả lịch sử bước watchlist ngày 2026-11-02, suite đầy đủ: **91 passed, 1 deselected, 0 skipped**, 83.12 giây. Dùng cùng runtime image đã có dependency, mount source/test/migration hiện tại read-only; không cài pip hoặc chạy pytest trên host. Kafka, PostgreSQL, ClickHouse là các container riêng với database/topic kiểm thử cô lập. Audit test invalid_spark_archive tiếp tục được loại theo phạm vi đã thống nhất.
 
 
-Đã kiểm chứng nhiều keyword cùng watchlist chỉ tạo một mention, nhiều watchlist trên một bài, cấu hình bật/tắt/sửa qua CLI và PostgreSQL thật, không khớp vẫn lưu post, loại like khỏi nhánh checks, UTC microsecond, Kafka latest/resume và retry batch cũ giữ snapshot. Test storage dùng chunk 2 dòng, mô phỏng mất phản hồi sau khi cả post/checks đã insert thành công rồi đổi cấu hình và retry: số checks/mention vẫn giữ nguyên. Cả rollup phút và giờ được đối soát. Đây là lỗi mô phỏng ở client sau insert thật, chưa phải thử cắt mạng/kill ClickHouse hoặc kiểm thử tải.
+Đã kiểm chứng nhiều keyword cùng watchlist chỉ tạo một mention, nhiều watchlist trên một bài, cấu hình bật/tắt/sửa qua CLI và PostgreSQL thật, không khớp vẫn lưu post, loại like khỏi nhánh checks, UTC microsecond, Kafka latest/resume và retry batch cũ giữ snapshot. Kịch bản storage tại thời điểm đó dùng chunk 2 dòng, mô phỏng mất phản hồi sau khi cả post/checks đã insert thành công rồi đổi cấu hình và retry: số checks/mention vẫn giữ nguyên. Cả rollup phút và giờ được đối soát. Đây là lỗi mô phỏng ở client sau insert thật, chưa phải thử cắt mạng/kill ClickHouse hoặc kiểm thử tải.
 
 ```bash
 docker exec bp-watchlist-processing python -m pytest tests -q -p no:cacheprovider -k 'not invalid_spark_archive'
@@ -857,109 +822,55 @@ Container/network kiểm thử được dọn sau nghiệm thu; lệnh trên ghi
 
 ## L. Tương tác và enrichment L4
 
-**Ranh giới đã chốt:** worker thuộc processing gọi getPosts và lưu raw L4 trực tiếp Bronze, không chuyển request/response L4 qua collector hoặc Kafka. Sơ đồ và mô tả L4 trong 02/03 đã được đồng bộ với cách triển khai này.
-
 ### L.1. Phạm vi và cách gom URI
 
-Spark tách like/repost từ record.subject.uri; reply lấy reply.parent.uri, không cộng thêm root; quote lấy embed record hoặc recordWithMedia. Post thường không sinh tương tác; post vừa reply vừa quote tạo hai quan hệ riêng. Giữ self-engagement cho BR3/BR4, việc loại self của BR6 thuộc rollup sau này. event_time luôn là record.createdAt của hoạt động nguồn; không lấy giờ tạo bài đích hoặc giờ gọi API.
+Cache hit publish interaction đã enrich ngay lên Kafka kết quả. Cache miss gom dict URI → list interaction, flush khi 25 URI khác nhau OR tổng 1.000 interaction OR ngưỡng 60 giây mặc định từ phần tử đầu. Timer độc lập chạy khi không có Kafka input. Khóa add/flush bảo đảm xử lý nhóm xong, clear/reset rồi mới thêm tiếp.
 
-Worker chạy độc lập với Spark/Kafka, xét nhóm chờ mỗi giây:
+### L.2. Cache và nhóm chờ
 
-- Có đủ **25 URI khác nhau chưa có metadata** thì gửi sớm, hoặc URI chờ lâu nhất đạt **60 giây** thì gửi phần chưa đủ. Mốc chờ không đặt lại khi có event mới. Nhánh đã có metadata xử lý từ cache, không cần chờ gom HTTP.
-- Mỗi request tối đa 25 URI theo [lexicon getPosts](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/getPosts.json); 60 URI chia 25 + 25 + 10. Chỉ gọi cho URI thiếu snapshot, ghép response bằng uri, không theo thứ tự trả về.
-- Giới hạn request là giới hạn kích thước, không phải quota tốc độ. Worker gọi tuần tự, cách thời điểm bắt đầu request ít nhất 1 giây mặc định (có cấu hình), không coi đây là quota được Bluesky cam kết. Mỗi lượt tối đa 250 URI và 10000 tương tác để hạn chế bộ nhớ; phần dư tiếp tục ở lượt sau.
-- Khi 429, lưu thời điểm Retry-After và tạm ngừng HTTP; metadata đã cache vẫn được dùng. URI thiếu, response sai hoặc lỗi HTTP/network giữ chờ, thử lại sau ít nhất một chu kỳ tối đa-chờ 60 giây. --once cho phép chủ động thử sớm nhưng vẫn giữ Retry-After và giới hạn request.
-- Các URI chưa giải quyết được luân phiên theo lần thử để không chặn URI mới. Khi lượng đến vượt năng lực HTTP, pending/độ trễ tăng; không cam kết mọi URI được xử lý xong trong một phút.
+Hazelcast một member demo, map `post-metadata` với LRU/10.000 entry theo member, không TTL. Key URI; value JSON metadata đã kiểm tra, chuẩn hóa và phân loại topic, hashtag đầy đủ. Nạp từ Kafka post và getPosts. `put_if_absent` giữ metadata trong thời gian cache còn entry; sau eviction có thể lấy/phân loại lại. Giới hạn entry không giới hạn byte và LRU lấy mẫu theo partition.
 
-Cách gom này giảm độ trễ khi nhiều dữ liệu và giảm request nhỏ lúc ít dữ liệu. Cần theo dõi pending_interactions/pending_uris để biết phần chưa đủ metadata; chúng không được coi là số tương tác bằng 0.
+Nhóm miss chỉ nằm trong Python driver RAM, tồn tại xuyên micro-batch; không SQLite/pending/outbox/staged_batches. Giữ tham chiếu labels/rules của batch. Kiểm tra lại cache trước khi gọi API để dùng post vừa đến. AppView gọi tối đa 25 URI, giữ khoảng cách request cấu hình; chuẩn hóa bằng Python, không tạo Spark job cho mỗi HTTP response.
 
-### L.2. Trạng thái bền và metadata chuẩn
+### L.3. Kafka kết quả và ClickHouse
 
-`PROCESSING_DATA_DIR/enrichment/state.sqlite3` là state phục hồi cục bộ của driver/worker trên cùng máy/container volume, dùng SQLite chuẩn Python, WAL và synchronous FULL. Không thêm dependency. Đây không phải Silver Parquet hay một lớp lake Silver; chỉ cache metadata, hàng chờ và outbox tạm để phục hồi. Silver nghiệp vụ vẫn được ghi thẳng ClickHouse. Hai tiến trình phải dùng cùng data_dir và cùng cấu hình nguồn/đích/PostgreSQL; state có binding để từ chối ghép nhầm môi trường.
+Topic mặc định `bsky.enriched.interactions`, một message/interaction, key subject_uri, value `schema_version=1` và `interaction` có đúng cột nghiệp vụ. Không archive response AppView. Post AppView không thành post-create/watchlist.
 
-| State | Khóa và dữ liệu | Mục đích |
-|---|---|---|
-| metadata | PK uri; JSON tác giả, giờ tạo, text gốc/text khớp, lang, **full hashtags**, topic_ids | Snapshot đầy đủ đầu tiên từ L1 hoặc L4; insert-if-absent giữ nhất quán sau đổi dictionary hoặc gọi API lại. |
-| pending | PK hash(run/batch, Kafka topic/partition/offset, interaction_type); URI đích, hoạt động nguồn, snapshot khoảng theo dõi, trạng thái/lần thử/giờ vào hàng | Giữ event_time gốc, retry theo URI; index (status,subject_uri). Snapshot nhãn theo batch nguồn được giữ đến lúc enrichment hoàn tất. |
-| staged_batches | PK run:batch | Kafka retry không đưa lại cả batch đã chuyển vào hàng chờ, kể cả tương tác đã được ghi và xóa khỏi pending. |
-| outbox | PK token ngẫu nhiên bền; chunk output và ID pending | Ghi nội dung/token trước HTTP insert; mất phản hồi hoặc restart gửi lại đúng chunk. Xóa cùng pending sau thành công. |
-| binding/control | Khóa cấu hình và thời điểm request/retry | Chống nhầm nguồn/đích và giữ nhịp request/Retry-After qua restart. |
+Kafka producer dùng `kafka-python` và retry native qua `PROCESSING_KAFKA_PRODUCER_CONFIG` JSON, mặc định `{}` dùng cấu hình thư viện. Có thể đặt `retries`, `retry_backoff_ms`, `delivery_timeout_ms`; không vòng retry ứng dụng. Lỗi cuối cùng log và bỏ.
 
-Chưa có TTL cho metadata, staged_batches hoặc pending; không tự bỏ tương tác chờ lâu. Outbox được xóa sau xác nhận. Cần giữ volume state cùng Bronze/checkpoint; mất state không được coi là resume đầy đủ. Worker lock file ngăn hai lượt enrichment chạy chồng trên cùng state, SQLite tuần tự hóa ghi với driver. Phạm vi là demo một host; chưa triển khai state phân tán hoặc kiểm thử tải dài hạn.
-
-L1 seed full metadata trước khi ghi post_changes; Silver post dùng text/lang/topic từ snapshot chuẩn nếu URI đã có từ L4. Metadata L4 cũng chuẩn hóa bằng cùng hàm L1; topic xét text/full hashtag trước lọc nhãn. Tương tác chỉ giữ subject_hashtags theo event_time của tương tác và snapshot tracking của batch nguồn, không dùng mảng hashtag Silver của post để suy metadata đầy đủ. topic_ids/subject_topic_ids giữ nhãn của snapshot chuẩn đầu tiên; không tự phân loại lại lịch sử khi đổi rule.
-
-API phải trả bài có URI khớp, tác giả, text và createdAt hợp lệ có timezone. Text rỗng, lang unknown, mảng nhãn/topic rỗng hợp lệ; không có post thì giữ chờ. Counter likeCount/repostCount từ API bị bỏ qua; không tạo post-create giả từ response L4.
-
-### L.3. Bronze L4 và ClickHouse
-
-Request, response_body, HTTP status hoặc lỗi network và fetched_at được lưu tại `data/bronze/appview/<ngày UTC>/<request-id>.json`. Đây là raw L4 riêng với Bronze Jetstream, kể cả response lỗi hoặc không parse được. Metadata chuẩn chỉ được chấp nhận sau khi response đã được lưu.
-
-[001_normalized_tables.sql](../clickhouse/migrations/001_normalized_tables.sql) tạo interaction_changes theo 04/A, chỉ gồm field nghiệp vụ; tọa độ Kafka nằm trong Bronze/state, không lưu ở bảng này. Khóa sắp xếp (source_record_uri,interaction_type,event_time), chưa có partition/TTL/index phụ. Cửa sổ dedup 10000 block hỗ trợ retry cùng outbox token; không phải unique constraint hoặc dedup nghiệp vụ cross-run vô hạn. Writer synchronous JSONEachRow; outbox chưa được ack sẽ gửi lại đúng nội dung nghiệp vụ và token trước khi nhận chunk mới.
-
-**Checkpoint v5** từ chối resume v1–v4 vì pipeline cũ chưa enqueue tương tác. Không tự chuyển hoặc replay checkpoint cũ; lượt stream mới vẫn mặc định latest. Khởi tạo migration 001 một lần cho database môi trường này; không phải chạy init mỗi lần restart. Bản rút gọn schema vẫn dùng v5 và giữ thứ tự/chunk/token; database cũ chạy `migrate-clickhouse` trước khi resume.
+Consumer `stream-interactions` dùng Spark, checkpoint riêng, fresh earliest và maxOffsetsPerTrigger=1.000; CH chunk tối đa 1.000. Malformed message log/bỏ. CH writer dùng urllib không native retry: insert interaction lỗi log/bỏ chunk để callback hoàn tất và checkpoint tiến tiếp. Dữ liệu đã gửi có thể mất/trùng khi lỗi một phần; phục hồi nâng cao để sau. Post/watchlist giữ hành vi retry hiện tại.
 
 ### L.4. Chạy trong Compose
 
-Chạy từ gốc repo, sau khi các service đã khởi động theo F.2:
-
-```powershell
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml --profile processing up -d --build processing
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-postgres
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-clickhouse
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing prepare-kafka
 ```
 
-Terminal thứ nhất chạy stream như F.2. Terminal thứ hai chạy worker cùng container và cùng cấu hình:
-
-```powershell
-docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing enrich-pending
-```
-
-Worker không cần JVM hoặc prepare-kafka. Khi Kafka không có event mới, worker vẫn retry nhóm chờ. Có thể kiểm tra hoặc chủ động xử lý một lượt:
-
-```powershell
-docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing enrichment-status
-docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing enrich-pending --once
-```
-
-Biến môi trường có trong .env.example và Compose: PROCESSING_APPVIEW_URL (public.api.bsky.app), APPVIEW_TIMEOUT_SECONDS (15), APPVIEW_MIN_REQUEST_INTERVAL_SECONDS (1), ENRICHMENT_INTERVAL_SECONDS (60, tối thiểu 60), ENRICHMENT_MAX_URIS (250), ENRICHMENT_MAX_ROWS (10000); tất cả mang prefix PROCESSING_. Một lượt xử lý nhiều request có thể kéo dài hơn thời gian gom.
-
-### L.5. Kiểm chứng và phần tiếp theo
-
-Suite Docker: **117 passed, 1 deselected, 0 skipped**, 106.75 giây trong Docker. Audit test invalid_spark_archive bị loại theo phạm vi đã thống nhất. Source/tests/migration mount read-only; thư mục processing/data mount ra host để giữ artifact ở processing/data/acceptance-interactions. Kafka/PostgreSQL/ClickHouse riêng; AppView là HTTP fixture trong container, chưa gọi endpoint Bluesky thật và chưa chạy collector live. Không cài pip hoặc chạy pytest trên host.
-
-Rollup BR3 và SQL xếp hạng đã có ở M. BR4 đã có ở N. SQL BR5 đã có ở O; phần tính toán để backend/API. Rollup/query BR6 đã có ở P; baseline/cảnh báo BR1/BR2, API/UI và phần tính toán BR5 vẫn chưa triển khai. Không sửa docs/visualization.md đã bàn giao.
-
-
-Lệnh nghiệm thu đã chạy:
+Hai terminal riêng:
 
 ```bash
-docker exec bp-interaction-processing python -m pytest tests -q -p no:cacheprovider -k 'not invalid_spark_archive' --basetemp=/app/processing/data/acceptance-interactions/confirmed-processing-l4 --tb=short
+# Nguồn: raw Kafka → post/watchlist CH và enriched Kafka
+python -m bluesky_processing stream --checkpoint
+# Đích: enriched Kafka → interaction CH
+python -m bluesky_processing stream-interactions --checkpoint
 ```
 
-Đã kiểm chứng HTTP fixture với trên 25 URI, bỏ URI chưa có post và retry, ngưỡng 25 URI khác nhau/60 giây, ngân sách URI/số record qua nhiều lượt, canonical metadata không đổi sau sửa dictionary, lọc nhãn theo event_time tương tác, reply/quote riêng đích, raw L4, Kafka latest/resume và retry source batch. Mô phỏng mất phản hồi sau insert tương tác thật vào ClickHouse rồi mở lại state: giữ token chunk cũ, không tăng số dòng. Like self-engagement vẫn được giữ. Đã kiểm chứng đủ like/repost/reply/quote từ Kafka tới ClickHouse; repost dùng lại metadata đích đã cache và giữ topic cũ khi dictionary đã đổi. Không chạy kiểm thử tải dài hạn hoặc cắt mạng/kill ClickHouse.
+Trong container, thêm tiền tố `docker compose --env-file .env -f infra/docker-compose.yml exec processing` trước mỗi lệnh Python. Không chạy hai instance cùng checkpoint. Dừng bình thường flush nhóm miss còn lại; crash mất buffer. Sink fresh earliest để nhận dữ liệu publish trước khi nó khởi động.
 
-Test container dùng UID 1000 để ghi bind mount của host Linux; đã thêm tên UID vào /etc/passwd **chỉ trong container nghiệm thu** để Hadoop đăng nhập được. Runtime image dự án vẫn dùng user processing UID 10001. Container và network nghiệm thu được giữ lại, chỉ stop khi xong, theo yêu cầu người dùng. Database/topic thử nghiệm riêng được fixture dọn sau test; artifact Bronze/checkpoint/state ở host vẫn giữ.
+60 giây là ngưỡng bắt đầu flush mặc định, không phải cam kết đã gửi xong: chờ lock, khoảng cách request, HTTP và delivery có thể kéo dài hơn. Cấu hình cho phép tăng ngưỡng này. Sau flush, dict/count/timer luôn reset trước khi nhận thêm; timer thread kiểm tra mỗi giây khi Kafka idle.
 
+### L.5. Kiểm chứng và giới hạn
 
-Artifact của lượt nghiệm thu cuối ở `processing/data/acceptance-interactions/confirmed-processing-l4`, được giữ trên host sau khi stop container. Container test được tạo bằng docker run, độc lập các service trong infra/docker-compose.yml: bp-interaction-processing dùng image bp-hashtag-processing-check:latest đã build từ processing/Dockerfile, cùng bp-interaction-kafka/postgres/clickhouse trên network bp-interaction-acceptance. Image mang tên từ đợt hashtag trước, được tái sử dụng vì bước này không thêm dependency; source/test/migration hiện tại được mount vào container. Đây là kiểm thử với bind mount dữ liệu tương tự cấu hình dự án, chưa phải kiểm thử khởi động bằng chính file Compose.
-
-Docker daemon trong phiên nghiệm thu dùng context default, endpoint unix:///var/run/docker.sock; Docker Desktop/context khác có thể không thấy các container này. Xem container/image và start lại trên cùng daemon:
-
-```bash
-docker ps -a --filter name=bp-interaction
-docker images bp-hashtag-processing-check
-docker start bp-interaction-postgres bp-interaction-clickhouse bp-interaction-kafka bp-interaction-processing
-```
-
-Chỉ stop sau khi dùng, không docker rm hoặc xóa network. Database/topic kiểm thử là tạm và được fixture dọn, không giữ kết quả Silver trong database sau mỗi test.
-
-Các liên kết/anchor Markdown và tham chiếu participant/nhánh Mermaid đã được kiểm tra tĩnh. Chưa preview sơ đồ trực quan bằng VS Code.
-
+Unit test ngưỡng 25/1.000/60, timer lúc idle, reset trước arrival mới, cache hit không gọi API, lỗi API/publish được bỏ, payload schema và CH failed chunk. Integration dùng Kafka/PostgreSQL/Hazelcast/CH thật và HTTP fixture, giữ UTC microseconds, kiểm tra eviction/refetch và resume sink. Chưa benchmark. Không sửa UI, collector hoặc thực hiện chuyển dữ liệu cũ.
 
 ## M. Rollup tương tác và xếp hạng BR3
 
 ### M.1. Phạm vi triển khai
 
-[005_interaction_rollups.sql](../clickhouse/migrations/005_interaction_rollups.sql) tạo ba cặp bảng phút/giờ và sáu MV từ `interaction_changes`: `post_interaction_*`, `post_interaction_by_hashtag_*`, `post_interaction_by_topic_*`. Chạy lại `init-clickhouse` để tạo chúng trước khi mở worker enrichment. Bảng normalized vẫn ở migration 001; file 005 hiện tại chỉ tạo rollup BR3, thay cho số thứ tự của migration tương tác cũ đã được gộp vào 001.
+[005_interaction_rollups.sql](../clickhouse/migrations/005_interaction_rollups.sql) tạo ba cặp bảng phút/giờ và sáu MV từ `interaction_changes`: `post_interaction_*`, `post_interaction_by_hashtag_*`, `post_interaction_by_topic_*`. Chạy lại `init-clickhouse` để tạo chúng trước khi mở cả hai stream. Bảng normalized vẫn ở migration 001; file 005 hiện tại chỉ tạo rollup BR3, thay cho số thứ tự của migration tương tác cũ đã được gộp vào 001.
 
 MV phút đếm create bằng `sumState(UInt64)`; MV giờ gộp state phút bằng `sumMergeState`. Giờ được tạo trước MV phút để nhận ngay dữ liệu mới. Bucket UTC lấy từ `event_time` của hoạt động nguồn, nên enrichment đến muộn bổ sung đúng phút/giờ cũ. Giữ riêng bốn loại tương tác trong khóa; tính cả self-engagement. Mảng hashtag/topic rỗng không sinh dòng ở nhánh nhãn nhưng vẫn đếm ở nhánh theo bài.
 
@@ -969,11 +880,11 @@ SQL Top N ở [theo bài](../clickhouse/queries/br3_top_posts.sql), [theo hashta
 
 ### M.3. Retry, dữ liệu cũ và kiểm chứng
 
-Mỗi bảng rollup giữ cửa sổ dedup 10000 như BR1/BR2. Worker tiếp tục gửi chunk/outbox token ổn định và bật dedup MV. Retry cùng token trong cửa sổ không tăng số đếm; đây không phải dedup nghiệp vụ cross-run hoặc cam kết exactly-once khi lỗi một phần chuỗi MV.
+Mỗi bảng rollup giữ cửa sổ dedup 10000 như BR1/BR2. Consumer Kafka kết quả gửi chunk với token run/batch/chunk và bật dedup MV. Retry cùng token trong cửa sổ không tăng số đếm; đây không phải dedup nghiệp vụ cross-run hoặc cam kết exactly-once khi lỗi một phần chuỗi MV.
 
 Init không tính lại dữ liệu `interaction_changes` đã có; không dùng `POPULATE`, không tự replay Kafka/checkpoint để bù lịch sử. Backfill có kiểm soát là công việc riêng. Chưa thêm TTL/index phụ.
 
-Kiểm thử storage BR3 dùng database riêng: tạo/init lặp lại, đủ bốn loại tương tác, nhiều nhãn và nhãn rỗng, self-engagement, event đến muộn, biên phút/giờ, retry token, state sau merge, Top N và thứ tự khi đồng điểm. Test Kafka hiện có đối soát cả sáu bảng BR3 với `interaction_changes` sau các bước đổi cấu hình, enrichment, resume và retry. Suite runtime ngày 2026-11-03 đạt **120 passed, 1 deselected, 0 skipped** trong **110.29 giây**; loại audit script `invalid_spark_archive` ngoài runtime image. Hai test storage BR3/schema chạy riêng trước đó đạt **2 passed**. Log lượt full suite: `/tmp/blueskypulse-br3-suite.log`. Compose config cũng đã kiểm tra hợp lệ; chưa chạy collector live, backfill hoặc benchmark.
+Kiểm thử storage BR3 dùng database riêng: tạo/init lặp lại, đủ bốn loại tương tác, nhiều nhãn và nhãn rỗng, self-engagement, event đến muộn, biên phút/giờ, retry token, state sau merge, Top N và thứ tự khi đồng điểm. Kịch bản Kafka của phiên bản ngày 2026-11-03 từng đối soát cả sáu bảng BR3 sau đổi cấu hình/enrichment/resume/retry. Test Kafka mới kiểm tra hai stream, cache/getPosts, sink resume và đối chiếu tổng bốn loại tương tác với `post_interaction_minute`; test storage riêng vẫn kiểm tra đủ sáu bảng BR3. Không gộp hai phạm vi thành một kịch bản Kafka mới. Suite runtime ngày 2026-11-03 đạt **120 passed, 1 deselected, 0 skipped** trong **110.29 giây**; loại audit script `invalid_spark_archive` ngoài runtime image. Hai test storage BR3/schema chạy riêng trước đó đạt **2 passed**. Log lượt full suite: `/tmp/blueskypulse-br3-suite.log`. Compose config cũng đã kiểm tra hợp lệ; chưa chạy collector live, backfill hoặc benchmark.
 
 Các JSON tại `tests/fixtures/br1_br3/` là snapshot đọc thêm của lượt test trước khi có rollup; `BR3_reference` trong `output.actual.json` vẫn chỉ là query trực tiếp trên normalized. Không diễn giải snapshot cũ thành bằng chứng đã chạy MV BR3.
 
@@ -982,11 +893,11 @@ Các JSON tại `tests/fixtures/br1_br3/` là snapshot đọc thêm của lượ
 
 ### N.1. Rollup và ngữ nghĩa
 
-[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` tạo đủ 001–006; chạy khi stream/worker dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
+[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` hiện chạy 001–007, bao gồm BR4 tại 006; chạy khi cả hai stream dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
 
 Post-create đóng góp bài mới, URI bài và DID tác giả. Tương tác đóng góp URI/DID của **bài đích**, số tương tác và URI có phản hồi nếu là reply/quote. Không coi bài chỉ biết qua L4 là bài mới. Self-engagement vẫn được tính; tác giả ở đây là tác giả bài có hoạt động, không phải người like/repost. Bucket dùng event_time nguồn, kể cả khi enrichment đến muộn.
 
-`new_post_count` và `interaction_count` là tổng; số bài có hoạt động, tác giả và bài có phản hồi dùng `uniqExactMerge` trên cả cửa sổ. Không cộng distinct từng phút hoặc lấy trung bình tỷ lệ từng phút. Mẫu số của tương tác trung bình và tỷ lệ phản hồi là số bài có hoạt động trong cửa sổ; mẫu số 0 trả null. Post thiếu/ngôn ngữ rỗng về `unknown`; tương tác dùng `subject_lang` đã chuẩn hóa. URI chưa lấy được metadata vẫn pending, không gán unknown để ghi sớm.
+`new_post_count` và `interaction_count` là tổng; số bài có hoạt động, tác giả và bài có phản hồi dùng `uniqExactMerge` trên cả cửa sổ. Không cộng distinct từng phút hoặc lấy trung bình tỷ lệ từng phút. Mẫu số của tương tác trung bình và tỷ lệ phản hồi là số bài có hoạt động trong cửa sổ; mẫu số 0 trả null. Post thiếu/ngôn ngữ rỗng về `unknown`; tương tác dùng `subject_lang` đã chuẩn hóa. URI chưa lấy được metadata chờ trong buffer RAM tới lần flush, sau đó log/bỏ nếu vẫn không hợp lệ; không gán unknown để ghi sớm và không giữ pending bền.
 
 ### N.2. Query và giới hạn phục vụ
 
@@ -1000,7 +911,7 @@ Backend/UI chưa triển khai. Khi triển khai, tỷ lệ unknown phải tính 
 
 ### N.3. Kiểm chứng
 
-Test storage BR4 kiểm tra distinct qua nhiều phút/giờ, bài vừa mới vừa nhận tương tác, nhiều bài cùng tác giả, bài L4 từ 2020 nhận tương tác hiện tại, bốn loại tương tác, self-engagement, null/rỗng/unknown, mảng nhãn rỗng/nhiều topic, event đến muộn, retry và merge state. Đối chiếu các query bằng tập hợp Python độc lập, gồm biên `[from,to)`, scope topic, Top hashtag và số theo giờ. Test Kafka đối soát cả sáu bảng BR4 với hai bảng normalized sau các bước enrichment/resume/retry. Storage BR4 chạy riêng đạt **1 passed**; full suite runtime ngày 2026-11-03 đạt **121 passed, 1 deselected, 0 skipped** trong **112.56 giây**. Loại audit script `invalid_spark_archive` ngoài runtime image như trước. Log: `/tmp/blueskypulse-br4-suite.log`; báo cáo JUnit: `/tmp/blueskypulse-br4-suite.xml`. Compose config hợp lệ. Data/checkpoint test dùng thư mục tạm, `processing/data/` vẫn trống; chưa chạy collector live, backfill hoặc benchmark.
+Test storage BR4 kiểm tra distinct qua nhiều phút/giờ, bài vừa mới vừa nhận tương tác, nhiều bài cùng tác giả, bài L4 từ 2020 nhận tương tác hiện tại, bốn loại tương tác, self-engagement, null/rỗng/unknown, mảng nhãn rỗng/nhiều topic, event đến muộn, retry và merge state. Đối chiếu các query bằng tập hợp Python độc lập, gồm biên `[from,to)`, scope topic, Top hashtag và số theo giờ. Kịch bản Kafka ngày 2026-11-03 từng đối soát sáu bảng BR4 với normalized; đây là bằng chứng lịch sử của luồng cũ. Luồng Kafka mới có phạm vi ở L.5; storage/query BR4 vẫn được kiểm chứng riêng trong suite mới. Storage BR4 chạy riêng đạt **1 passed**; full suite runtime ngày 2026-11-03 đạt **121 passed, 1 deselected, 0 skipped** trong **112.56 giây**. Loại audit script `invalid_spark_archive` ngoài runtime image như trước. Log: `/tmp/blueskypulse-br4-suite.log`; báo cáo JUnit: `/tmp/blueskypulse-br4-suite.xml`. Compose config hợp lệ. Data/checkpoint test dùng thư mục tạm, `processing/data/` vẫn trống; chưa chạy collector live, backfill hoặc benchmark.
 
 
 ## O. SQL dữ liệu hoạt động BR5
@@ -1022,7 +933,7 @@ Với timezone có biên giờ lệch 30/45 phút so với UTC, dùng các bản
 
 ### O.2. Phần để giai đoạn backend/API
 
-Đã thống nhất phạm vi hiện tại chỉ SQL và kiểm thử. **BR5 chưa hoàn tất toàn bộ nghiệp vụ:** backend sẽ kiểm tra khoảng quan sát tối thiểu 7 ngày, dựng đủ giờ, đọc độ phủ collector/pending enrichment, đổi timezone, tính covered_occurrences/trung bình và xếp hạng riêng theo số bài hoặc số tương tác.
+Đã thống nhất phạm vi hiện tại chỉ SQL và kiểm thử. **BR5 chưa hoàn tất toàn bộ nghiệp vụ:** backend sẽ kiểm tra khoảng quan sát tối thiểu 7 ngày, dựng đủ giờ, đọc độ phủ collector/enrichment (nguồn metric chưa triển khai), đổi timezone, tính covered_occurrences/trung bình và xếp hạng riêng theo số bài hoặc số tương tác.
 
 Không suy độ đầy đủ từ rollup: query không có dòng có thể là giờ không hoạt động hoặc thiếu dữ liệu. Chỉ điền 0 khi giờ được xác nhận đầy đủ; partial không tham gia xếp hạng chính thức. Không có lần đầy đủ thì trung bình null. Hiện chưa có nguồn dữ liệu độ phủ trong runtime để tự kết luận giờ nào đầy đủ.
 
@@ -1037,7 +948,7 @@ Test `test_activity_queries.py` dùng ClickHouse/database riêng và dữ liệu
 
 ### P.1. Rollup và cách đếm
 
-[007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_rollups.sql) tạo `author_topic_minute/hour` cùng ba MV. `init-clickhouse` chạy 001–007; tạo đủ bảng/MV khi stream/worker dừng trước khi nạp dữ liệu mới. Không tự backfill dữ liệu normalized đã có.
+[007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_rollups.sql) tạo `author_topic_minute/hour` cùng ba MV. `init-clickhouse` chạy 001–007; tạo đủ bảng/MV khi cả hai stream dừng trước khi nạp dữ liệu mới. Không tự backfill dữ liệu normalized đã có.
 
 Post-create đóng góp một bài mới cho mỗi topic của tác giả. Tương tác create đóng góp một lần cho **tác giả bài đích**, dùng `subject_author_did` và `subject_topic_ids`; không phải người like/repost. BR6 loại `actor_did = subject_author_did` ngay ở MV; normalized và BR3/BR4 vẫn giữ/tính self-engagement. Topic rỗng không sinh dòng.
 
@@ -1054,4 +965,4 @@ Query xếp hạng nhận topic_id, date_from/date_to UTC `[from,to)` căn phút
 
 ### P.3. Kiểm chứng
 
-Test ClickHouse BR6 đối chiếu bằng bộ đếm/tập hợp Python độc lập: đủ bốn loại tương tác, self ở nhiều tác giả, người tương tác lặp qua phút/giờ, nhiều bài cùng tác giả, nhiều topic/topic rỗng, tác giả chỉ có bài mới hoặc chỉ có tương tác trong cửa sổ, late event, biên thời gian, ba cách xếp hạng, đồng điểm, Top N, init lặp, retry và merge state. Đồng thời kiểm tra BR3 vẫn giữ toàn bộ tương tác. Test Kafka đối soát hai bảng BR6 với normalized trong flow enrichment/resume/retry. Storage BR6 chạy riêng đạt **1 passed**; full suite runtime ngày 2026-11-03 đạt **123 passed, 1 deselected, 0 skipped** trong **119.91 giây**. Loại audit script `invalid_spark_archive` ngoài runtime image như trước. Log `/tmp/blueskypulse-br6-suite.log`, báo cáo JUnit `/tmp/blueskypulse-br6-suite.xml`. Compose config hợp lệ; `processing/data/` vẫn trống. Chưa chạy collector live, backfill, API/UI hoặc benchmark.
+Test ClickHouse BR6 đối chiếu bằng bộ đếm/tập hợp Python độc lập: đủ bốn loại tương tác, self ở nhiều tác giả, người tương tác lặp qua phút/giờ, nhiều bài cùng tác giả, nhiều topic/topic rỗng, tác giả chỉ có bài mới hoặc chỉ có tương tác trong cửa sổ, late event, biên thời gian, ba cách xếp hạng, đồng điểm, Top N, init lặp, retry và merge state. Đồng thời kiểm tra BR3 vẫn giữ toàn bộ tương tác. Kịch bản Kafka ngày 2026-11-03 từng đối soát hai bảng BR6 trong flow cũ; luồng Kafka mới kiểm tra ở L.5, còn BR6 có test storage/query riêng trong suite mới. Storage BR6 chạy riêng đạt **1 passed**; full suite runtime ngày 2026-11-03 đạt **123 passed, 1 deselected, 0 skipped** trong **119.91 giây**. Loại audit script `invalid_spark_archive` ngoài runtime image như trước. Log `/tmp/blueskypulse-br6-suite.log`, báo cáo JUnit `/tmp/blueskypulse-br6-suite.xml`. Compose config hợp lệ; `processing/data/` vẫn trống. Chưa chạy collector live, backfill, API/UI hoặc benchmark.

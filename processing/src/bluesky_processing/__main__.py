@@ -16,10 +16,9 @@ def main() -> None:
         "config", "check-spark", "prepare-kafka", "init-clickhouse", "migrate-clickhouse", "stream", "inspect-bronze",
         "init-postgres", "track-hashtag", "untrack-hashtag", "list-hashtags",
         "set-topic", "enable-topic", "disable-topic", "list-topics",
-        "enrich-pending", "enrichment-status",
+        "stream-interactions",
         "set-watchlist", "enable-watchlist", "disable-watchlist", "list-watchlists",
     ])
-    parser.add_argument("--once", action="store_true", help="Drain pending interactions once without waiting a minute")
     parser.add_argument("--hashtag", help="Label to enable or disable, optionally prefixed with #")
     parser.add_argument("--watchlist-id", help="Stable watchlist identifier")
     parser.add_argument("--topic-id", help="Stable topic identifier")
@@ -46,36 +45,15 @@ def main() -> None:
             parser.error("set-topic requires --name and at least one --keyword or --topic-hashtag")
     elif args.name is not None or args.keyword or args.topic_hashtag:
         parser.error("--name, --keyword and --topic-hashtag are only supported with set-topic or set-watchlist")
-    if args.once and args.command != "enrich-pending":
-        parser.error("--once is only supported with enrich-pending")
-    if args.command != "stream" and (args.available_now or args.checkpoint is not None):
-        parser.error("--available-now and --checkpoint are only supported with stream")
+    if args.command not in {"stream", "stream-interactions"} and (args.available_now or args.checkpoint is not None):
+        parser.error("--available-now and --checkpoint are only supported with stream commands")
     try:
         settings = Settings()
     except ValidationError as exc:
         parser.exit(2, json.dumps(exc.errors(include_input=False, include_url=False), default=str) + "\n")
 
     if args.command == "config":
-        print(json.dumps(settings.model_dump(mode="json", exclude={"clickhouse_password", "postgres_dsn"}), indent=2))
-        return
-
-    if args.command in {"enrich-pending", "enrichment-status"}:
-        from bluesky_processing.enrichment import run_worker
-        from bluesky_processing.enrichment_state import EnrichmentState
-
-        def stop_enrichment(signum, frame):
-            raise KeyboardInterrupt
-
-        signal.signal(signal.SIGTERM, stop_enrichment)
-        try:
-            if args.command == "enrichment-status":
-                print(json.dumps(EnrichmentState(settings).counts()))
-            else:
-                run_worker(settings, once=args.once)
-        except KeyboardInterrupt:
-            pass
-        except RuntimeError as exc:
-            parser.exit(2, f"{exc}\n")
+        print(json.dumps(settings.model_dump(mode="json", exclude={"clickhouse_password", "postgres_dsn", "kafka_producer_config"}), indent=2))
         return
 
     if args.command in {"set-watchlist", "enable-watchlist", "disable-watchlist", "list-watchlists"}:
@@ -125,7 +103,7 @@ def main() -> None:
                 from bluesky_processing.watchlists import WatchlistStore
 
                 WatchlistStore(settings).initialize()
-                print(json.dumps({"tables": ["tracked_hashtag_intervals", "topic_dictionary", "watchlist_dictionary"]}))
+                print(json.dumps({"tables": ["tracked_hashtags", "topic_dictionary", "watchlist_dictionary"]}))
             elif args.command == "list-hashtags":
                 print(json.dumps(store.snapshot().as_dict(), ensure_ascii=False, indent=2))
             else:
@@ -182,12 +160,13 @@ def main() -> None:
     from bluesky_processing.spark import create_session
 
     try:
-        spark = create_session(settings, with_kafka=args.command == "stream")
+        spark = create_session(settings, with_kafka=args.command in {"stream", "stream-interactions"})
     except RuntimeError as exc:
         parser.exit(2, f"{exc}\n")
     try:
-        if args.command == "stream":
+        if args.command in {"stream", "stream-interactions"}:
             from bluesky_processing.pipeline import prepare_run, start_processing
+            from bluesky_processing.interaction_sink import start_interaction_sink
 
             def stop_requested(signum, frame):
                 raise KeyboardInterrupt
@@ -198,8 +177,10 @@ def main() -> None:
                 run = prepare_run(
                     settings, resume=args.checkpoint is not None,
                     checkpoint=Path(args.checkpoint) if args.checkpoint else None,
+                    interactions=args.command == "stream-interactions",
                 )
-                query = start_processing(spark, settings, run, available_now=args.available_now)
+                start = start_interaction_sink if args.command == "stream-interactions" else start_processing
+                query = start(spark, settings, run, available_now=args.available_now)
                 print(json.dumps({
                     "query_id": str(query.id), "run_id": run.run_id,
                     "resume_requested": args.checkpoint is not None,
@@ -214,6 +195,8 @@ def main() -> None:
             finally:
                 if query is not None and query.isActive:
                     query.stop()
+                if query is not None and getattr(query, "enrichment_runtime", None) is not None:
+                    query.enrichment_runtime.close()
             return
 
         if args.command == "inspect-bronze":
