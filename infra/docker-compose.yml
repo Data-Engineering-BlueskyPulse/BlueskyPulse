@@ -103,7 +103,6 @@ services:
 
   hazelcast:
     image: hazelcast/hazelcast:5.6.0@sha256:7240c8a2f8fa0bb30cf7357834af4335613a182fa3f0deba8016e14e1ec5c8dc
-    profiles: ["processing"]
     restart: unless-stopped
     environment:
       JAVA_OPTS: "-Dhazelcast.config=/opt/hazelcast/config/hazelcast.yaml"
