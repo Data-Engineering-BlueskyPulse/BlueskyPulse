@@ -337,26 +337,40 @@ const LANGS = [
   { id: 'unknown', label: 'unknown · Không khai báo', share: .063, peak: 15, ipa: .9, rr: .12, af: .8 },
 ];
 const WATCH = {
-  'wl-spark': { id: 'wl-spark', name: 'Spark', keywords: ['spark', 'pyspark', 'apache spark'], effectiveFrom: '2026-10-01T00:00:00Z', version: 1, base: 3.2, opening: 1184, confirmed: true },
-  'wl-kafka': { id: 'wl-kafka', name: 'Kafka', keywords: ['kafka', 'kafka connect'], effectiveFrom: '2026-10-25T03:00:00Z', version: 2, base: 1.7, confirmed: false },
+  'wl-spark': { id: 'wl-spark', name: 'Spark', keywords: ['spark', 'pyspark', 'apache spark'], effectiveFrom: '2026-10-01T00:00:00Z', base: 3.2 },
+  'wl-kafka': { id: 'wl-kafka', name: 'Kafka', keywords: ['kafka', 'kafka connect'], effectiveFrom: '2026-10-25T03:00:00Z', base: 1.7 },
 };
 const DEMO = {
   persona: 'content', topics: ['ai', 'dataeng', 'football', 'anime'], customTopics: [],
-  hashtags: ['ai', 'dataengineering', 'football'],
-  watchlists: [{ id: 'wl-spark', name: 'Spark', keywords: ['spark', 'pyspark', 'apache spark'], effectiveFrom: '2026-10-01T00:00:00Z', version: 1 }],
+  track: { ai: [[Date.parse('2026-09-15T00:00:00+07:00'), null]], dataengineering: [[Date.parse('2026-09-15T00:00:00+07:00'), null]], football: [[Date.parse('2026-09-15T00:00:00+07:00'), null]], kafka: [[Date.parse('2026-10-28T09:00:00+07:00'), null]], anime: [[Date.parse('2026-09-15T00:00:00+07:00'), Date.parse('2026-10-20T00:00:00+07:00')]] },
+  watchlists: [{ id: 'wl-spark', name: 'Spark', keywords: ['spark', 'pyspark', 'apache spark'], effectiveFrom: '2026-10-01T00:00:00Z' }],
   languages: ['en', 'ja', 'pt', 'de', 'vi', 'unknown'], timezone: 'Asia/Ho_Chi_Minh', user: { name: 'Minh Anh', email: 'minhanh@example.com' },
 };
+let TRACK = JSON.parse(JSON.stringify(DEMO.track));
+let PENDING_TAGS = new Set();
 const ALL = { key: 'all', base: 4200, peak: 14, wk: .95, ir: 7.2 };
 let CUSTOM = {};
 const topic = id => TOPICS.find(t => t.id === id) || CUSTOM[id];
 const tName = id => topic(id) ? topic(id).name : id;
 
+const tagOpen = id => (TRACK[id] || []).some(iv => iv[1] == null);
+const tagsAll = () => Object.keys(TRACK);
+const tagsOn = () => tagsAll().filter(tagOpen);
+const normTag = raw => String(raw).replace(/^#+/, '').trim().toLowerCase().normalize('NFC');
+function trackOverlap(id, t) { let ov = 0; for (const [a, b] of TRACK[id] || []) { const lo = Math.max(t, a), hi = Math.min(t + HOUR, b == null ? Infinity : b); if (hi > lo) ov += hi - lo; } return Math.min(1, ov / HOUR); }
+const nfc = x => String(x).normalize('NFC');
+const reEsc = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wordRe = k => new RegExp('(?<![\\p{L}\\p{N}_])' + nfc(k).trim().split(/\s+/).map(reEsc).join('\\s+') + '(?![\\p{L}\\p{N}_])', 'iu');
+const kwHit = (text, kws) => kws.some(k => wordRe(k).test(nfc(text)));
+const tagHit = (text, h) => new RegExp('(^|[^\\p{L}\\p{N}_])#' + reEsc(nfc(h)) + '($|[^\\p{L}\\p{N}_])', 'iu').test(nfc(text));
+const stLabel = st => st === 'off' ? 'Đã tắt, không còn phân loại mới' : st === 'notrack' ? 'Chưa theo dõi' : st === 'notyet' ? 'Chưa được phân loại (rule chưa áp dụng)' : 'Thiếu dữ liệu';
 function ent(e) {
-  if (e.type === 'all') return ALL;
-  if (e.type === 'topic') { const t = topic(e.id); if (!t) return { key: 'x', base: 0, peak: 14, wk: 1, ir: 1 };
-    return { key: 't:' + t.id + (t.custom ? ':' + t.effectiveFrom : ''), base: t.base, peak: t.peak, wk: t.wk, ir: t.ir, spike: t.spike, since: t.custom ? Date.parse(t.effectiveFrom) : Date.parse(t.since + 'T00:00:00+07:00') }; }
-  if (e.type === 'tag') { const g = TAGS.find(x => x.id === e.id) || { id: e.id, base: 4, peak: 14, wk: 1, ir: 6 }; return { key: 'g:' + g.id, base: g.base, peak: g.peak, wk: g.wk, ir: g.ir }; }
-  const L = LANGS.find(l => l.id === e.id); return { key: 'l:' + L.id, base: ALL.base * L.share, peak: L.peak, wk: 1, ir: L.ipa * 1.55 };
+  if (e.type === 'all') return { ...ALL, seed: ALL.key };
+  if (e.type === 'topic') { const t = topic(e.id); if (!t) return { seed: 'x', key: 'x', base: 0, peak: 14, wk: 1, ir: 1 };
+    const seed = 't:' + t.id + (t.custom ? ':' + t.effectiveFrom : '');
+    return { seed, key: seed + '|' + (t.offAt || ''), until: t.offAt ? Date.parse(t.offAt) : null, base: t.base, peak: t.peak, wk: t.wk, ir: t.ir, spike: t.spike, since: t.custom ? Date.parse(t.effectiveFrom) : Date.parse(t.since + 'T00:00:00+07:00') }; }
+  if (e.type === 'tag') { const g = TAGS.find(x => x.id === e.id) || { id: e.id, base: 4, peak: 14, wk: 1, ir: 6 }; return { seed: 'g:' + g.id, key: 'g:' + g.id + ':' + JSON.stringify(TRACK[g.id] || []), base: g.base, peak: g.peak, wk: g.wk, ir: g.ir, track: g.id }; }
+  const L = LANGS.find(l => l.id === e.id); return { seed: 'l:' + L.id, key: 'l:' + L.id, base: ALL.base * L.share, peak: L.peak, wk: 1, ir: L.ipa * 1.55 };
 }
 const CACHE = {};
 function hourly(e, metric) {
@@ -365,17 +379,20 @@ function hourly(e, metric) {
   const arr = new Array(NH);
   for (let i = 0; i < NH; i++) {
     const t = hs(i);
-    if (t >= GAP[0] && t < GAP[1]) { arr[i] = { t, v: null, st: 'gap' }; continue; }
-    if (p.since && t + HOUR <= p.since) { arr[i] = { t, v: null, st: 'notyet' }; continue; }
+    const ov = p.track ? trackOverlap(p.track, t) : 1, sf = p.since ? (t + HOUR <= p.since ? 0 : t < p.since ? (t + HOUR - p.since) / HOUR : 1) : 1, trk = Math.min(ov, sf);
+    if (p.until != null && t >= p.until) { arr[i] = { t, v: null, st: 'off', trk: 0 }; continue; }
+    if (p.track && ov === 0) { arr[i] = { t, v: null, st: 'notrack', trk: 0 }; continue; }
+    if (p.since && sf === 0) { arr[i] = { t, v: null, st: 'notyet', trk: 0 }; continue; }
+    if (t >= GAP[0] && t < GAP[1]) { arr[i] = { t, v: null, st: 'gap', trk }; continue; }
     const hu = new Date(t).getUTCHours(); let d = Math.abs(hu - p.peak); d = Math.min(d, 24 - d);
     const wd = loc(t, 'Asia/Ho_Chi_Minh').getUTCDay();
-    let v = p.base * (.3 + 1.15 * Math.exp(-d * d / 35)) * (wd === 0 || wd === 6 ? p.wk : 1) * (.82 + .36 * h01(p.key + i));
+    let v = p.base * (.3 + 1.15 * Math.exp(-d * d / 35)) * (wd === 0 || wd === 6 ? p.wk : 1) * (.82 + .36 * h01(p.seed + i));
     if (p.spike) { const ago = (H0 - t) / HOUR; v *= 1 + (p.spike[1] - 1) * Math.exp(-((ago - p.spike[0]) ** 2) / 18); }
-    if (metric === 'inter') v *= p.ir * (.85 + .3 * h01(p.key + 'i' + i));
-    if (p.since && t < p.since) v *= (t + HOUR - p.since) / HOUR;
+    if (metric === 'inter') v *= p.ir * (.85 + .3 * h01(p.seed + 'i' + i));
+    v *= trk;
     let st = 'ok';
     if (i === NH - 1) { v *= .5; st = 'partial'; }
-    arr[i] = { t, v: Math.round(v), st };
+    arr[i] = { t, v: Math.round(v), st, edge: trk < 1, trk };
   }
   return (CACHE[k] = arr);
 }
@@ -400,13 +417,14 @@ const NAMES = { vi: ['Minh Anh', 'Quang Huy', 'Thu Trang', 'Gia Bảo', 'Ngọc 
 const slug = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/gi, 'd').toLowerCase().replace(/[^a-z0-9]+/g, '');
 const did = s => 'did:plc:demo' + Math.floor(h01(s) * 1e15).toString(36).padStart(10, 'x').slice(0, 10);
 const ACACHE = {};
+const who = a => a.noProfile ? a.did : a.name + ' @' + a.handle;
 function authorsOf(tid) {
   if (ACACHE[tid]) return ACACHE[tid];
   const t = topic(tid), langs = (t.langs || 'en,vi,en,ja').split(','), out = [];
   for (let k = 0; k < 12; k++) {
     const lang = langs[k % langs.length], pool = NAMES[lang] || NAMES.en, name = pool[Math.floor(h01(tid + k) * pool.length)];
     const handle = slug(name) + '-' + slug(tid).slice(0, 6) + (k + 1) + '.example';
-    out.push({ did: did(tid + k), handle, name, lang, w: Math.exp(-k * .32) * (.7 + .6 * h01(tid + 'w' + k)) });
+    out.push({ did: did(tid + k), handle, name, lang, noProfile: (tid === 'ai' && k === 1) || (tid === 'art' && k === 0), w: Math.exp(-k * .32) * (.7 + .6 * h01(tid + 'w' + k)) });
   }
   return (ACACHE[tid] = out);
 }
@@ -444,25 +462,28 @@ function countIn(p, from, to) {
 function allPosts(sel) { const m = new Map(); for (const t of [...TOPICS.map(t => t.id), ...sel.customTopics.map(c => c.id)]) for (const p of pool(t)) if (!m.has(p.uri)) m.set(p.uri, p); return [...m.values()]; }
 
 /* BR4 */
-function langAgg(id, win) {
-  const L = LANGS.find(l => l.id === id), posts = total(series({ type: 'lang', id }, 'posts', win, 'hour')), inter = total(series({ type: 'lang', id }, 'inter', win, 'hour'));
+const tShare = (tid, lid) => tid && topic(tid) ? Math.min(.5, topic(tid).base / ALL.base) * (.5 + h01(tid + lid)) : 1;
+function langAgg(id, win, tid) {
+  const L = LANGS.find(l => l.id === id), sh = tShare(tid, id), posts = Math.round(total(series({ type: 'lang', id }, 'posts', win, 'hour')) * sh), inter = Math.round(total(series({ type: 'lang', id }, 'inter', win, 'hour')) * sh);
   const active = Math.max(posts, Math.round(posts * (1.45 + .2 * h01(id + win)))), authors = Math.round(active * L.af), resp = Math.round(active * L.rr * (.9 + .2 * h01(id + 'r' + win)));
   return { id, label: L.label, posts, active, authors, inter, resp, avg: active ? inter / active : null, rate: active ? resp / active : null };
 }
-function langTags(id, win) { const k = WIN[win].h / 24; return TAGS.map(g => ({ id: g.id, v: Math.round(g.base * 24 * k * .9 * (LANGS.find(l => l.id === id).share * 4) * (.2 + 1.6 * h01(id + g.id))) })).sort((a, b) => b.v - a.v); }
+function tagFrac(id, win) { const h = WIN[win].h; let sum = 0; for (let i = 0; i < h; i++) sum += trackOverlap(id, hs(NH - h + i)); return sum / h; }
+function langTags(id, win) { const k = WIN[win].h / 24; return tagsAll().map(tid => TAGS.find(x => x.id === tid) || { id: tid, base: 4 }).map(g => ({ id: g.id, v: Math.round(tagFrac(g.id, win) * g.base * 24 * k * .9 * (LANGS.find(l => l.id === id).share * 4) * (.2 + 1.6 * h01(id + g.id))) })).filter(x => x.v > 0).sort((a, b) => b.v - a.v); }
 
 /* BR5 */
 function heat(e, days, tz, metric) {
   const arr = hourly(e, metric), end = NH - 1, start = Math.max(0, end - days * 24), cells = [];
   for (let r = 0; r < 7; r++) { cells.push([]); for (let h = 0; h < 24; h++) cells[r].push({ r, h, sum: 0, cov: 0, days: [], excl: [] }); }
-  let coveredDays = new Set();
+  let coveredDays = new Set(), first = -1, last = -1, tracked = 0;
   for (let i = start; i < end; i++) {
     const p = arr[i], d = loc(p.t, tz), r = (d.getUTCDay() + 6) % 7, c = cells[r][d.getUTCHours()];
-    if (p.st === 'ok') { c.sum += p.v; c.cov++; c.days.push([fDate(p.t, tz), p.v]); coveredDays.add(fDate(p.t, tz)); }
-    else c.excl.push([fDate(p.t, tz), p.st === 'gap' ? 'Thiếu dữ liệu (collector gián đoạn)' : 'Chưa áp dụng quy tắc']);
+    if (p.trk > 0) { tracked += p.trk; if (first < 0) first = i; last = i; }
+    if (p.st === 'ok' && !p.edge) { c.sum += p.v; c.cov++; c.days.push([fDate(p.t, tz), p.v]); coveredDays.add(fDate(p.t, tz)); }
+    else c.excl.push([fDate(p.t, tz), p.st === 'gap' ? 'Thiếu dữ liệu (collector gián đoạn)' : p.st === 'notrack' ? 'Chưa theo dõi (không tính vào trung bình)' : p.edge ? 'Giờ theo dõi chưa trọn (không tính)' : p.st === 'off' ? 'Đã tắt' : 'Chưa được phân loại (rule chưa áp dụng)']);
   }
   let max = 0; for (const row of cells) for (const c of row) { c.avg = c.cov ? c.sum / c.cov : null; if (c.avg != null) max = Math.max(max, c.avg); }
-  return { cells, max, coveredDays: coveredDays.size, from: hs(start), to: hs(end) };
+  return { cells, max, coveredDays: coveredDays.size, trackedHours: tracked, from: hs(first >= 0 ? first : start), to: first >= 0 ? hs(last) + HOUR : hs(end) };
 }
 
 /* BR6 */
@@ -478,29 +499,28 @@ function authorStats(tid, win) {
 
 /* BR2 */
 const WCACHE = {};
-function watchInfo(w) { return WATCH[w.id] || { ...w, base: .6, opening: 0, confirmed: true }; }
+function watchInfo(w) { return { ...(WATCH[w.id] || { base: .6 }), ...w }; }
 function watchHourly(w) {
-  const info = watchInfo(w), k = info.id + info.effectiveFrom; if (WCACHE[k]) return WCACHE[k];
-  const eff = Date.parse(info.effectiveFrom), arr = [];
+  const info = watchInfo(w), sd = info.id + info.effectiveFrom, k = sd + (info.offAt || ''); if (WCACHE[k]) return WCACHE[k];
+  const eff = Date.parse(info.effectiveFrom), off = info.offAt ? Date.parse(info.offAt) : null, arr = [];
   for (let i = 0; i < NH; i++) {
     const t = hs(i);
     if (t + HOUR <= eff) { arr.push({ t, v: null, st: 'notyet' }); continue; }
+    if (off != null && t >= off) { arr.push({ t, v: null, st: 'off' }); continue; }
     if (t >= GAP[0] && t < GAP[1]) { arr.push({ t, v: null, st: 'gap' }); continue; }
     const hu = new Date(t).getUTCHours(); let d = Math.abs(hu - 14); d = Math.min(d, 24 - d);
-    const adds = info.base * (.35 + 1.2 * Math.exp(-d * d / 30)) * (.7 + .6 * h01(k + i));
-    const rem = adds * .14 + (h01(k + 'r' + i) > .9 ? adds * 1.8 + 1 : 0);
-    let v = Math.round(adds) - Math.round(rem); let st = 'ok';
+    const adds = info.base * (.35 + 1.2 * Math.exp(-d * d / 30)) * (.7 + .6 * h01(sd + i));
+    let v = Math.round(adds); let st = 'ok';
     if (i === NH - 1) { v = Math.round(v / 2); st = 'partial'; }
     arr.push({ t, v, st });
   }
   return (WCACHE[k] = arr);
 }
-function watchBalance(w, startIdx) { const info = watchInfo(w); if (!info.confirmed) return null; return (info.opening || 0) + watchHourly(w).slice(0, startIdx).reduce((s, p) => s + (p.v || 0), 0); }
 
 /* data status */
 function status(win) {
   const inter = total(series({ type: 'all' }, 'inter', win, 'hour')), likes = Math.round(inter * .78), pend = { '1h': .2, '24h': .046, '7d': .009 }[win];
-  return { likes, pending: Math.round(likes * pend), enriched: likes - Math.round(likes * pend) };
+  const pending = Math.round(inter * pend); return { total: inter, pending, enriched: inter - pending };
 }
 
 /* =========================================================
@@ -524,15 +544,15 @@ const S = {
     topics: { mode: 'topic', labels: null, win: '24h', bucket: 'hour', topN: 10 },
     watch: { id: null, win: '7d' },
     posts: { scope: 'all', id: null, win: '24h', topN: 10, w: { like: 1, repost: 1, reply: 1, quote: 1 }, wErr: '', picked: null },
-    langs: { metric: 'posts', win: '24h', showUnknown: true, focus: 'en', topN: 10 },
+    langs: { metric: 'posts', win: '24h', showUnknown: true, focus: 'en', topN: 10, topic: '', bucket: 'hour' },
     hours: { type: 'all', id: null, days: 28, metric: 'posts', topN: 5, cell: null },
     authors: { topic: null, win: '24h', topN: 10, metric: 'inter', picked: null },
   },
 };
-const blankDraft = () => ({ persona: null, topics: [], customTopics: [], hashtags: [], watchlists: [], languages: ['en', 'ja', 'pt', 'de', 'vi', 'unknown'], timezone: 'Asia/Ho_Chi_Minh', user: { name: '', email: '' } });
+const blankDraft = () => ({ persona: null, topics: [], customTopics: [], track: JSON.parse(JSON.stringify(TRACK)), watchlists: [], languages: ['en', 'ja', 'pt', 'de', 'vi', 'unknown'], timezone: 'Asia/Ho_Chi_Minh', user: { name: '', email: '' } });
 const clone = o => JSON.parse(JSON.stringify(o));
-function setSel(sel) { S.sel = sel; registerCustom(sel.customTopics); }
-function registerCustom(list) { CUSTOM = {}; for (const c of list) CUSTOM[c.id] = { ...c, custom: true, g: 'Chủ đề riêng', kw: c.keywords, tags: c.hashtags, base: 6, peak: 13, wk: 1, ir: 5, langs: 'vi,vi,en' }; }
+function setSel(sel) { S.sel = sel; if (sel.track) TRACK = JSON.parse(JSON.stringify(sel.track)); registerCustom(sel.customTopics); }
+function registerCustom(list) { CUSTOM = {}; for (const c of list) CUSTOM[c.id] = { ...c, custom: true, g: 'Chủ đề mới', kw: c.keywords, tags: c.hashtags, base: 6, peak: 13, wk: 1, ir: 5, langs: 'vi,vi,en' }; }
 const SLOT = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)'];
 const slotOf = (sel, id) => SLOT[Math.max(0, sel.topics.indexOf(id))];
 const tzOf = () => (S.sel || S.D || DEMO).timezone;
@@ -559,7 +579,7 @@ const seg = (label, act, opts, cur) => `<div class="fgrp"><span id="sg-${act}">$
 const pillUpdated = () => `<span class="pill">${I('clock', 13)} Cập nhật lúc ${fTime(NOW, tzOf())} · ${tzLabel()}</span>`;
 const pillGap = win => winHasGap(win) ? `<span class="pill gap"><i class="hatch" style="width:12px;height:12px;border-radius:2px;display:inline-block"></i> Thiếu dữ liệu ${fDM(GAP[0], tzOf())} ${fTime(GAP[0], tzOf())}–${fTime(GAP[1], tzOf())}</span>` : '';
 const pillPartial = () => `<span class="pill">${I('clock', 13)} Khung cuối chưa kết thúc (đến ${fTime(NOW, tzOf())})</span>`;
-const pillPending = win => { const s = status(win); return `<span class="pill warn">${I('alert', 13)} Dữ liệu đang bổ sung: ${fmtInt(s.pending)} lượt like chờ thông tin bài</span>`; };
+const pillPending = (win, scoped) => { const s = status(win); return `<span class="pill warn" style="white-space:normal" title="Gồm like, repost, reply, quote chờ thông tin bài">${I('alert', 13)} Đang bổ sung: ${fmtInt(s.pending)} tương tác chờ thông tin bài${scoped ? ' · chưa rõ phần thuộc phạm vi này' : ''}</span>`; };
 const pillProp = t => `<span class="pill prop">${t}</span>`;
 const demoNote = '<span class="tag-demo">Dữ liệu demo</span>';
 
@@ -611,7 +631,7 @@ function lineSVG(o, w, H) {
     let j = i; while (j + 1 < n && o.series.every(s => s.pts[j + 1].v == null)) j++;
     const st = o.series[0].pts[i].st, x0 = Math.max(padL, X(i) - step / 2), x1 = Math.min(padL + iw, X(j) + step / 2);
     g += `<rect x="${x0}" y="${padT}" width="${Math.max(2, x1 - x0)}" height="${ih}" fill="url(#hp)"/>`;
-    if (x1 - x0 > 70) g += `<text x="${(x0 + x1) / 2}" y="${padT + 14}" text-anchor="middle" style="fill:var(--ink-2)">${st === 'notyet' ? 'Chưa áp dụng quy tắc' : 'Thiếu dữ liệu'}</text>`;
+    if (x1 - x0 > 70) g += `<text x="${(x0 + x1) / 2}" y="${padT + 14}" text-anchor="middle" style="fill:var(--ink-2)">${stLabel(st)}</text>`;
     i = j + 1;
   }
   // x ticks
@@ -639,7 +659,7 @@ function lineSVG(o, w, H) {
   // crosshair hit columns
   for (let k = 0; k < n; k++) {
     const p0 = o.series[0].pts[k];
-    const rows = o.series.map(s => { const p = s.pts[k]; const v = p.v == null ? (p.st === 'notyet' ? 'Chưa áp dụng quy tắc' : 'Thiếu dữ liệu') : fmtInt(p.v) + (p.st === 'partial' ? ' (chưa kết thúc)' : ''); return `<div class="tr"><span><i class="dot" style="background:${s.color}"></i>${esc(s.label)}</span><b class="num">${v}</b></div>`; }).join('');
+    const rows = o.series.map(s => { const p = s.pts[k]; const v = p.v == null ? stLabel(p.st) : fmtInt(p.v) + (p.st === 'partial' ? ' (chưa kết thúc)' : ''); return `<div class="tr"><span><i class="dot" style="background:${s.color}"></i>${esc(s.label)}</span><b class="num">${v}</b></div>`; }).join('');
     const tid = tip(`<div class="tt">${bucketLabel(p0, tz)} · ${tzLabel()}</div>${rows}<div class="muted" style="margin-top:4px">${o.unit}${o.drill ? ' · Bấm để xem bài làm căn cứ' : ''}</div>`);
     const did_ = o.drill ? drill(o.drill(k)) : '';
     const x0 = n === 1 ? padL : X(k) - step / 2;
@@ -657,17 +677,17 @@ function sparkSVG(pts, color, w, H) {
   const gaps = pts.map((p, i) => p.v == null ? `<rect x="${X(i) - (w / n) / 2}" y="0" width="${w / n}" height="${H}" fill="url(#hp)"/>` : '').join('');
   return `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}" aria-hidden="true"><defs><pattern id="hp" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" style="fill:var(--hatch)"/><rect width="1.2" height="6" style="fill:var(--hatch-line)"/></pattern></defs>${gaps}<path d="${a}" style="fill:${color};opacity:.12"/><path d="${d}" fill="none" style="stroke:${color}" stroke-width="1.8"/>${last != null ? `<circle cx="${X(last)}" cy="${Y(pts[last].v)}" r="2.8" style="fill:${color}"/>` : ''}</svg>`;
 }
-/* diverging columns around zero (BR2) */
-function divSVG(pts, w, H, drillFn) {
+/* columns from zero: new mentions per bucket (BR2) */
+function colSVG(pts, w, H, drillFn) {
   const tz = tzOf(), n = pts.length, padL = 46, padR = 12, padT = 10, padB = 26, iw = w - padL - padR, ih = H - padT - padB;
-  let mx = 1; pts.forEach(p => { if (p.v != null) mx = Math.max(mx, Math.abs(p.v)); });
-  const { top, ticks } = nice(mx), Y = v => padT + ih / 2 - v / top * ih / 2, bw = iw / n;
+  let mx = 1; pts.forEach(p => { if (p.v != null) mx = Math.max(mx, p.v); });
+  const { top, ticks } = nice(mx), Y = v => padT + ih - v / top * ih, bw = iw / n;
   let g = '';
-  for (const t of ticks) for (const s of t === 0 ? [1] : [1, -1]) g += `<line x1="${padL}" x2="${padL + iw}" y1="${Y(t * s)}" y2="${Y(t * s)}" style="stroke:var(--grid)"/><text x="${padL - 8}" y="${Y(t * s) + 4}" text-anchor="end">${t === 0 ? '0' : (s > 0 ? '+' : '−') + fmtAxis(t)}</text>`;
+  for (const t of ticks) g += `<line x1="${padL}" x2="${padL + iw}" y1="${Y(t)}" y2="${Y(t)}" style="stroke:var(--grid)"/><text x="${padL - 8}" y="${Y(t) + 4}" text-anchor="end">${t === 0 ? '0' : fmtAxis(t)}</text>`;
   pts.forEach((p, k) => {
-    const x = padL + k * bw, tid = tip(`<div class="tt">${bucketLabel(p, tz)} · ${tzLabel()}</div><div class="tr"><span>Biến động mention ròng</span><b class="num">${p.v == null ? (p.st === 'notyet' ? 'Chưa áp dụng quy tắc' : 'Thiếu dữ liệu') : signed(p.v)}</b></div>${p.st === 'partial' ? '<div class="muted">Giờ hiện tại chưa kết thúc</div>' : ''}<div class="muted">Nguồn chưa tách lượt thêm/rút</div>`);
+    const x = padL + k * bw, tid = tip(`<div class="tt">${bucketLabel(p, tz)} · ${tzLabel()}</div><div class="tr"><span>Mention mới</span><b class="num">${p.v == null ? stLabel(p.st) : fmtInt(p.v)}</b></div>${p.st === 'partial' ? '<div class="muted">Giờ hiện tại chưa kết thúc</div>' : ''}<div class="muted">Chỉ đếm bài mới khớp watchlist</div>`);
     if (p.v == null) g += `<rect x="${x}" y="${padT}" width="${bw}" height="${ih}" fill="url(#hp)"/>`;
-    else if (p.v !== 0) { const y0 = Y(0), y1 = Y(p.v); g += `<rect x="${x + Math.min(1, bw * .15)}" y="${Math.min(y0, y1)}" width="${Math.max(1, bw - Math.min(2, bw * .3))}" height="${Math.max(1, Math.abs(y1 - y0))}" rx="${bw > 6 ? 1.5 : 0}" style="fill:${p.v > 0 ? 'var(--pos)' : 'var(--neg)'};opacity:${p.st === 'partial' ? .5 : 1}"/>`; }
+    else if (p.v > 0) g += `<rect x="${x + Math.min(1, bw * .15)}" y="${Y(p.v)}" width="${Math.max(1, bw - Math.min(2, bw * .3))}" height="${Math.max(1, Y(0) - Y(p.v))}" rx="${bw > 6 ? 1.5 : 0}" style="fill:var(--pos);opacity:${p.st === 'partial' ? .5 : 1}"/>`;
     const dd = drillFn ? drill(drillFn(k)) : '';
     g += `<rect class="hit" x="${x}" y="${padT}" width="${bw}" height="${ih}" fill="transparent" data-tip="${tid}" ${dd ? `data-drill="${dd}"` : ''}/>`;
   });
@@ -675,21 +695,6 @@ function divSVG(pts, w, H, drillFn) {
   const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 90))));
   for (let k = 0; k < n; k += every) g += `<text x="${padL + k * bw + bw / 2}" y="${H - 6}" text-anchor="middle">${n > 30 ? fDM(pts[k].t, tz) + ' ' : ''}${fTime(pts[k].t, tz)}</text>`;
   return `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}"><defs><pattern id="hp" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" style="fill:var(--hatch)"/><rect width="1.2" height="6" style="fill:var(--hatch-line)"/></pattern></defs>${g}</svg>`;
-}
-/* step line for balance (BR2) */
-function stepSVG(pts, w, H) {
-  const tz = tzOf(), n = pts.length, padL = 54, padR = 12, padT = 10, padB = 26, iw = w - padL - padR, ih = H - padT - padB;
-  const vals = pts.map(p => p.b).filter(v => v != null); let mn = Math.min(...vals), mx = Math.max(...vals);
-  const pad_ = Math.max(2, (mx - mn) * .15); mn = Math.max(0, Math.floor(mn - pad_)); mx = Math.ceil(mx + pad_);
-  const X = k => padL + k * iw / n, Y = v => padT + ih - (v - mn) / (mx - mn) * ih;
-  let g = '', d = '';
-  for (let t = 0; t <= 4; t++) { const v = mn + (mx - mn) * t / 4; g += `<line x1="${padL}" x2="${padL + iw}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--grid)"/><text x="${padL - 8}" y="${Y(v) + 4}" text-anchor="end">${fmtInt(v)}</text>`; }
-  pts.forEach((p, k) => { if (p.b == null) return; d += (d ? 'L' : 'M') + X(k) + ',' + Y(p.b) + 'L' + X(k + 1) + ',' + Y(p.b); });
-  g += `<path d="${d}" fill="none" style="stroke:var(--s1)" stroke-width="2"/>`;
-  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.floor(iw / 90))));
-  for (let k = 0; k < n; k += every) g += `<text x="${X(k)}" y="${H - 6}" text-anchor="middle">${n > 30 ? fDM(pts[k].t, tz) + ' ' : ''}${fTime(pts[k].t, tz)}</text>`;
-  pts.forEach((p, k) => { const tid = tip(`<div class="tt">Cuối khung ${bucketLabel(p, tz)}</div><div class="tr"><span>Mention hiện hành</span><b class="num">${fmtInt(p.b)}</b></div><div class="muted">= số dư trước khoảng xem + lũy kế biến động ròng</div>`); g += `<rect class="hit" x="${X(k)}" y="${padT}" width="${iw / n}" height="${ih}" fill="transparent" data-tip="${tid}"/>`; });
-  return `<svg width="${w}" height="${H}" viewBox="0 0 ${w} ${H}">${g}</svg>`;
 }
 function bars(rows, o = {}) {
   const mx = Math.max(1, ...rows.map(r => r.v || 0));
@@ -793,41 +798,42 @@ function obStep2(D) {
   ${D.topics.length >= 2 ? `<p class="note">${I('info', 16)} Một bài có thể thuộc nhiều chủ đề; số liệu từng chủ đề không cộng thành tổng.</p>` : ''}
   <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
     <div style="flex:1 1 280px"><label class="lbl" for="f-q">Tìm theo tên, từ khóa hoặc hashtag</label><input id="f-q" type="search" data-input="q" value="${esc(S.q)}" placeholder="ví dụ: kafka, #anime, bóng đá"></div>
-    <button type="button" class="btn btn-sec" data-act="customOpen" ${full ? 'disabled' : ''}>${I('plus', 16)} Tạo chủ đề riêng</button>
+    <button type="button" class="btn btn-sec" data-act="customOpen" ${full ? 'disabled' : ''}>${I('plus', 16)} Thêm chủ đề mới</button>
   </div>
   ${S.custom ? customPanel(D) : ''}
-  ${D.customTopics.length ? `<div class="grp"><h3>Chủ đề riêng của bạn</h3><div class="tgrid">${D.customTopics.map(c => { const k = D.topics.indexOf(c.id); return `<div class="tcard" style="--slot:${SLOT[Math.max(0, k)]};border-color:var(--slot)"><span class="nm"><span>${esc(c.name)}</span><span class="slotno">${k + 1}</span></span><span class="terms">${[...c.keywords, ...c.hashtags.map(h => '#' + h)].map(x => `<span class="term">${esc(x)}</span>`).join('')}</span><span class="tmeta">Bắt đầu đếm từ ${fTime(Date.parse(c.effectiveFrom), tzOf())} ${fDate(Date.parse(c.effectiveFrom), tzOf())} · quy tắc v${c.version}</span><button type="button" class="link sm" data-act="toggleTopic" data-arg="${c.id}">Bỏ chủ đề này</button></div>`; }).join('')}</div></div>` : ''}
+  ${D.customTopics.length ? `<div class="grp"><h3>Chủ đề mới bạn thêm (danh mục dùng chung)</h3><div class="tgrid">${D.customTopics.map(c => { const k = D.topics.indexOf(c.id); return `<div class="tcard" style="--slot:${SLOT[Math.max(0, k)]};border-color:var(--slot)"><span class="nm"><span>${esc(c.name)}</span><span class="slotno">${k + 1}</span></span><span class="terms">${[...c.keywords, ...c.hashtags.map(h => '#' + h)].map(x => `<span class="term">${esc(x)}</span>`).join('')}</span><span class="tmeta">Gắn từ batch xử lý sau ${fTime(Date.parse(c.effectiveFrom), tzOf())} ${fDate(Date.parse(c.effectiveFrom), tzOf())}</span><button type="button" class="link sm" data-act="toggleTopic" data-arg="${c.id}">${k >= 0 ? 'Bỏ chọn' : 'Chọn lại'}</button></div>`; }).join('')}</div></div>` : ''}
   ${list.length ? GROUPS.map(g => { const ts = list.filter(t => t.g === g); return ts.length ? `<section class="grp"><h3>${g}</h3><div class="tgrid">${ts.map(t => topicCard(t, D)).join('')}</div></section>` : ''; }).join('')
-    : `<div class="empty"><b>Không có chủ đề khớp “${esc(S.q)}”.</b><button type="button" class="btn btn-sec" data-act="customOpen" data-arg="${esc(S.q)}">Tạo chủ đề riêng với “${esc(S.q)}”</button></div>`}`;
+    : `<div class="empty"><b>Không có chủ đề khớp “${esc(S.q)}”.</b><button type="button" class="btn btn-sec" data-act="customOpen" data-arg="${esc(S.q)}">Thêm chủ đề mới với “${esc(S.q)}”</button></div>`}`;
 }
 function customPanel(D) {
-  const c = S.custom, test = (c.test || '').toLowerCase(), hits = [...c.keywords.filter(k => test && new RegExp('(^|[^\\p{L}\\p{N}])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '($|[^\\p{L}\\p{N}])', 'iu').test(test)), ...c.hashtags.filter(h => test.includes('#' + h))];
+  const c = S.custom, test = nfc((c.test || '').toLowerCase()), hits = [...c.keywords.filter(k => test && wordRe(k).test(test)), ...c.hashtags.filter(h => tagHit(c.test || '', h)).map(h => '#' + h)];
   const eff = NOW;
-  return `<section class="panel" aria-labelledby="cp-h"><div style="display:flex;justify-content:space-between;gap:12px"><h3 id="cp-h" style="font-size:17px">Tạo chủ đề riêng</h3><button type="button" class="iconbtn" data-act="customClose" aria-label="Đóng">${I('x', 16)}</button></div>
+  return `<section class="panel" aria-labelledby="cp-h"><div style="display:flex;justify-content:space-between;gap:12px"><h3 id="cp-h" style="font-size:17px">Thêm chủ đề mới vào danh mục dùng chung</h3><button type="button" class="iconbtn" data-act="customClose" aria-label="Đóng">${I('x', 16)}</button></div>
     <div class="formgrid">
       <div><label class="lbl" for="c-name">Tên chủ đề (≤ 40 ký tự)</label><input id="c-name" type="text" maxlength="40" data-input="cname" value="${esc(c.name)}" placeholder="Xe điện"></div>
       <div><label class="lbl" for="c-kw">Từ khóa / cụm từ (Enter để thêm)</label><input id="c-kw" type="text" data-key="ckw" placeholder="xe điện, electric vehicle"><div class="terms" style="margin-top:6px">${c.keywords.map((k, i) => `<span class="tchip" style="font-weight:500">${esc(k)}<button type="button" data-act="cDel" data-arg="kw:${i}" aria-label="Xóa ${esc(k)}">${I('x', 12)}</button></span>`).join('')}</div></div>
       <div><label class="lbl" for="c-tag">Hashtag (Enter để thêm)</label><input id="c-tag" type="text" data-key="ctag" placeholder="#ev"><div class="terms" style="margin-top:6px">${c.hashtags.map((k, i) => `<span class="tchip" style="font-weight:500">#${esc(k)}<button type="button" data-act="cDel" data-arg="tag:${i}" aria-label="Xóa #${esc(k)}">${I('x', 12)}</button></span>`).join('')}</div></div>
     </div>
     <p class="note">${I('info', 16)} Khớp theo từ hoặc cụm từ trọn vẹn và theo hashtag, không phân biệt hoa thường. Từ khóa giữ dấu: “xe điện” không khớp “xe dien”, hãy thêm cả hai nếu cần. Từ ngắn hoặc nhiều nghĩa có thể khớp bài không liên quan.</p>
-    <p class="callout">${I('clock', 18)} <span><b>Chủ đề riêng bắt đầu đếm từ lúc lưu: ${fTime(eff, tzOf())} ${fDate(eff, tzOf())} (${tzLabel()}).</b> Bài trước thời điểm này không được xử lý lại; biểu đồ để trống phần trước đó, không hiện 0. Chưa có ước tính khối lượng vì cần chạy quy tắc trên lịch sử.</span></p>
+    <p class="callout">${I('clock', 18)} <span><b>Chủ đề mới chỉ được gắn từ batch xử lý sau lúc lưu: ${fTime(eff, tzOf())} ${fDate(eff, tzOf())} (${tzLabel()}).</b> Chủ đề vào danh mục dùng chung, mọi người dùng đều thấy. Bài đã xử lý trước đó không được phân loại lại. Biểu đồ để trống phần chưa được phân loại, không hiện 0; event cũ đến muộn và được xử lý sau mốc này có thể rơi vào bucket trước đó (bản demo không mô phỏng trường hợp này). Chưa có ước tính khối lượng vì cần chạy quy tắc trên lịch sử.</span></p>
     <div><label class="lbl" for="c-test">Thử quy tắc với một câu mẫu</label><input id="c-test" type="text" data-input="ctest" value="${esc(c.test || '')}" placeholder="Hôm nay mình lái thử xe điện #ev"><p class="note" style="margin-top:6px">${!test ? 'Nhập câu để xem có khớp không.' : hits.length ? `<span style="color:var(--good-ink)">${I('check', 14)} Khớp: ${hits.map(esc).join(', ')}</span>` : 'Không khớp'}</p></div>
     ${c.err ? `<p class="note" style="color:var(--crit)">${esc(c.err)}</p>` : ''}
     <div style="display:flex;gap:10px;flex-wrap:wrap"><button type="button" class="btn" data-act="customSave">Lưu và chọn chủ đề</button><button type="button" class="btn btn-sec" data-act="customClose">Hủy</button></div>
   </section>`;
 }
 function obStep3(D) {
-  const sugg = [...new Set(D.topics.flatMap(id => (topic(id).tags || [])))].filter(x => !D.hashtags.includes(x)).slice(0, 8);
+  const T = D.track, isOn = id => T[id].some(iv => iv[1] == null), sugg = [...new Set(D.topics.flatMap(id => (topic(id).tags || [])))].filter(x => !T[x]).slice(0, 8);
   const w = S.wlDraft;
-  return `<div style="display:flex;flex-direction:column;gap:8px"><h2>Hashtag, watchlist và cách hiển thị</h2><p class="lead">Bước không bắt buộc. Bỏ qua sẽ giữ mặc định: không theo dõi hashtag, chưa có watchlist, 6 ngôn ngữ, ${TZ['Asia/Ho_Chi_Minh'].label}.</p></div>
-  <section class="panel"><h3 style="font-size:17px">Theo dõi hashtag <span class="muted num" style="font-weight:400">(${D.hashtags.length}/5)</span></h3>
-    <div class="terms">${D.hashtags.map(h => `<span class="tchip">#${esc(h)}<button type="button" data-act="tagDel" data-arg="${esc(h)}" aria-label="Bỏ #${esc(h)}">${I('x', 12)}</button></span>`).join('') || '<span class="muted">Chưa theo dõi hashtag nào</span>'}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:13px">Gợi ý từ chủ đề đã chọn:</span>${sugg.map(h => `<button type="button" class="chip" data-act="tagAdd" data-arg="${h}" ${D.hashtags.length >= 5 ? 'disabled' : ''}>#${h}</button>`).join('')}</div>
-    <div style="max-width:360px"><label class="lbl" for="f-tag">Thêm hashtag khác (Enter)</label><input id="f-tag" type="text" data-key="tag" placeholder="#DataEngineering" ${D.hashtags.length >= 5 ? 'disabled' : ''}><p class="note" style="margin-top:6px">Hashtag được chuẩn hóa chữ thường, ví dụ #DataEngineering → dataengineering. Hashtag lấy trực tiếp từ bài nên có số liệu từ khi dự án bắt đầu xử lý dữ liệu.</p></div>
+  return `<div style="display:flex;flex-direction:column;gap:8px"><h2>Hashtag, watchlist và cách hiển thị</h2><p class="lead">Bước không bắt buộc. Bỏ qua sẽ giữ nguyên danh sách hashtag dùng chung, chưa thêm watchlist, 6 ngôn ngữ, ${TZ['Asia/Ho_Chi_Minh'].label}.</p></div>
+  <section class="panel"><h3 style="font-size:17px">Hashtag theo dõi <span class="muted" style="font-weight:400">(danh mục dùng chung của dự án)</span></h3>
+    <div class="terms">${Object.keys(T).map(h => `<span class="tchip">#${esc(h)} <span class="muted" style="font-weight:400;font-size:12px">${isOn(h) ? 'bật từ ' + fDate(T[h][T[h].length - 1][0], tzOf()) : 'đã tắt'}</span><button type="button" data-act="${isOn(h) ? 'tagDel' : 'tagOn'}" data-arg="${esc(h)}" aria-label="${isOn(h) ? 'Tắt' : 'Bật lại'} #${esc(h)}">${I(isOn(h) ? 'x' : 'plus', 12)}</button></span>`).join('') || '<span class="muted">Chưa theo dõi hashtag nào</span>'}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><span class="muted" style="font-size:13px">Gợi ý từ chủ đề đã chọn:</span>${sugg.map(h => `<button type="button" class="chip" data-act="tagAdd" data-arg="${h}">#${h}</button>`).join('')}</div>
+    <div style="max-width:360px"><label class="lbl" for="f-tag">Thêm hashtag khác (Enter)</label><input id="f-tag" type="text" data-key="tag" placeholder="#DataEngineering"><p class="note" style="margin-top:6px">Hashtag được chuẩn hóa chữ thường, ví dụ #DataEngineering → dataengineering. Hashtag chỉ được đếm từ lúc bật: trước mốc đó biểu đồ hiện “Chưa theo dõi”, không phải 0, và lịch sử không được tính lại. Tắt chỉ dừng đếm, phần đã có vẫn xem được. Lưu xong cần chờ batch xử lý kế tiếp mới áp dụng.</p></div>
+  </section>
   </section>
   <section class="panel"><h3 style="font-size:17px">Watchlist <span class="muted" style="font-weight:400">(không bắt buộc)</span></h3>
-    <p class="note">Một bài khớp nhiều từ khóa của cùng watchlist vẫn là một mention. Trang Watchlist hiện “Biến động mention ròng” mỗi giờ và “Mention hiện hành” tính từ khi watchlist có hiệu lực.</p>
-    <div class="terms">${D.watchlists.map(x => `<span class="tchip">${esc(x.name)} · ${x.keywords.map(esc).join(', ')}<button type="button" data-act="wlDel" data-arg="${x.id}" aria-label="Xóa watchlist ${esc(x.name)}">${I('x', 12)}</button></span>`).join('')}</div>
+    <p class="note">Một bài khớp nhiều từ khóa của cùng watchlist vẫn là một mention. Trang Watchlist hiện “Mention mới” mỗi giờ, đếm bài mới khớp từ khi watchlist có hiệu lực; sửa watchlist không khớp lại lịch sử.</p>
+    <div class="terms">${D.watchlists.map(x => `<span class="tchip">${esc(x.name)} · ${x.keywords.map(esc).join(', ')}<button type="button" data-act="wlDel" data-arg="${x.id}" aria-label="Bỏ watchlist ${esc(x.name)} khỏi dashboard">${I('x', 12)}</button></span>`).join('')}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="muted" style="font-size:13px">Mẫu có sẵn:</span>${Object.values(WATCH).map(x => `<button type="button" class="chip" data-act="wlAdd" data-arg="${x.id}" ${D.watchlists.some(y => y.id === x.id) ? 'disabled' : ''}>${x.name}</button>`).join('')}</div>
     <div class="formgrid"><div><label class="lbl" for="w-name">Tên watchlist</label><input id="w-name" type="text" data-input="wname" value="${esc(w.name)}" placeholder="Thương hiệu của tôi"></div><div><label class="lbl" for="w-kw">Từ khóa (cách nhau bằng dấu phẩy)</label><input id="w-kw" type="text" data-input="wkw" value="${esc(w.kw)}" placeholder="tên thương hiệu, sản phẩm"></div></div>
     <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center"><button type="button" class="btn btn-sec" data-act="wlCreate">${I('plus', 16)} Thêm watchlist</button>
@@ -847,8 +853,8 @@ function obStep4(D) {
   const chips = D.topics.map((id, k) => `<span class="tchip" style="padding-right:10px"><i class="dot" style="background:${SLOT[k]}"></i>${esc(tName(id))}</span>`).join(' ');
   const young = D.topics.filter(id => { const t = topic(id); return t.custom || Date.parse(t.since + 'T00:00:00+07:00') > NOW - 7 * DAY; });
   const rows = [
-    ['Chủ đề & hashtag (BR1)', `Bài mới theo giờ, ${D.topics.length} đường + Top chủ đề${D.hashtags.length ? ` · ${D.hashtags.length} hashtag` : ''}`, chips, 'Sẵn sàng', 2],
-    ['Watchlist (BR2)', D.watchlists.length ? D.watchlists.map(w => `${esc(w.name)} · có hiệu lực từ ${fDate(Date.parse(w.effectiveFrom), D.timezone)}`).join('; ') : 'Chưa có watchlist, có thể tạo sau', '', D.watchlists.length ? 'Sẵn sàng' : 'Chưa có', 3],
+    ['Chủ đề & hashtag (BR1)', `Bài mới theo giờ, ${D.topics.length} đường + Top chủ đề${Object.keys(D.track).length ? ` · ${Object.keys(D.track).length} hashtag trong danh mục theo dõi (đếm từ lúc bật)` : ''}`, chips, Object.keys(D.track).some(id => JSON.stringify(D.track[id]) !== JSON.stringify(TRACK[id])) ? 'Hashtag mới chờ áp dụng' : 'Sẵn sàng', 2],
+    ['Watchlist (BR2)', D.watchlists.length ? D.watchlists.map(w => `${esc(w.name)} · đếm bài mới từ lúc tạo ${fDate(Date.parse(w.effectiveFrom), D.timezone)}`).join('; ') : 'Chưa có watchlist, có thể tạo sau', '', D.watchlists.length ? 'Sẵn sàng' : 'Chưa có', 3],
     ['Bài nổi bật (BR3)', 'Toàn tập hoặc 1 chủ đề/hashtag, xếp theo tương tác trong khoảng xem', '', 'Dữ liệu đang bổ sung', 0],
     ['Ngôn ngữ (BR4)', `${D.languages.length} ngôn ngữ${D.languages.includes('unknown') ? ', gồm unknown' : ''}`, '', 'Sẵn sàng', 3],
     ['Khung giờ hoạt động (BR5)', young.length ? `Cần ≥ 7 ngày: ${young.map(id => esc(tName(id))).join(', ')} chưa đủ, các phạm vi khác sẵn sàng` : '28 ngày, theo ' + TZ[D.timezone].label, '', young.length ? 'Một phần' : 'Sẵn sàng', 3],
@@ -856,13 +862,13 @@ function obStep4(D) {
   ];
   return `<div style="display:flex;flex-direction:column;gap:8px"><h2>Xem lại trước khi tạo dashboard</h2><p class="lead">Dashboard dựng các biểu đồ dưới đây cho lựa chọn của bạn. Thứ tự hiển thị: <b>${PERSONAS[D.persona].name}</b>.</p></div>
   <div class="review">${rows.map(r => `<div class="rrow"><b>${r[0]}</b><div style="display:flex;flex-direction:column;gap:6px">${r[1]}${r[2] ? `<div class="terms">${r[2]}</div>` : ''}</div><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="pill ${r[3] === 'Sẵn sàng' ? 'good' : 'warn'}">${r[3] === 'Sẵn sàng' ? I('check', 13) : I('alert', 13)} ${r[3]}</span>${r[4] ? `<button type="button" class="btn-ghost sm" data-act="obGo" data-arg="${r[4]}">Sửa</button>` : ''}</div></div>`).join('')}</div>
-  <p class="note">${I('info', 16)} Không có bước xử lý lại lịch sử: chủ đề và watchlist có sẵn dùng dữ liệu đã thu thập, chủ đề riêng bắt đầu đếm từ lúc lưu.</p>`;
+  <p class="note">${I('info', 16)} Không có bước xử lý lại lịch sử: chủ đề và watchlist có sẵn dùng dữ liệu đã thu thập, chủ đề riêng, hashtag và watchlist mới chỉ đếm từ lúc lưu; sau khi lưu cần chờ batch kế tiếp áp dụng.</p>`;
 }
 function viewGenerating() {
   const D = S.D;
   return `<div class="gen"><div class="brand">${LOGO} BlueskyPulse</div><h2 style="font-family:var(--f-display);font-size:32px">Đang tạo dashboard</h2>
     <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:12px">
-      <li><span style="color:var(--good-ink)">${I('check', 20)}</span> Lưu lựa chọn: ${D.topics.length} chủ đề, ${D.hashtags.length} hashtag, ${D.watchlists.length} watchlist</li>
+      <li><span style="color:var(--good-ink)">${I('check', 20)}</span> Đã lưu lựa chọn: ${D.topics.length} chủ đề, ${Object.keys(D.track).length} hashtag theo dõi, ${D.watchlists.length} watchlist · áp dụng từ batch xử lý kế tiếp</li>
       <li><span style="color:var(--good-ink)">${I('check', 20)}</span> Chuẩn bị biểu đồ cho ${D.topics.map(id => esc(tName(id))).join(', ')}</li>
       <li><span style="color:var(--good-ink)">${I('check', 20)}</span> Sắp xếp theo mục tiêu: ${PERSONAS[D.persona].name}</li>
     </ul>
@@ -885,7 +891,7 @@ function viewApp() {
     <div class="main">
       <div class="topbar"><b>${pg.l}</b>${pg.br ? `<span class="pill">${pg.br}</span>` : ''}<span class="spacer"></span>
         <span class="pill">${I('clock', 13)} Cập nhật lúc ${fTime(NOW, tzOf())} · ${tzLabel()}</span>
-        <span class="pill warn" title="Tương tác chờ thông tin bài đích chưa vào số liệu">${I('alert', 13)} Đang bổ sung thông tin bài: ${fmtInt(st.enriched)}/${fmtInt(st.likes)} lượt like (24 giờ)</span>
+        <span class="pill warn" title="Tương tác chờ thông tin bài đích chưa vào số liệu">${I('alert', 13)} Đang bổ sung thông tin bài: ${fmtInt(st.enriched)}/${fmtInt(st.total)} tương tác (24 giờ)</span>
         ${demoNote}
         <div class="user"><button type="button" data-act="menu" aria-expanded="${S.menu}" aria-haspopup="true"><span class="avatar">${esc((sel.user.name || 'B')[0].toUpperCase())}</span><span style="font-size:14px">${esc(sel.user.name || 'Bạn')}</span></button>
           ${S.menu ? `<div class="menu" role="menu"><button type="button" role="menuitem" data-act="reTopics">Chọn lại chủ đề</button><button type="button" role="menuitem" data-act="nav" data-arg="manage">Quản lý chủ đề & watchlist</button><button type="button" role="menuitem" data-act="logout">Đăng xuất</button></div>` : ''}</div>
@@ -901,18 +907,18 @@ function pOverview() {
   const sel = S.sel, tz = tzOf(), P = PERSONAS[sel.persona] || PERSONAS.content;
   const tiles = sel.topics.map((id, k) => {
     const t = topic(id), cur = series({ type: 'topic', id }, 'posts', '24h', 'hour'), all = hourly({ type: 'topic', id }, 'posts'), prev = all.slice(NH - 48, NH - 24);
-    const cv = total(cur), pv = total(prev), prevMissing = prev.some(p => p.st === 'notyet') || pv === 0;
-    const cmp = prevMissing ? 'Chưa có nền so sánh' : `${(cv - pv) / pv >= 0 ? '+' : '−'}${fmtDec(Math.abs((cv - pv) / pv) * 100, 0)}% so với 24 giờ trước`;
+    const cv = total(cur), cF = total(all.slice(NH - 25, NH - 1)), pv = total(all.slice(NH - 49, NH - 25)), prevMissing = all.slice(NH - 49, NH - 25).some(p => p.v == null) || all.slice(NH - 25, NH - 1).some(p => p.v == null) || pv === 0;
+    const cmp = prevMissing ? 'Chưa có nền so sánh' : `${(cF - pv) / pv >= 0 ? '+' : '−'}${fmtDec(Math.abs((cF - pv) / pv) * 100, 0)}% so với 24 giờ trước (chỉ tính giờ đã trọn)`;
     CH['kp-' + id] = w => sparkSVG(cur, SLOT[k], w, 40);
     return `<button type="button" class="kpi" data-act="nav" data-arg="topics" data-params='${esc(JSON.stringify({ topic: id }))}'><span class="k-l"><i class="dot" style="background:${SLOT[k]}"></i><span>${esc(t.name)}</span></span>
-      <span class="k-v">${t.custom && cv === 0 ? '–' : fmtInt(cv)}</span><span class="k-s">Bài mới · 24 giờ${t.custom ? ` · đếm từ ${fTime(Date.parse(t.effectiveFrom), tz)}` : ''}</span>
+      <span class="k-v">${t.custom && cv === 0 ? '–' : fmtInt(cv)}</span><span class="k-s">Bài mới · 24 giờ (gồm giờ chưa trọn)${t.custom ? ` · đếm từ ${fTime(Date.parse(t.effectiveFrom), tz)}` : ''}</span>
       <span class="chart" data-chart="kp-${id}" style="height:40px;min-height:40px"></span><span class="k-s">${cmp} ${prevMissing ? '' : '<span class="pill prop" style="font-size:11px;padding:0 6px">Đề xuất</span>'}</span></button>`;
   }).join('');
   const W = {};
   // BR1
   const ser = sel.topics.map((id, k) => ({ key: id, label: tName(id), color: SLOT[k], pts: series({ type: 'topic', id }, 'posts', '24h', 'hour') }));
   W.topics = card({ id: 'ov-br1', title: 'Bài mới theo giờ', sub: `Bài mới / giờ · ${sel.topics.length} chủ đề · 24 giờ qua`, pills: [pillPartial()], legend: legend(ser.map(s => ({ c: s.color, l: s.label }))),
-    body: chartDiv('ov-br1', 240, 'Đường bài mới theo giờ của các chủ đề đã chọn', w => lineSVG({ series: ser, unit: 'Bài mới', labels: w > 520, drill: k => ({ kind: 'bucket', ent: { type: 'topic', id: sel.topics[0] }, t: ser[0].pts[k].t, dur: HOUR }) }, w, 240)),
+    body: chartDiv('ov-br1', 240, 'Đường bài mới theo giờ của các chủ đề đã chọn', w => lineSVG({ series: ser, unit: 'Bài mới', labels: w > 520, drill: k => ({ kind: 'bucket', ent: { type: 'topic', id: sel.topics[0] }, all: sel.topics.map((id, i) => ({ e: { type: 'topic', id }, l: tName(id), v: ser[i].pts[k].v })), t: ser[0].pts[k].t, dur: HOUR }) }, w, 240)),
     table: table([{ k: 'b', l: 'Khung giờ' }, ...ser.map((s, i) => ({ k: 's' + i, l: esc(s.label), n: 1 }))], ser[0].pts.map((p, r) => ({ b: bucketLabel(p, tz), ...Object.fromEntries(ser.map((s, i) => ['s' + i, s.pts[r].v == null ? 'Thiếu dữ liệu' : fmtInt(s.pts[r].v)])) }))),
     more: more('topics'), foot: 'Một bài thuộc nhiều chủ đề được tính một lần trong từng chủ đề; không cộng các đường thành tổng.' });
   // BR3
@@ -920,21 +926,21 @@ function pOverview() {
   W.posts = card({ id: 'ov-br3', title: 'Bài nổi bật trong chủ đề của bạn', sub: 'Score = like + repost + reply + quote phát sinh trong 24 giờ qua', pills: [pillPending('24h')], body: `<div class="posts">${ps.map(p => postCard(p, { compact: 1 })).join('')}</div>`, more: more('posts', { topic: sel.topics[0] }) });
   // BR4
   const la = sel.languages.map(id => langAgg(id, '24h')).sort((a, b) => b.posts - a.posts);
-  const unk = langAgg('unknown', '24h').posts / LANGS.reduce((s, l) => s + langAgg(l.id, '24h').posts, 0);
-  W.languages = card({ id: 'ov-br4', title: 'Bài mới theo ngôn ngữ', sub: 'Bài mới · 24 giờ · toàn tập (trang này không lọc theo chủ đề)', body: bars(la.map(l => ({ l: l.label, v: l.posts })), { unit: 'Bài mới' }), more: more('languages'), foot: `Tỷ lệ bài không khai báo ngôn ngữ (unknown): ${fmtPct(unk, 1)}.` });
+  const unkA = LANGS.reduce((s, l) => s + langAgg(l.id, '24h').active, 0), unk = unkA ? langAgg('unknown', '24h').active / unkA : null;
+  W.languages = card({ id: 'ov-br4', title: 'Bài mới theo ngôn ngữ', sub: 'Bài mới · 24 giờ · toàn tập (trang này không lọc theo chủ đề)', body: bars(la.map(l => ({ l: l.label, v: l.posts })), { unit: 'Bài mới' }), more: more('languages'), foot: `Tỷ lệ unknown trong bài có hoạt động: ${unk == null ? 'Chưa đủ dữ liệu' : fmtPct(unk, 1)}.` });
   // BR5
   const hid = sel.topics.find(id => { const t = topic(id); return !t.custom && Date.parse(t.since + 'T00:00:00+07:00') <= NOW - 7 * DAY; });
   W.hours = hid ? card({ id: 'ov-br5', title: `Khung giờ hoạt động · ${tName(hid)}`, sub: 'Bài mới trung bình mỗi lần quan sát đủ · 28 ngày · ' + tzLabel(), body: heatGrid(heat({ type: 'topic', id: hid }, 28, tz, 'posts'), true), more: more('hours', { topic: hid }) })
     : card({ id: 'ov-br5', title: 'Khung giờ hoạt động', pills: false, body: `<div class="empty"><b>Chưa đủ 7 ngày dữ liệu</b><span>Các chủ đề đã chọn chưa có đủ 7 ngày quan sát để tính khung giờ.</span></div>` });
   // BR6
   const aid = sel.topics[0], as = authorStats(aid, '24h').sort((a, b) => b.inter - a.inter || (a.did < b.did ? -1 : 1)).slice(0, 5);
-  W.authors = card({ id: 'ov-br6', title: `Tác giả nhận nhiều tương tác · ${tName(aid)}`, sub: 'Tương tác mới nhận được · 24 giờ · đã loại tự tương tác', body: bars(as.map(a => ({ l: a.name + ' @' + a.handle, v: a.inter })), { unit: 'Tương tác mới' }), more: more('authors', { topic: aid }) });
+  W.authors = card({ id: 'ov-br6', title: `Tác giả nhận nhiều tương tác · ${tName(aid)}`, sub: 'Tương tác mới nhận được · 24 giờ · đã loại tự tương tác', body: bars(as.map(a => ({ l: who(a), v: a.inter })), { unit: 'Tương tác mới' }), more: more('authors', { topic: aid }) });
   // BR2
   if (sel.watchlists.length) {
-    const wl = sel.watchlists[0], pts = watchHourly(wl).slice(NH - 24).map(p => ({ ...p, dur: HOUR })), bal = watchBalance(wl, NH - 24);
-    W.watchlist = card({ id: 'ov-br2', title: `Watchlist ${esc(wl.name)}`, sub: 'Biến động mention ròng / giờ · 24 giờ qua', pills: [pillPartial()],
-      body: `<div style="display:flex;gap:16px;align-items:baseline;flex-wrap:wrap"><span class="kpi" style="border:0;padding:0;cursor:default"><span class="k-s">Mention hiện hành</span><span class="k-v">${bal == null ? '–' : fmtInt(bal + total(pts))}</span></span><span class="k-s muted">${bal == null ? 'Chưa xác nhận số dư đầu kỳ' : 'tính từ ' + fDate(Date.parse(wl.effectiveFrom), tz)}</span></div>${chartDiv('ov-br2', 160, 'Biến động mention ròng', w => divSVG(pts, w, 160))}`, more: more('watchlist', { watchlist: wl.id }) });
-  } else W.watchlist = card({ id: 'ov-br2', title: 'Watchlist', pills: false, body: `<div class="empty"><b>Chưa có watchlist</b><span>Theo dõi tên thương hiệu hoặc từ khóa để xem biến động mention.</span><button type="button" class="btn btn-sec" data-act="nav" data-arg="watchlist">Tạo watchlist</button></div>` });
+    const wl = sel.watchlists[0], pts = watchHourly(wl).slice(NH - 24).map(p => ({ ...p, dur: HOUR }));
+    W.watchlist = card({ id: 'ov-br2', title: `Watchlist ${esc(wl.name)}`, sub: 'Mention mới / giờ · 24 giờ qua', pills: [pillPartial()],
+      body: `<div style="display:flex;gap:16px;align-items:baseline;flex-wrap:wrap"><span class="kpi" style="border:0;padding:0;cursor:default"><span class="k-s">Mention mới</span><span class="k-v">${fmtInt(total(pts))}</span></span><span class="k-s muted">bằng tổng các cột · quy tắc có hiệu lực từ ${fDate(Date.parse(wl.effectiveFrom), tz)}</span></div>${chartDiv('ov-br2', 160, 'Mention mới theo giờ', w => colSVG(pts, w, 160))}`, more: more('watchlist', { watchlist: wl.id }) });
+  } else W.watchlist = card({ id: 'ov-br2', title: 'Watchlist', pills: false, body: `<div class="empty"><b>Chưa có watchlist</b><span>Theo dõi tên thương hiệu hoặc từ khóa để xem số mention mới.</span><button type="button" class="btn btn-sec" data-act="nav" data-arg="watchlist">Tạo watchlist</button></div>` });
   PAGE_HTML = header(`Chào ${esc(sel.user.name || 'bạn')}`, 'Diễn biến các chủ đề bạn chọn, kèm bài và tác giả làm căn cứ.', `<b>${sel.topics.length} chủ đề</b> · 24 giờ qua · ${tzLabel()} · trong dữ liệu đã thu thập · thứ tự theo mục tiêu “${P.name}”`)
     + `<div class="kpis">${tiles}</div>` + `<div class="grid2">${P.order.map(k => W[k]).join('')}</div>`;
 }
@@ -942,73 +948,73 @@ function pOverview() {
 /* ---------- BR1 ---------- */
 function pTopics() {
   const f = S.f.topics, sel = S.sel, tz = tzOf();
-  if (!f.labels) f.labels = f.mode === 'topic' ? sel.topics.slice() : sel.hashtags.slice(0, 5);
-  const pool_ = f.mode === 'topic' ? [...TOPICS.map(t => t.id), ...sel.customTopics.map(c => c.id)] : TAGS.map(g => g.id);
-  const slotFor = id => { const base = f.mode === 'topic' ? sel.topics : sel.hashtags; const k = base.indexOf(id); return k >= 0 ? SLOT[k] : SLOT[(base.length + f.labels.filter(x => !base.includes(x)).indexOf(id)) % 5]; };
+  if (!f.labels) f.labels = f.mode === 'topic' ? sel.topics.slice() : tagsOn().slice(0, 5);
+  const pool_ = f.mode === 'topic' ? [...TOPICS.map(t => t.id), ...sel.customTopics.map(c => c.id)] : tagsAll();
+  const slotFor = id => { const base = f.mode === 'topic' ? sel.topics : tagsAll(); const k = base.indexOf(id); return k >= 0 ? SLOT[k] : SLOT[(base.length + f.labels.filter(x => !base.includes(x)).indexOf(id)) % 5]; };
   const E = id => f.mode === 'topic' ? { type: 'topic', id } : { type: 'tag', id };
-  const nm = id => f.mode === 'topic' ? tName(id) : '#' + id;
+  const nm = id => f.mode === 'topic' ? tName(id) : '#' + id + (tagOpen(id) ? '' : ' (đã tắt)');
   const bucket = f.win === '1h' ? 'minute' : f.bucket === 'minute' && f.win === '7d' ? 'hour' : f.bucket;
   const ser = f.labels.map(id => ({ key: id, label: nm(id), color: slotFor(id), pts: series(E(id), 'posts', f.win, bucket) }));
-  const tops = pool_.map(id => ({ id, v: total(series(E(id), 'posts', f.win, 'hour')) })).sort((a, b) => b.v - a.v || (a.id < b.id ? -1 : 1)).slice(0, f.topN);
+  const tops = pool_.filter(id => f.mode === 'topic' || series(E(id), 'posts', f.win, 'hour').some(p => p.st !== 'notrack')).map(id => ({ id, v: total(series(E(id), 'posts', f.win, 'hour')) })).sort((a, b) => b.v - a.v || (a.id < b.id ? -1 : 1)).slice(0, f.topN);
   const fb = `<div class="fbar">${seg('Chế độ', 'tMode', [{ v: 'topic', l: 'Chủ đề' }, { v: 'tag', l: 'Hashtag' }], f.mode)}
     ${seg('Thời gian', 'tWin', [{ v: '1h', l: '1 giờ' }, { v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }, { v: 'custom', l: 'Tùy chọn', dis: 'Bản demo chưa mở chọn ngày' }], f.win)}
     ${seg('Độ chi tiết', 'tBucket', [{ v: 'minute', l: 'Phút', dis: f.win === '7d' ? 'Phút chỉ dùng cho khoảng ≤ 24 giờ' : '' }, { v: 'hour', l: 'Giờ', dis: f.win === '1h' ? 'Khoảng 1 giờ chỉ có 1 khung giờ' : '' }], bucket)}
     ${seg('Top N', 'tTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }, { v: 20, l: '20' }], f.topN)}</div>`;
   const chips = `<div class="fgrp"><span>${f.mode === 'topic' ? 'Chủ đề trên biểu đồ' : 'Hashtag trên biểu đồ'} (tối đa 5, bấm Top N để thêm)</span><div class="terms">${f.labels.map(id => `<span class="tchip"><i class="dot" style="background:${slotFor(id)}"></i>${esc(nm(id))}<button type="button" data-act="tLabelDel" data-arg="${esc(id)}" aria-label="Bỏ ${esc(nm(id))}">${I('x', 12)}</button></span>`).join('') || '<span class="muted">Chưa chọn nhãn nào; bấm một hàng ở Top N.</span>'}</div></div>`;
   const kpis = `<div class="kpis">${ser.map(s => `<div class="kpi" style="cursor:default"><span class="k-l"><i class="dot" style="background:${s.color}"></i><span>${esc(s.label)}</span></span><span class="k-v">${fmtInt(total(s.pts))}</span><span class="k-s">Bài mới · ${WIN[f.win].l}</span></div>`).join('')}</div>`;
-  const line = card({ id: 'br1-line', title: 'Bài mới theo thời gian', sub: `Bài mới / ${bucket === 'hour' ? 'giờ' : 'phút'} · ${WIN[f.win].l} · ${tzLabel()}`, pills: [pillPartial(), pillGap(f.win)], legend: legend(ser.map(s => ({ c: s.color, l: s.label }))),
+  const offL = f.mode === 'topic' ? f.labels.filter(id => topic(id) && topic(id).enabled === false) : [];
+  const line = card({ id: 'br1-line', title: 'Bài mới theo thời gian', sub: `Bài mới / ${bucket === 'hour' ? 'giờ' : 'phút'} · ${WIN[f.win].l} · ${tzLabel()}`, pills: [pillPartial(), pillGap(f.win), ...offL.map(id => `<span class="pill gap">${esc(tName(id))} đã tắt từ ${fTime(Date.parse(topic(id).offAt), tz)} ${fDate(Date.parse(topic(id).offAt), tz)}: không còn phân loại bài mới</span>`)], legend: legend(ser.map(s => ({ c: s.color, l: s.label }))),
     body: ser.length ? chartDiv('br1-line', 300, 'Đường bài mới theo thời gian', w => lineSVG({ series: ser, unit: 'Bài mới', labels: w > 560, drill: k => ({ kind: 'bucket', ent: E(f.labels[0]), label: nm(f.labels[0]), all: f.labels.map(id => ({ e: E(id), l: nm(id), v: ser.find(s => s.key === id).pts[k].v })), t: ser[0].pts[k].t, dur: ser[0].pts[k].dur }) }, w, 300)) : '<div class="empty">Chọn ít nhất một nhãn.</div>',
-    table: ser.length ? table([{ k: 'b', l: 'Khung' }, ...ser.map((s, i) => ({ k: 's' + i, l: esc(s.label), n: 1 }))], ser[0].pts.slice(-48).map((p, r0) => { const r = ser[0].pts.length - Math.min(48, ser[0].pts.length) + r0; return { b: bucketLabel(p, tz), ...Object.fromEntries(ser.map((s, i) => ['s' + i, s.pts[r].v == null ? (s.pts[r].st === 'notyet' ? 'Chưa áp dụng quy tắc' : 'Thiếu dữ liệu') : fmtInt(s.pts[r].v)])) }; })) : '',
+    table: ser.length ? table([{ k: 'b', l: 'Khung' }, ...ser.map((s, i) => ({ k: 's' + i, l: esc(s.label), n: 1 }))], ser[0].pts.slice(-48).map((p, r0) => { const r = ser[0].pts.length - Math.min(48, ser[0].pts.length) + r0; return { b: bucketLabel(p, tz), ...Object.fromEntries(ser.map((s, i) => ['s' + i, s.pts[r].v == null ? stLabel(s.pts[r].st) : fmtInt(s.pts[r].v)])) }; })) : '',
     foot: 'Đếm bài mới (post-create) theo thời điểm sự kiện; sửa/xóa bài không làm tăng/giảm số này. Đường thể hiện diễn biến lượng bài, chưa phải phát hiện xu hướng. Bấm một khung để xem bài làm căn cứ.' });
   const bar = card({ id: 'br1-top', title: `Top ${f.topN} ${f.mode === 'topic' ? 'chủ đề' : 'hashtag'} theo số bài mới`, sub: `Tổng bài mới trong ${WIN[f.win].l}; bấm để thêm vào biểu đồ`,
     body: bars(tops.map(r => ({ l: nm(r.id), v: r.v, act: 'tLabelAdd', arg: r.id, on: f.labels.includes(r.id), dot: f.labels.includes(r.id) ? slotFor(r.id) : '' })), { unit: 'Bài mới' }),
     table: table([{ k: 'r', l: '#' }, { k: 'l', l: 'Nhãn' }, { k: 'v', l: 'Bài mới', n: 1 }], tops.map((r, i) => ({ r: i + 1, l: esc(nm(r.id)), v: fmtInt(r.v) }))),
     foot: 'Không cộng các nhãn thành tổng toàn tập vì một bài có thể mang nhiều nhãn.' });
   PAGE_HTML = header('Chủ đề & hashtag', 'Chủ đề/hashtag nào có nhiều bài mới, số bài thay đổi thế nào theo thời gian?', `<b>${f.mode === 'topic' ? 'Chủ đề' : 'Hashtag'}</b> · ${f.labels.map(esc).map(x => f.mode === 'tag' ? '#' + x : esc(tName(x))).join(', ') || 'chưa chọn'} · ${WIN[f.win].l} · theo ${bucket === 'hour' ? 'giờ' : 'phút'} · ${tzLabel()}`,
-    `<p class="applied">Trang này không lọc theo ngôn ngữ vì nguồn số liệu BR1 không giữ ngôn ngữ.</p>`)
+    `<p class="applied">Trang này không lọc theo ngôn ngữ vì nguồn số liệu BR1 không giữ ngôn ngữ.${f.mode === 'tag' ? ' Hashtag chỉ đếm từ lúc bật theo dõi; trước mốc đó hiện “Chưa theo dõi”, không phải 0. Top N chỉ gồm hashtag trong danh mục theo dõi.' : ''}</p>`)
     + fb + chips + kpis + `<div class="split">${line}${bar}</div>`
-    + `<div class="grid3">${card({ id: 'br1-prop', title: 'Tăng trưởng và phát hiện xu hướng', pills: [pillProp('Đề xuất · chưa chốt công thức')], body: '<p class="muted">Công thức đề xuất: so với kỳ trước cùng độ dài, cùng phạm vi và độ phủ (ví dụ 10 → 15 = +50%). Kỳ trước bằng 0 hiện “Chưa có nền so sánh”. Số tác giả khác nhau cũng chưa có trong nguồn hiện tại.</p>' })}</div>`;
+    + `<div class="grid3">${card({ id: 'br1-prop', title: 'Tăng trưởng và phát hiện xu hướng', pills: [pillProp('Đề xuất · chưa chốt công thức')], body: '<p class="muted">Công thức đề xuất: so với baseline là trung bình cùng khung của 24 giờ/7 ngày trước, cùng phạm vi và độ phủ (ví dụ 10 → 15 = +50%). Giờ cuối chưa trọn không tính; kỳ trước có khoảng hở hoặc bằng 0 hiện “Chưa có nền so sánh”. Số tác giả khác nhau cũng chưa có trong nguồn hiện tại.</p>' })}</div>`;
 }
 
 /* ---------- BR2 ---------- */
 function pWatch() {
   const f = S.f.watch, sel = S.sel, tz = tzOf();
   if (!sel.watchlists.length) {
-    PAGE_HTML = header('Watchlist', 'Số mention của watchlist đang tăng hay giảm, hiện còn bao nhiêu mention trong tập đã theo dõi?', '') + `<div class="empty"><b>Bạn chưa có watchlist</b><span>Thêm watchlist ở Quản lý chủ đề & watchlist, hoặc dùng mẫu có sẵn.</span><div style="display:flex;gap:8px;flex-wrap:wrap">${Object.values(WATCH).map(w => `<button type="button" class="btn btn-sec" data-act="wlQuick" data-arg="${w.id}">Thêm ${w.name}</button>`).join('')}</div></div>`;
+    PAGE_HTML = header('Watchlist', 'Có bao nhiêu bài mới nhắc watchlist, và số đó thay đổi thế nào theo thời gian?', '') + `<div class="empty"><b>Bạn chưa có watchlist</b><span>Thêm watchlist ở Quản lý chủ đề & watchlist, hoặc dùng mẫu có sẵn.</span><div style="display:flex;gap:8px;flex-wrap:wrap">${Object.values(WATCH).map(w => `<button type="button" class="btn btn-sec" data-act="wlQuick" data-arg="${w.id}">Thêm ${w.name}</button>`).join('')}</div></div>`;
     return;
   }
   const wl = sel.watchlists.find(w => w.id === f.id) || sel.watchlists[0], info = watchInfo(wl), h = f.win === '7d' ? 168 : 24;
-  const pts = watchHourly(wl).slice(NH - h).map(p => ({ ...p, dur: HOUR })), bal0 = watchBalance(wl, NH - h);
-  let run = bal0; const stepPts = pts.map(p => { if (run != null && p.v != null) run += p.v; return { ...p, b: run }; });
-  const net = total(pts), neg = pts.filter(p => p.v < 0).length;
-  const matches = allPosts(sel).filter(p => info.keywords.some(k => p.text.toLowerCase().includes(k))).sort((a, b) => b.created - a.created).slice(0, 6);
+  const pts = watchHourly(wl).slice(NH - h).map(p => ({ ...p, dur: HOUR })), sum = total(pts), eff = Date.parse(info.effectiveFrom);
+  const peak = pts.filter(p => p.v != null).sort((a, b) => b.v - a.v)[0];
+  const done = p => { const b = pts.find(q => p.created >= q.t && p.created < q.t + HOUR); return !!b && b.v != null; }, matches = allPosts(sel).filter(p => done(p) && kwHit(p.text, info.keywords)).sort((a, b) => b.created - a.created).slice(0, 6);
   const fb = `<div class="fbar">${seg('Watchlist', 'wSel', sel.watchlists.map(w => ({ v: w.id, l: w.name })), wl.id)}${seg('Thời gian', 'wWin', [{ v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }], f.win)}${seg('Độ chi tiết', 'wB', [{ v: 'hour', l: 'Giờ' }, { v: 'minute', l: 'Phút', dis: 'Bản demo chỉ dựng theo giờ' }], 'hour')}</div>`;
   const kpi = `<div class="kpis">
-    <div class="kpi" style="cursor:default"><span class="k-l">Mention hiện hành</span><span class="k-v">${bal0 == null ? '–' : fmtInt(run)}</span><span class="k-s">${bal0 == null ? 'Chưa xác nhận số dư đầu kỳ (quy tắc v' + info.version + ' từ ' + fDate(Date.parse(info.effectiveFrom), tz) + ' không xử lý lại lịch sử); chỉ hiển thị biến động' : 'Tính từ khi watchlist có hiệu lực ' + fDate(Date.parse(info.effectiveFrom), tz)}</span></div>
-    <div class="kpi" style="cursor:default"><span class="k-l">Biến động mention ròng</span><span class="k-v">${signed(net)}</span><span class="k-s">${WIN[f.win].l} · ${neg} giờ có biến động âm</span></div>
-    <div class="kpi" style="cursor:default"><span class="k-l">Quy tắc</span><span class="k-v" style="font-size:20px">v${info.version}</span><span class="k-s">${info.keywords.map(k => `<span class="term">${esc(k)}</span>`).join(' ')}</span></div></div>`;
-  const div = card({ id: 'br2-div', title: 'Biến động mention ròng', sub: `Thêm − rút mỗi giờ · ${WIN[f.win].l} · ${tzLabel()}`, pills: [pillPartial(), pillGap(f.win)],
-    legend: legend([{ c: 'var(--pos)', l: 'Tăng ròng' }, { c: 'var(--neg)', l: 'Giảm ròng (bài sửa thành không khớp hoặc bị xóa)' }]),
-    body: chartDiv('br2-div', 260, 'Cột biến động mention ròng quanh mốc 0', w => divSVG(pts, w, 260, k => ({ kind: 'watch', wl, t: pts[k].t, v: pts[k].v }))),
-    table: table([{ k: 'b', l: 'Khung giờ' }, { k: 'v', l: 'Biến động ròng', n: 1 }], pts.slice().reverse().map(p => ({ b: bucketLabel(p, tz), v: p.v == null ? 'Thiếu dữ liệu' : signed(p.v) }))),
-    foot: 'Một giờ có 10 lượt thêm và 8 lượt rút hiện +2, không phải 10. Nguồn hiện chưa tách riêng lượt thêm/rút nên chưa vẽ cột chồng thêm/rút.' });
-  const step = bal0 == null ? card({ id: 'br2-step', title: 'Mention hiện hành theo thời gian', pills: false, body: `<div class="empty"><b>Chưa có số dư đầu kỳ đã xác nhận</b><span>Đường bậc thang chỉ bật khi biết số dư trước khoảng xem; không mặc định bắt đầu từ 0.</span></div>` })
-    : card({ id: 'br2-step', title: 'Mention hiện hành theo thời gian', sub: `Số dư trước khoảng xem ${fmtInt(bal0)} + lũy kế biến động`, body: chartDiv('br2-step', 200, 'Đường bậc thang mention hiện hành', w => stepSVG(stepPts, w, 200)) });
-  const ev = card({ id: 'br2-ev', title: 'Bài khớp watchlist gần đây', sub: 'Lý do khớp được tô sáng', pills: false, body: matches.length ? `<div class="posts">${matches.map(p => postCard(p, { kws: info.keywords })).join('')}</div>` : '<div class="empty">Chưa có bài khớp trong mẫu demo.</div>' });
-  const alert = card({ id: 'br2-alert', title: 'Cảnh báo', pills: [pillProp('Giai đoạn sau')], body: `<p class="muted">Trước khi bật cần chốt chỉ số kích hoạt (số lượt thêm mention, không dùng biến động ròng), baseline, ngưỡng tuyệt đối/tương đối, khoảng nghỉ và bài làm căn cứ. Ví dụ quy tắc giả định: ≥ 10 lượt thêm/giờ và ≥ 2 lần baseline.</p><div class="formgrid" aria-disabled="true">${['Cửa sổ đánh giá', 'Baseline', 'Ngưỡng', 'Khoảng nghỉ'].map((x, i) => `<div><label class="lbl" for="al-${i}">${x}</label><input id="al-${i}" type="text" disabled placeholder="Chưa bật"></div>`).join('')}</div>` });
-  PAGE_HTML = header('Watchlist', 'Số mention của watchlist đang tăng hay giảm, hiện còn bao nhiêu mention trong tập đã theo dõi?', `<b>${esc(wl.name)}</b> · ${WIN[f.win].l} · theo giờ · ${tzLabel()}`,
-    `<p class="applied">Mention là một bài khớp watchlist theo quy tắc từ khóa; khớp nhiều từ khóa vẫn là một mention, và chưa chứng minh bài nói đúng về thương hiệu.</p>`) + fb + kpi + `<div class="split">${div}${step}</div><div class="grid2">${ev}${alert}</div>`;
+    <div class="kpi" style="cursor:default"><span class="k-l">Mention mới</span><span class="k-v">${fmtInt(sum)}</span><span class="k-s">${WIN[f.win].l} · bằng tổng các cột${pts.some(p => p.v == null) ? ' · khung chưa áp dụng hoặc thiếu dữ liệu không có cột' : ''}${pts.some(p => p.st === 'partial') ? ' · gồm giờ chưa trọn' : ''}</span></div>
+    <div class="kpi" style="cursor:default"><span class="k-l">Giờ nhiều nhất</span><span class="k-v">${peak ? fmtInt(peak.v) : '–'}</span><span class="k-s">${peak ? bucketLabel(peak, tz) : 'Chưa đủ dữ liệu'}</span></div>
+    <div class="kpi" style="cursor:default"><span class="k-l">Quy tắc</span><span class="k-v" style="font-size:20px">${info.enabled === false ? 'Đã tắt' : 'Đang bật'}</span><span class="k-s">${info.keywords.map(k => `<span class="term">${esc(k)}</span>`).join(' ')} · cập nhật lúc ${fDate(Date.parse(info.updatedAt || info.effectiveFrom), tz)}; sửa không khớp lại bài đã xử lý</span></div></div>`;
+  const div = card({ id: 'br2-div', title: 'Mention mới theo giờ', sub: `Bài mới khớp watchlist mỗi giờ · ${WIN[f.win].l} · ${tzLabel()}`, pills: [pillPartial(), pillGap(f.win)],
+    legend: legend([{ c: 'var(--pos)', l: 'Mention mới' }]),
+    body: chartDiv('br2-div', 260, 'Cột mention mới theo giờ', w => colSVG(pts, w, 260, k => ({ kind: 'watch', wl, t: pts[k].t, v: pts[k].v }))),
+    table: table([{ k: 'b', l: 'Khung giờ' }, { k: 'v', l: 'Mention mới', n: 1 }], pts.slice().reverse().map(p => ({ b: bucketLabel(p, tz), v: p.v == null ? stLabel(p.st) : fmtInt(p.v) }))),
+    foot: 'Đếm bài mới (post-create) khớp từ khóa theo thời điểm sự kiện; sửa hoặc xóa bài không làm số này giảm. Không có số dư hay mention hiện hành. Bấm một cột để xem bài khớp trong đúng giờ đó.' });
+  const ev = card({ id: 'br2-ev', title: 'Bài khớp watchlist trong khoảng xem', sub: `Chỉ bài trong các khung đã được xử lý bằng quy tắc này · khớp theo từ nguyên vẹn`, pills: false, body: matches.length ? `<div class="posts">${matches.map(p => postCard(p, { kws: info.keywords })).join('')}</div>` : '<div class="empty">Chưa có bài khớp trong mẫu demo.</div>' });
+  const alert = card({ id: 'br2-alert', title: 'Cảnh báo', pills: [pillProp('Giai đoạn sau')], body: `<p class="muted">Trước khi bật cần chốt chỉ số kích hoạt (số mention mới), baseline, ngưỡng tuyệt đối/tương đối, khoảng nghỉ và bài làm căn cứ. Ví dụ quy tắc giả định: ≥ 10 mention mới/giờ và ≥ 2 lần baseline.</p><div class="formgrid" aria-disabled="true">${['Cửa sổ đánh giá', 'Baseline', 'Ngưỡng', 'Khoảng nghỉ'].map((x, i) => `<div><label class="lbl" for="al-${i}">${x}</label><input id="al-${i}" type="text" disabled placeholder="Chưa bật"></div>`).join('')}</div>` });
+  PAGE_HTML = header('Watchlist', 'Có bao nhiêu bài mới nhắc watchlist, và số đó thay đổi thế nào theo thời gian?', `<b>${esc(wl.name)}</b> · ${WIN[f.win].l} · theo giờ · ${tzLabel()}`,
+    `<p class="applied">Mention là một bài mới khớp watchlist theo quy tắc từ khóa; khớp nhiều từ khóa vẫn là một mention, và chưa chứng minh bài nói đúng về thương hiệu. Chỉ tính bài mới (create-only).</p>`)
+    + fb + kpi + `<div class="grid2">${div}${ev}</div><div class="grid2">${alert}</div>`;
 }
 
 /* ---------- BR3 ---------- */
 function score(c, w) { return w.like * c.like + w.repost * c.repost + w.reply * c.reply + w.quote * c.quote; }
-function rankPosts(list, from, to, w) { return list.map(p => { const c = countIn(p, from, to); return { p, c, s: score(c, w), tot: c.like + c.repost + c.reply + c.quote }; }).filter(r => r.tot > 0).sort((a, b) => b.s - a.s || (a.p.uri < b.p.uri ? -1 : 1)); }
+function countTracked(p, from, to, id) { const c = { like: 0, repost: 0, reply: 0, quote: 0, self: 0 }; for (const [a, b] of TRACK[id] || []) { const lo = Math.max(from, a), hi = Math.min(to, b == null ? Infinity : b); if (hi > lo) { const x = countIn(p, lo, hi); for (const k in c) c[k] += x[k]; } } return c; }
+function rankPosts(list, from, to, w, cnt) { return list.map(p => { const c = (cnt || countIn)(p, from, to); return { p, c, s: score(c, w), tot: c.like + c.repost + c.reply + c.quote }; }).filter(r => r.tot > 0).sort((a, b) => b.s - a.s || (a.p.uri < b.p.uri ? -1 : 1)); }
 const TYPES = [['like', 'Like', 'var(--s1)'], ['repost', 'Repost', 'var(--s2)'], ['reply', 'Reply', 'var(--s3)'], ['quote', 'Quote', 'var(--s4)']];
 function postCard(r, o = {}) {
   const p = r.p || r, c = r.c, tz = tzOf();
-  let txt = esc(p.text); if (o.kws) for (const k of o.kws) txt = txt.replace(new RegExp(k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), m => `<mark>${m}</mark>`);
-  const why = [...(o.kws ? o.kws.filter(k => p.text.toLowerCase().includes(k)) : [p.kw]), ...p.tags.map(t => '#' + t)];
-  return `<article class="post"><div class="who"><b>${esc(p.author.name)}</b><span class="muted">@${esc(p.author.handle)}</span><span class="muted">· ${fTime(p.created, tz)} ${fDM(p.created, tz)} · ${p.lang}</span></div>
+  let txt = esc(nfc(p.text)); if (o.kws) for (const k of o.kws) txt = txt.replace(new RegExp(wordRe(k).source, 'giu'), m => `<mark>${m}</mark>`);
+  const why = [...(o.kws ? o.kws.filter(k => kwHit(p.text, [k])) : [p.kw]), ...p.tags.map(t => '#' + t)];
+  return `<article class="post"><div class="who">${p.author.noProfile ? `<b class="mono" style="overflow-wrap:anywhere">${esc(p.author.did)}</b><span class="muted">chưa lấy được hồ sơ, hiển thị DID</span>` : `<b>${esc(p.author.name)}</b><span class="muted">@${esc(p.author.handle)}</span>`}<span class="muted">· ${fTime(p.created, tz)} ${fDM(p.created, tz)} · ${p.lang}</span></div>
     <p class="txt">${txt}</p>
     ${c ? `<div class="cnt num">${TYPES.map(([k, l]) => `<span>${l} <b>${fmtInt(c[k])}</b></span>`).join('')}${r.s != null ? `<span>Score <b>${fmtDec(r.s, r.s % 1 ? 1 : 0)}</b></span>` : ''}${c.self ? '<span class="muted">gồm 1 lượt tự thích</span>' : ''}</div>` : ''}
     ${o.compact ? '' : `<div class="why">Lý do khớp: ${why.map(x => `<span class="term">${esc(x)}</span>`).join('')}<span class="mono muted" style="overflow-wrap:anywhere">${esc(p.uri)}</span></div>`}
@@ -1018,63 +1024,64 @@ function pPosts() {
   const f = S.f.posts, sel = S.sel, tz = tzOf(), from = NOW - WIN[f.win].h * HOUR;
   let list = allPosts(sel), scopeL = 'Toàn tập';
   if (f.scope === 'topic') { if (!f.id || !topic(f.id)) f.id = sel.topics[0]; list = list.filter(p => p.topics.includes(f.id)); scopeL = 'Chủ đề ' + tName(f.id); }
-  if (f.scope === 'tag') { if (!f.id || !TAGS.some(g => g.id === f.id)) f.id = sel.hashtags[0] || 'ai'; list = list.filter(p => p.tags.includes(f.id)); scopeL = 'Hashtag #' + f.id; }
-  const rows = rankPosts(list, from, NOW, f.w).slice(0, f.topN), mx = Math.max(1, ...rows.map(r => r.s));
+  if (f.scope === 'tag') { if (!f.id || !tagsAll().includes(f.id)) f.id = tagsOn()[0] || tagsAll()[0] || null; list = f.id ? list.filter(p => p.tags.includes(f.id)) : []; scopeL = f.id ? 'Hashtag #' + f.id : 'Chưa có hashtag theo dõi'; }
+  const cnt = f.scope === 'tag' && f.id ? (q, a, b) => countTracked(q, a, b, f.id) : countIn, rows = rankPosts(list, from, NOW, f.w, cnt).slice(0, f.topN), mx = Math.max(1, ...rows.map(r => r.s));
   const st = status(f.win);
-  const scopeOpts = f.scope === 'topic' ? sel.topics.map(id => ({ v: id, l: tName(id) })) : f.scope === 'tag' ? (sel.hashtags.length ? sel.hashtags : ['ai', 'football']).map(id => ({ v: id, l: '#' + id })) : [];
+  const scopeOpts = f.scope === 'topic' ? sel.topics.map(id => ({ v: id, l: tName(id) })) : f.scope === 'tag' ? tagsAll().map(id => ({ v: id, l: '#' + id + (tagOpen(id) ? '' : ' (đã tắt)') })) : [];
   const fb = `<div class="fbar">${seg('Phạm vi', 'pScope', [{ v: 'all', l: 'Toàn tập' }, { v: 'topic', l: 'Một chủ đề' }, { v: 'tag', l: 'Một hashtag' }], f.scope)}
     ${scopeOpts.length ? seg(f.scope === 'topic' ? 'Chủ đề' : 'Hashtag', 'pId', scopeOpts, f.id) : ''}
     ${seg('Thời gian tương tác', 'pWin', [{ v: '1h', l: '1 giờ' }, { v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }], f.win)}
     ${seg('Top N', 'pTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }, { v: 20, l: '20' }], f.topN)}
     <div class="fgrp"><span>Trọng số (số không âm, ít nhất một số > 0)</span><div class="weights">${TYPES.map(([k, l]) => `<div><label class="lbl" for="w-${k}" style="font-size:12px;margin-bottom:2px">${l}</label><input id="w-${k}" type="number" min="0" step="0.5" value="${f.w[k]}" data-change="w:${k}"></div>`).join('')}</div>${f.wErr ? `<p class="note" style="color:var(--crit)">${f.wErr}</p>` : ''}</div></div>`;
-  const rk = card({ id: 'br3-rank', title: `Top ${f.topN} bài theo score`, sub: `score = ${TYPES.map(([k, l]) => `${fmtDec(f.w[k], f.w[k] % 1 ? 1 : 0)}×${l.toLowerCase()}`).join(' + ')}`, pills: [pillPending(f.win)],
+  const rk = card({ id: 'br3-rank', title: `Top ${f.topN} bài theo score`, sub: `score = ${TYPES.map(([k, l]) => `${fmtDec(f.w[k], f.w[k] % 1 ? 1 : 0)}×${l.toLowerCase()}`).join(' + ')}`, pills: [pillPending(f.win, f.scope !== 'all')],
     legend: legend(TYPES.map(([k, l, c]) => ({ c, l: `${l} × trọng số` }))),
     body: rows.length ? `<div class="bars">${rows.map((r, i) => {
-      const tid = tip(`<div class="tt">${esc(r.p.text.slice(0, 70))}…</div>${TYPES.map(([k, l, c]) => `<div class="tr"><span><i class="dot" style="background:${c}"></i>${l}</span><b class="num">${fmtInt(r.c[k])} × ${fmtDec(f.w[k], f.w[k] % 1 ? 1 : 0)} = ${fmtDec(r.c[k] * f.w[k], 0)}</b></div>`).join('')}<div class="tr"><span>Score</span><b class="num">${fmtDec(r.s, r.s % 1 ? 1 : 0)}</b></div>`);
+      const tid = tip(`<div class="tt">${esc(r.p.text.slice(0, 70))}…</div>${TYPES.map(([k, l, c]) => `<div class="tr"><span><i class="dot" style="background:${c}"></i>${l}</span><b class="num">${fmtInt(r.c[k])} × ${fmtDec(f.w[k], f.w[k] % 1 ? 1 : 0)} = ${fmtDec(r.c[k] * f.w[k], (r.c[k] * f.w[k]) % 1 ? 1 : 0)}</b></div>`).join('')}<div class="tr"><span>Score</span><b class="num">${fmtDec(r.s, r.s % 1 ? 1 : 0)}</b></div>`);
       return `<button type="button" class="bar-row" data-tip="${tid}" data-act="pPick" data-arg="${esc(r.p.uri)}" aria-pressed="${f.picked === r.p.uri}"><span class="lab">${i + 1}. ${esc(r.p.text.slice(0, 40))}</span><span class="stack" style="width:${r.s / mx * 100}%">${TYPES.map(([k, l, c]) => r.c[k] * f.w[k] > 0 ? `<i style="flex:${r.c[k] * f.w[k]};background:${c}"></i>` : '').join('')}</span><span class="val">${fmtDec(r.s, r.s % 1 ? 1 : 0)}</span></button>`;
     }).join('')}</div>` : '<div class="empty">Không có bài nhận tương tác trong khoảng này.</div>',
     table: table([{ k: 'r', l: '#' }, { k: 't', l: 'Nội dung' }, { k: 'a', l: 'Tác giả' }, { k: 'like', l: 'Like', n: 1 }, { k: 'repost', l: 'Repost', n: 1 }, { k: 'reply', l: 'Reply', n: 1 }, { k: 'quote', l: 'Quote', n: 1 }, { k: 's', l: 'Score', n: 1 }],
-      rows.map((r, i) => ({ r: i + 1, t: esc(r.p.text.slice(0, 48)) + '…', a: '@' + esc(r.p.author.handle), like: fmtInt(r.c.like), repost: fmtInt(r.c.repost), reply: fmtInt(r.c.reply), quote: fmtInt(r.c.quote), s: fmtDec(r.s, r.s % 1 ? 1 : 0) }))),
-    foot: `Xếp theo tương tác phát sinh trong ${WIN[f.win].l}, gồm cả bài tạo từ trước; không phải tổng tương tác cả đời của bài. Có tính lượt tự tương tác của tác giả. Đã có thông tin bài cho ${fmtInt(st.enriched)}/${fmtInt(st.likes)} lượt like quan sát được; ${fmtInt(st.pending)} lượt đang chờ nên thứ hạng có thể đổi khi bổ sung xong.` });
+      rows.map((r, i) => ({ r: i + 1, t: esc(r.p.text.slice(0, 48)) + '…', a: r.p.author.noProfile ? '<span class="mono">' + esc(r.p.author.did) + '</span>' : '@' + esc(r.p.author.handle), like: fmtInt(r.c.like), repost: fmtInt(r.c.repost), reply: fmtInt(r.c.reply), quote: fmtInt(r.c.quote), s: fmtDec(r.s, r.s % 1 ? 1 : 0) }))),
+    foot: `Xếp theo tương tác phát sinh trong ${WIN[f.win].l}, gồm cả bài tạo từ trước; không phải tổng tương tác cả đời của bài. Có tính lượt tự tương tác của tác giả. Đã có thông tin bài cho ${fmtInt(st.enriched)}/${fmtInt(st.total)} tương tác (like, repost, reply, quote) quan sát được; ${fmtInt(st.pending)} lượt đang chờ nên thứ hạng có thể đổi khi bổ sung xong. Tên/handle không lưu trong Silver; thiếu hồ sơ thì hiển thị DID.` });
   const pk = rows.find(r => r.p.uri === f.picked) || rows[0];
   let detail = '';
   if (pk) {
-    const hrs = Math.min(WIN[f.win].h, 48), pts = []; for (let k = hrs; k > 0; k--) { const a = H0 - (k - 1) * HOUR, c = countIn(pk.p, a, Math.min(a + HOUR, NOW)); pts.push({ t: a, v: c.like + c.repost + c.reply + c.quote, st: k === 1 ? 'partial' : 'ok', dur: HOUR }); }
+    const hrs = Math.min(WIN[f.win].h, 48), pts = []; for (let k = hrs; k > 0; k--) { const a = H0 - (k - 1) * HOUR, c = cnt(pk.p, a, Math.min(a + HOUR, NOW)); pts.push({ t: a, v: c.like + c.repost + c.reply + c.quote, st: k === 1 ? 'partial' : 'ok', dur: HOUR }); }
     detail = card({ id: 'br3-detail', title: 'Chi tiết bài đang chọn', sub: 'Số lượt thô, không nhân trọng số', pills: false,
       body: postCard(pk) + bars(TYPES.map(([k, l, c]) => ({ l, v: pk.c[k] })), { unit: 'Lượt' }) + `<p class="sec-t" style="margin-top:6px">Tương tác theo giờ${hrs < WIN[f.win].h ? ' · 48 giờ gần nhất' : ''}</p>` + chartDiv('br3-ps', 160, 'Tương tác theo giờ của bài', w => lineSVG({ series: [{ key: 'p', label: 'Tương tác', color: 'var(--s1)', pts }], unit: 'Tương tác' }, w, 160)) });
   }
   PAGE_HTML = header('Bài nổi bật', 'Bài nào nhận nhiều tương tác trong khoảng đang xem, theo toàn tập hoặc một nhãn?', `<b>${esc(scopeL)}</b> · tương tác trong ${WIN[f.win].l} · Top ${f.topN} · ${tzLabel()}`,
-    `<p class="applied">Chưa lọc theo ngôn ngữ, thời gian tạo bài hoặc giao nhiều nhãn vì nguồn số liệu chưa hỗ trợ.</p>`) + fb + `<div class="split">${rk}${detail}</div>`;
+    `<p class="applied">Chưa lọc theo ngôn ngữ, thời gian tạo bài hoặc giao nhiều nhãn vì nguồn số liệu chưa hỗ trợ.${f.scope === 'tag' ? ' Với hashtag chỉ tính tương tác phát sinh trong khoảng theo dõi, kể cả bài tạo trước lúc bật nhãn.' : ''}</p>`) + fb + `<div class="split">${rk}${detail}</div>`;
 }
 
 /* ---------- BR4 ---------- */
 function pLangs() {
   const f = S.f.langs, sel = S.sel, tz = tzOf();
-  const allAgg = LANGS.map(l => langAgg(l.id, f.win)), totPosts = allAgg.reduce((s, a) => s + a.posts, 0), unk = allAgg.find(a => a.id === 'unknown');
+  if (f.topic && !sel.topics.includes(f.topic)) f.topic = '';
+  const allAgg = LANGS.map(l => langAgg(l.id, f.win, f.topic)), totActive = allAgg.reduce((s, a) => s + a.active, 0), unk = allAgg.find(a => a.id === 'unknown'), unkRatio = totActive ? unk.active / totActive : null;
   const shown = allAgg.filter(a => sel.languages.includes(a.id) || a.id === 'unknown').filter(a => f.showUnknown || a.id !== 'unknown');
   const M = { posts: ['Bài mới', a => a.posts, fmtInt], active: ['Bài có hoạt động', a => a.active, fmtInt], authors: ['Tác giả có hoạt động', a => a.authors, fmtInt], inter: ['Tương tác', a => a.inter, fmtInt], avg: ['Tương tác/bài có hoạt động', a => a.avg, x => fmtDec(x, 2)], rate: ['Tỷ lệ phản hồi', a => a.rate, x => fmtPct(x, 1)] };
   const [mL, mF, mFmt] = M[f.metric], sorted = shown.slice().sort((a, b) => (mF(b) ?? -1) - (mF(a) ?? -1));
   if (!shown.some(a => a.id === f.focus)) f.focus = sorted[0] ? sorted[0].id : 'en';
   const lineIds = [...sel.languages.filter(id => id !== 'unknown'), 'unknown'].filter(id => shown.some(a => a.id === id)).slice(0, 5);
-  const LSLOT = id => SLOT[Math.max(0, lineIds.indexOf(id))], lineMetric = f.metric === 'inter' ? 'inter' : 'posts';
-  const ser = lineIds.map(id => ({ key: id, label: id, color: LSLOT(id), pts: series({ type: 'lang', id }, lineMetric, f.win, f.win === '1h' ? 'minute' : 'hour') }));
+  const LSLOT = id => SLOT[Math.max(0, lineIds.indexOf(id))], lineMetric = f.metric === 'inter' ? 'inter' : 'posts', bk = f.win === '1h' ? 'minute' : f.win === '7d' ? 'hour' : f.bucket;
+  const ser = lineIds.map(id => ({ key: id, label: id, color: LSLOT(id), pts: series({ type: 'lang', id }, lineMetric, f.win, bk).map(pt => pt.v == null ? pt : { ...pt, v: Math.round(pt.v * tShare(f.topic, id)) }) }));
   const tags = langTags(f.focus, f.win).slice(0, f.topN);
-  const fb = `<div class="fbar">${seg('Chỉ số so sánh', 'lMetric', Object.entries(M).map(([k, v]) => ({ v: k, l: v[0] })), f.metric)}${seg('Thời gian', 'lWin', [{ v: '1h', l: '1 giờ' }, { v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }], f.win)}
+  const fb = `<div class="fbar">${seg('Phạm vi', 'lTopic', [{ v: 'all', l: 'Toàn tập' }, ...sel.topics.map(id => ({ v: id, l: tName(id) }))], f.topic || 'all')}${seg('Chỉ số so sánh', 'lMetric', Object.entries(M).map(([k, v]) => ({ v: k, l: v[0] })), f.metric)}${seg('Thời gian', 'lWin', [{ v: '1h', l: '1 giờ' }, { v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }], f.win)}${seg('Độ chi tiết', 'lBucket', [{ v: 'minute', l: 'Phút', dis: f.win === '7d' ? 'Phút chỉ dùng cho khoảng ≤ 24 giờ' : '' }, { v: 'hour', l: 'Giờ', dis: f.win === '1h' ? 'Khoảng 1 giờ chỉ có 1 khung giờ' : '' }], bk)}
     ${seg('unknown', 'lUnk', [{ v: 'on', l: 'Hiện' }, { v: 'off', l: 'Ẩn' }], f.showUnknown ? 'on' : 'off')}${seg('Top N hashtag', 'lTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }, { v: 20, l: '20' }], f.topN)}</div>`;
-  const bar = card({ id: 'br4-bar', title: `${mL} theo ngôn ngữ`, sub: `${WIN[f.win].l} · một chỉ số mỗi biểu đồ`, pills: [pillPending(f.win), `<span class="pill">unknown: ${fmtPct(unk.posts / totPosts, 1)} bài mới (trên toàn bộ kết quả)</span>`],
+  const bar = card({ id: 'br4-bar', title: `${mL} theo ngôn ngữ`, sub: `${WIN[f.win].l} · một chỉ số mỗi biểu đồ`, pills: [pillPending(f.win, !!f.topic), `<span class="pill">unknown: ${unkRatio == null ? 'Chưa đủ dữ liệu' : fmtPct(unkRatio, 1)} bài có hoạt động (mọi ngôn ngữ trong phạm vi, trước khi ẩn)</span>`],
     body: bars(sorted.map(a => ({ l: a.label, v: mF(a) ?? 0, vt: mF(a) == null ? 'Chưa đủ dữ liệu' : mFmt(mF(a)), act: 'lFocus', arg: a.id, on: a.id === f.focus, tipx: `<div class="muted">${f.metric === 'rate' ? `${fmtInt(a.resp)} bài có reply/quote ÷ ${fmtInt(a.active)} bài có hoạt động` : f.metric === 'avg' ? `${fmtInt(a.inter)} tương tác ÷ ${fmtInt(a.active)} bài có hoạt động` : ''}</div>` })), { unit: mL }),
     foot: 'Ngôn ngữ lấy từ khai báo của bài (mã đầu tiên), không phải nhận diện tự động và không suy ra quốc gia. Tương tác được tính theo ngôn ngữ của bài nhận tương tác.' });
   const tbl = card({ id: 'br4-table', title: 'Bảng tổng hợp theo ngôn ngữ', sub: 'Đủ mẫu số để kiểm tra từng tỷ lệ', pills: false,
     body: `<div class="tbl-wrap">${table([{ k: 'l', l: 'Ngôn ngữ' }, { k: 'p', l: 'Bài mới', n: 1 }, { k: 'a', l: 'Bài có hoạt động', n: 1 }, { k: 'au', l: 'Tác giả có hoạt động', n: 1 }, { k: 'i', l: 'Tương tác', n: 1 }, { k: 'avg', l: 'Tương tác/bài có hoạt động', n: 1 }, { k: 'r', l: 'Tỷ lệ phản hồi', n: 1 }],
       sorted.map(a => ({ l: esc(a.label), p: fmtInt(a.posts), a: fmtInt(a.active), au: fmtInt(a.authors), i: fmtInt(a.inter), avg: a.avg == null ? 'Chưa đủ dữ liệu' : fmtDec(a.avg, 2), r: a.rate == null ? 'Chưa đủ dữ liệu' : fmtPct(a.rate, 1) })))}</div>`,
     foot: 'Bài có hoạt động = bài tạo mới hoặc nhận tương tác trong khoảng xem. Tỷ lệ phản hồi = bài có ≥ 1 reply hoặc quote ÷ bài có hoạt động; like/repost không tính là phản hồi. Không cộng số tác giả giữa các ngôn ngữ.' });
-  const line = card({ id: 'br4-line', title: `${lineMetric === 'inter' ? 'Tương tác' : 'Bài mới'} theo thời gian, ${lineIds.length} ngôn ngữ dẫn đầu`, sub: `${WIN[f.win].l} · tối đa 5 đường`, pills: [pillPartial(), pillGap(f.win)], legend: legend(ser.map(s => ({ c: s.color, l: s.label }))),
+  const line = card({ id: 'br4-line', title: `${lineMetric === 'inter' ? 'Tương tác' : 'Bài mới'} theo thời gian, ${lineIds.length} ngôn ngữ đang chọn`, sub: `${WIN[f.win].l} · theo ${bk === 'hour' ? 'giờ' : 'phút'} · tối đa 5 đường`, pills: [pillPartial(), pillGap(f.win)], legend: legend(ser.map(s => ({ c: s.color, l: s.label }))),
     foot: 'Màu gắn với từng ngôn ngữ theo thứ tự bạn chọn, không đổi khi thứ hạng thay đổi.',
     body: chartDiv('br4-line', 240, 'Đường theo ngôn ngữ', w => lineSVG({ series: ser, unit: lineMetric === 'inter' ? 'Tương tác' : 'Bài mới', labels: w > 520 && ser.length <= 4 }, w, 240)) });
-  const tg = card({ id: 'br4-tags', title: `Top hashtag · ${f.focus}`, sub: 'Số bài có hoạt động chứa hashtag · bấm thanh ở biểu đồ trên để đổi ngôn ngữ', pills: false,
+  const tg = f.topic ? card({ id: 'br4-tags', title: 'Top hashtag', pills: false, body: '<div class="empty"><b>Top hashtag theo topic chưa hỗ trợ</b><span>Nguồn hiện chỉ có hashtag theo ngôn ngữ ở toàn tập; không dùng danh sách toàn tập thay cho một topic.</span></div>' }) : card({ id: 'br4-tags', title: `Top hashtag · ${f.focus}`, sub: 'Số bài có hoạt động chứa hashtag · bấm thanh ở biểu đồ trên để đổi ngôn ngữ', pills: false,
     body: `<div class="seg" role="group" aria-label="Ngôn ngữ của Top hashtag" style="margin-bottom:4px">${sorted.map(a => `<button type="button" data-act="lFocus" data-arg="${a.id}" aria-pressed="${a.id === f.focus}">${a.id}</button>`).join('')}</div>` + bars(tags.map(t => ({ l: '#' + t.id, v: t.v })), { unit: 'Bài có hoạt động', color: 'var(--s1)' }),
     foot: 'Bảng ngôn ngữ–hashtag chỉ đủ cho Top hashtag; không dùng hashtag để lọc lại toàn bộ chỉ số của trang.' });
-  PAGE_HTML = header('Ngôn ngữ', 'Nhóm ngôn ngữ nào hoạt động nhiều, nhận tương tác và phản hồi ra sao?', `<b>${shown.length} ngôn ngữ</b> · ${WIN[f.win].l} · ${tzLabel()} · toàn tập`, `<p class="applied">Trang này không lọc theo chủ đề vì nguồn số liệu BR4 không giữ chủ đề. Dữ liệu quan sát của dự án có thiên lệch về bài đang nhận tương tác.</p>`)
+  PAGE_HTML = header('Ngôn ngữ', 'Nhóm ngôn ngữ nào hoạt động nhiều, nhận tương tác và phản hồi ra sao?', `<b>${shown.length} ngôn ngữ</b> · ${WIN[f.win].l} · ${tzLabel()} · ${f.topic ? 'chủ đề ' + esc(tName(f.topic)) : 'toàn tập'}`, `<p class="applied">Có thể xem toàn tập hoặc một chủ đề (nguồn topic–ngôn ngữ); Top hashtag chỉ có ở toàn tập và chỉ gồm hashtag theo dõi. Dữ liệu quan sát của dự án có thiên lệch về bài đang nhận tương tác.</p>`)
     + fb + `<div class="split">${bar}${tg}</div>` + tbl + line;
 }
 
@@ -1098,19 +1105,19 @@ function pHours() {
   const f = S.f.hours, sel = S.sel, tz = tzOf();
   let e = { type: 'all' }, scopeL = 'Toàn tập';
   if (f.type === 'lang') { if (!LANGS.some(l => l.id === f.id)) f.id = 'en'; e = { type: 'lang', id: f.id }; scopeL = 'Ngôn ngữ ' + f.id; }
-  if (f.type === 'tag') { if (!TAGS.some(g => g.id === f.id)) f.id = sel.hashtags[0] || 'ai'; e = { type: 'tag', id: f.id }; scopeL = 'Hashtag #' + f.id; }
+  if (f.type === 'tag') { if (!tagsAll().includes(f.id)) f.id = tagsOn()[0] || tagsAll()[0] || null; e = { type: 'tag', id: f.id || '' }; scopeL = f.id ? 'Hashtag #' + f.id : 'Chưa có hashtag theo dõi'; }
   if (f.type === 'topic') { if (!topic(f.id)) f.id = sel.topics[0]; e = { type: 'topic', id: f.id }; scopeL = 'Chủ đề ' + tName(f.id); }
   const metricL = f.metric === 'posts' ? 'Bài mới' : 'Tương tác', H = heat(e, f.days, tz, f.metric === 'posts' ? 'posts' : 'inter');
-  const enough = H.coveredDays >= 7;
-  const idOpts = f.type === 'lang' ? sel.languages.filter(x => x !== 'unknown').map(id => ({ v: id, l: id })) : f.type === 'tag' ? (sel.hashtags.length ? sel.hashtags : ['ai', 'football']).map(id => ({ v: id, l: '#' + id })) : f.type === 'topic' ? sel.topics.map(id => ({ v: id, l: tName(id) })) : [];
+  const enough = H.trackedHours >= 7 * 24;
+  const idOpts = f.type === 'lang' ? sel.languages.filter(x => x !== 'unknown').map(id => ({ v: id, l: id })) : f.type === 'tag' ? tagsAll().map(id => ({ v: id, l: '#' + id + (tagOpen(id) ? '' : ' (đã tắt)') })) : f.type === 'topic' ? sel.topics.map(id => ({ v: id, l: tName(id) })) : [];
   const fb = `<div class="fbar">${seg('Phạm vi (chọn một)', 'hType', [{ v: 'all', l: 'Toàn tập' }, { v: 'lang', l: 'Ngôn ngữ' }, { v: 'tag', l: 'Hashtag' }, { v: 'topic', l: 'Chủ đề' }], f.type)}
     ${idOpts.length ? seg('Giá trị', 'hId', idOpts, f.id) : ''}${seg('Khoảng quan sát', 'hDays', [{ v: 7, l: '7 ngày' }, { v: 14, l: '14 ngày' }, { v: 28, l: '28 ngày' }], f.days)}
     ${seg('Chỉ số', 'hMetric', [{ v: 'posts', l: 'Bài mới trung bình' }, { v: 'inter', l: 'Tương tác trung bình' }], f.metric)}${seg('Múi giờ', 'hTz', Object.entries(TZ).map(([k, v]) => ({ v: k, l: v.label })), tzOf())}${seg('Top', 'hTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }], f.topN)}</div>`;
   const all = H.cells.flat().filter(c => c.avg != null).sort((a, b) => b.avg - a.avg).slice(0, f.topN);
-  const hm = card({ id: 'br5-heat', title: `Khung giờ hoạt động · ${esc(scopeL)}`, sub: `${metricL} trung bình mỗi lần quan sát đủ · ${f.days} ngày (${fDate(H.from, tz)}–${fDate(H.to, tz)}) · ${tzLabel()}`, pills: [`<span class="pill gap"><i class="hatch" style="width:12px;height:12px;border-radius:2px;display:inline-block"></i> ${fDM(GAP[0], tz)} ${fTime(GAP[0], tz)}–${fTime(GAP[1], tz)} bị loại khỏi trung bình</span>`],
-    body: (enough ? '' : `<p class="callout">${I('alert', 18)} <span><b>Chưa đủ dữ liệu để xếp hạng.</b> Phạm vi này mới có ${H.coveredDays} ngày quan sát; cần ít nhất 7 ngày. Ô hiện ra chỉ để tham khảo.</span></p>`) + `<div style="${enough ? '' : 'opacity:.55'}">${heatGrid(H, false, metricL)}</div>`,
+  const hm = card({ id: 'br5-heat', title: `Khung giờ hoạt động · ${esc(scopeL)}`, sub: `${metricL} trung bình mỗi lần quan sát đủ · tính trên ${fDate(H.from, tz)}–${fDate(H.to, tz)} trong ${f.days} ngày đã chọn · ${tzLabel()}`, pills: [pillProp('Độ phủ: đề xuất, chưa có nguồn'), ...(f.metric === 'inter' ? [pillPending('7d')] : []), `<span class="pill gap"><i class="hatch" style="width:12px;height:12px;border-radius:2px;display:inline-block"></i> ${fDM(GAP[0], tz)} ${fTime(GAP[0], tz)}–${fTime(GAP[1], tz)} bị loại khỏi trung bình</span>`],
+    body: (enough ? '' : `<p class="callout">${I('alert', 18)} <span><b>Chưa đủ dữ liệu để xếp hạng.</b> Phạm vi này mới được theo dõi ${fmtDec(H.trackedHours / 24, 1)} ngày trong khoảng đã chọn; cần ít nhất 7 ngày. Ô hiện ra chỉ để tham khảo.</span></p>`) + `<div style="${enough ? '' : 'opacity:.55'}">${heatGrid(H, false, metricL)}</div>`,
     table: table([{ k: 'd', l: 'Thứ' }, ...Array.from({ length: 24 }, (_, h) => ({ k: 'h' + h, l: pad(h), n: 1 }))], H.cells.map((row, r) => ({ d: WDS[r], ...Object.fromEntries(row.map(c => ['h' + c.h, c.avg == null ? '–' : fmtDec(c.avg, 0)])) }))),
-    foot: 'Trung bình = tổng trong các lần quan sát đủ ÷ số lần quan sát đủ. Giờ thu thập đủ mà không có hoạt động góp 0; giờ bị gián đoạn bị loại cả tử số lẫn mẫu số. Màn hình này cho biết nhịp hoạt động thường gặp, chưa chứng minh giờ đăng sẽ nhận nhiều tương tác hơn.' });
+    foot: 'Với hashtag, giờ trước khi bật theo dõi hoặc giữa hai khoảng theo dõi là “Chưa theo dõi” và không vào trung bình. Trung bình = tổng trong các lần quan sát đủ ÷ số lần quan sát đủ. Giờ thu thập đủ mà không có hoạt động góp 0; giờ bị gián đoạn bị loại cả tử số lẫn mẫu số. Màn hình này cho biết nhịp hoạt động thường gặp, chưa chứng minh giờ đăng sẽ nhận nhiều tương tác hơn.' });
   let cellD = '';
   if (f.cell) {
     const [r, h] = f.cell.split(':').map(Number), c = H.cells[r][h];
@@ -1119,7 +1126,7 @@ function pHours() {
       <div class="tbl-wrap">${table([{ k: 'd', l: 'Ngày' }, { k: 'v', l: metricL, n: 1 }, { k: 's', l: 'Trạng thái' }], [...c.days.map(([d, v]) => ({ d, v: fmtInt(v), s: 'Đủ dữ liệu' })), ...c.excl.map(([d, why]) => ({ d, v: '–', s: why }))])}</div>` });
   }
   const top = card({ id: 'br5-top', title: `Top ${f.topN} khung giờ`, sub: 'Sắp theo chỉ số đang chọn', pills: false,
-    body: enough ? `<div class="tbl-wrap">${table([{ k: 'r', l: '#' }, { k: 'w', l: 'Thứ' }, { k: 'h', l: 'Giờ' }, { k: 'v', l: 'Trung bình', n: 1 }, { k: 'c', l: 'Lần quan sát đủ', n: 1 }], all.map((c, i) => ({ r: i + 1, w: WD[c.r], h: `${pad(c.h)}:00–${pad((c.h + 1) % 24)}:00`, v: fmtDec(c.avg, 1), c: c.cov })))}</div>` : '<div class="empty"><b>Chưa đủ dữ liệu để xếp hạng</b><span>Khoảng dưới 7 ngày không có xếp hạng chính thức.</span></div>' });
+    body: enough ? `<div class="tbl-wrap">${table([{ k: 'r', l: '#' }, { k: 'w', l: 'Thứ' }, { k: 'h', l: 'Giờ' }, { k: 'v', l: 'Trung bình', n: 1 }, { k: 'c', l: 'Lần quan sát đủ', n: 1 }], all.map((c, i) => ({ r: i + 1, w: WD[c.r], h: `${pad(c.h)}:00–${pad((c.h + 1) % 24)}:00`, v: fmtDec(c.avg, 1), c: c.cov })))}</div>` : `<div class="empty"><b>Chưa đủ dữ liệu để xếp hạng</b><span>Cần ≥ 7 ngày đã theo dõi trong khoảng đã chọn.</span></div>` });
   PAGE_HTML = header('Khung giờ hoạt động', 'Trong dữ liệu đã quan sát, khung thứ–giờ nào thường có nhiều hoạt động?', `<b>${esc(scopeL)}</b> · ${f.days} ngày · ${metricL.toLowerCase()} trung bình · ${tzLabel()}`, `<p class="applied">Chỉ chọn một phạm vi; chưa kết hợp chủ đề + ngôn ngữ hoặc hashtag + ngôn ngữ.</p>`)
     + fb + `<div class="split">${hm}<div style="display:flex;flex-direction:column;gap:20px">${top}${cellD || card({ id: 'br5-hint', title: 'Chi tiết ô', pills: false, body: '<p class="muted">Bấm một ô trên heatmap để xem các ngày đóng góp và các ngày bị loại vì thiếu dữ liệu.</p>' })}</div></div>`;
 }
@@ -1133,39 +1140,61 @@ function pAuthors() {
   if (!rows.some(r => r.did === f.picked)) f.picked = rows[0] && rows[0].did;
   const fb = `<div class="fbar">${seg('Chủ đề (bắt buộc)', 'aTopic', sel.topics.map(id => ({ v: id, l: tName(id) })), f.topic)}${seg('Thời gian', 'aWin', [{ v: '1h', l: '1 giờ' }, { v: '24h', l: '24 giờ' }, { v: '7d', l: '7 ngày' }], f.win)}
     ${seg('Xếp theo', 'aMetric', Object.entries(M).map(([k, l]) => ({ v: k, l })), f.metric)}${seg('Top N', 'aTop', [{ v: 5, l: '5' }, { v: 10, l: '10' }, { v: 20, l: '20' }], f.topN)}</div>`;
-  const bar = card({ id: 'br6-bar', title: `Top ${f.topN} tác giả theo ${M[f.metric].toLowerCase()}`, sub: `${tName(f.topic)} · ${WIN[f.win].l} · bấm để xem chi tiết`, pills: [pillPending(f.win)],
-    body: bars(rows.map(a => ({ l: `${a.name} @${a.handle}`, v: a[f.metric], act: 'aPick', arg: a.did, on: a.did === f.picked, tipx: `<div class="tr"><span>Bài mới</span><b class="num">${fmtInt(a.posts)}</b></div><div class="tr"><span>Tương tác mới</span><b class="num">${fmtInt(a.inter)}</b></div><div class="tr"><span>Tài khoản tương tác khác nhau</span><b class="num">${fmtInt(a.engagers)}</b></div>` })), { unit: M[f.metric] }),
-    table: table([{ k: 'r', l: '#' }, { k: 'a', l: 'Tác giả' }, { k: 'p', l: 'Bài mới', n: 1 }, { k: 'i', l: 'Tương tác mới', n: 1 }, { k: 'e', l: 'Tài khoản tương tác khác nhau', n: 1 }], rows.map((a, i) => ({ r: i + 1, a: `${esc(a.name)} <span class="mono muted">${esc(a.did)}</span>`, p: fmtInt(a.posts), i: fmtInt(a.inter), e: fmtInt(a.engagers) }))),
+  const bar = card({ id: 'br6-bar', title: `Top ${f.topN} tác giả theo ${M[f.metric].toLowerCase()}`, sub: `${tName(f.topic)} · ${WIN[f.win].l} · bấm để xem chi tiết`, pills: [pillPending(f.win, true)],
+    body: bars(rows.map(a => ({ l: who(a), v: a[f.metric], act: 'aPick', arg: a.did, on: a.did === f.picked, tipx: `<div class="tr"><span>Bài mới</span><b class="num">${fmtInt(a.posts)}</b></div><div class="tr"><span>Tương tác mới</span><b class="num">${fmtInt(a.inter)}</b></div><div class="tr"><span>Tài khoản tương tác khác nhau</span><b class="num">${fmtInt(a.engagers)}</b></div>` })), { unit: M[f.metric] }),
+    table: table([{ k: 'r', l: '#' }, { k: 'a', l: 'Tác giả' }, { k: 'p', l: 'Bài mới', n: 1 }, { k: 'i', l: 'Tương tác mới', n: 1 }, { k: 'e', l: 'Tài khoản tương tác khác nhau', n: 1 }], rows.map((a, i) => ({ r: i + 1, a: `${a.noProfile ? '' : esc(a.name) + ' '}<span class="mono muted">${esc(a.did)}</span>`, p: fmtInt(a.posts), i: fmtInt(a.inter), e: fmtInt(a.engagers) }))),
     foot: 'Tác giả được xếp hạng là người nhận tương tác trên bài của mình; đã loại tự tương tác. Một tài khoản tương tác nhiều lần chỉ tính một lần trong “Tài khoản tương tác khác nhau”, đếm theo DID. Đây không phải điểm ảnh hưởng tổng quát.' });
   const a = rows.find(r => r.did === f.picked);
   let det = '';
   if (a) {
     const tot = authorStats(f.topic, f.win).find(x => x.did === a.did), bk = f.win === '1h' ? 'minute' : 'hour';
     const tp = series({ type: 'topic', id: f.topic }, 'posts', f.win, bk), tTot = Math.max(1, total(tp)), ti = series({ type: 'topic', id: f.topic }, 'inter', f.win, bk), iTot = Math.max(1, total(ti));
-    const pp = tp.map(p => ({ ...p, v: p.v == null ? null : Math.round(p.v / tTot * tot.posts * (.6 + .8 * h01(a.did + p.t))) })), ip = ti.map(p => ({ ...p, v: p.v == null ? null : Math.round(p.v / iTot * tot.inter * (.6 + .8 * h01(a.did + 'i' + p.t))) }));
-    det = card({ id: 'br6-det', title: `${esc(a.name)}`, sub: `@${esc(a.handle)} · ${tName(f.topic)}`, pills: false,
-      body: `<p class="mono muted" style="overflow-wrap:anywhere">${esc(a.did)}</p><dl class="decomp"><dt>Bài mới</dt><dd>${fmtInt(tot.posts)}</dd><dt>Tương tác mới nhận được</dt><dd>${fmtInt(tot.inter)}</dd><dt>Tài khoản tương tác khác nhau</dt><dd>${fmtInt(tot.engagers)}</dd><dt>Tự tương tác đã loại</dt><dd>${fmtInt(tot.selfExcluded)}</dd></dl>
+    const fitTotal = (pts, target) => { const idx = pts.map((q, i) => q.v == null ? -1 : i).filter(i => i >= 0), raw = idx.reduce((sum, i) => sum + pts[i].v, 0), out = pts.map(q => ({ ...q })); if (!idx.length) return out; let acc = 0; idx.forEach(i => { out[i].v = raw ? Math.floor(pts[i].v / raw * target) : 0; acc += out[i].v; }); for (let k = 0, rem = target - acc; rem > 0; k = (k + 1) % idx.length, rem--) out[idx[k]].v++; return out; };
+    const pp = fitTotal(tp.map(p => ({ ...p, v: p.v == null ? null : p.v * (.6 + .8 * h01(a.did + p.t)) })), tot.posts), ip = fitTotal(ti.map(p => ({ ...p, v: p.v == null ? null : p.v * (.6 + .8 * h01(a.did + 'i' + p.t)) })), tot.inter);
+    const from6 = NOW - WIN[f.win].h * HOUR, evr = pool(f.topic).filter(q => q.author.did === a.did).map(q => { const c = countIn(q, from6, NOW); c.like -= c.self; c.self = 0; return { p: q, c, tot: c.like + c.repost + c.reply + c.quote, isNew: q.created >= from6 && q.created < NOW }; }).filter(r => r.tot > 0 || r.isNew).slice(0, 4);
+    const evHtml = evr.length ? `<div class="posts">${evr.map(r => `<div>${r.isNew ? '<span class="pill" style="margin-bottom:4px">Bài mới trong khoảng</span> ' : ''}${postCard({ p: r.p, c: r.c })}</div>`).join('')}</div>` : `<p class="note">${I('info', 16)} Bản demo không có bài mẫu của tác giả này trong khoảng đang xem.</p>`;
+    det = card({ id: 'br6-det', title: a.noProfile ? 'Chưa có hồ sơ tác giả' : `${esc(a.name)}`, sub: `${a.noProfile ? 'hiển thị DID' : '@' + esc(a.handle)} · ${tName(f.topic)}`, pills: false,
+      body: `<p class="mono muted" style="overflow-wrap:anywhere">${esc(a.did)}</p><dl class="decomp"><dt>Bài mới</dt><dd>${fmtInt(tot.posts)}</dd><dt>Tương tác mới nhận được</dt><dd>${fmtInt(tot.inter)}</dd><dt>Tài khoản tương tác khác nhau</dt><dd>${fmtInt(tot.engagers)}</dd></dl>
       ${tot.posts === 0 && tot.inter > 0 ? '<p class="note">' + I('info', 16) + ' Không có bài mới nhưng bài cũ vẫn nhận tương tác; không chia tương tác cho số bài mới.</p>' : ''}
       <p class="sec-t">Bài mới</p>${chartDiv('br6-p', 130, 'Bài mới của tác giả theo thời gian', w => lineSVG({ series: [{ key: 'p', label: 'Bài mới', color: 'var(--s1)', pts: pp }], unit: 'Bài mới' }, w, 130))}
       <p class="sec-t">Tương tác mới</p>${chartDiv('br6-i', 130, 'Tương tác mới của tác giả theo thời gian', w => lineSVG({ series: [{ key: 'i', label: 'Tương tác', color: 'var(--s2)', pts: ip }], unit: 'Tương tác mới' }, w, 130))}
-      <p class="foot">Hai biểu đồ tách riêng, cùng trục thời gian, để hai thang giá trị không làm khó đọc.</p>` });
+      <p class="sec-t">Bài làm căn cứ</p>${evHtml}
+      <p class="foot">Danh sách gồm bài mới của tác giả và bài nhận tương tác trong khoảng đang xem, đã loại tự tương tác; số liệu demo sinh độc lập với bài mẫu. Hai biểu đồ tách riêng, cùng trục thời gian, để hai thang giá trị không làm khó đọc. Tổng các điểm bằng số ở trên; khung thiếu dữ liệu để trống. Số tự tương tác đã loại không hiển thị vì rollup không lưu.</p>` });
   }
-  PAGE_HTML = header('Tác giả theo chủ đề', 'Trong một chủ đề, ai đăng nhiều bài mới, nhận nhiều tương tác hoặc thu hút nhiều tài khoản tương tác khác nhau?', `<b>${esc(tName(f.topic))}</b> · ${WIN[f.win].l} · xếp theo ${M[f.metric].toLowerCase()} · ${tzLabel()}`, `<p class="applied">Chưa lọc theo ngôn ngữ, loại tương tác hoặc bật tự tương tác vì nguồn số liệu BR6 chưa hỗ trợ.</p>`)
+  PAGE_HTML = header('Tác giả theo chủ đề', 'Trong một chủ đề, ai đăng nhiều bài mới, nhận nhiều tương tác hoặc thu hút nhiều tài khoản tương tác khác nhau?', `<b>${esc(tName(f.topic))}</b> · ${WIN[f.win].l} · xếp theo ${M[f.metric].toLowerCase()} · ${tzLabel()}`, `<p class="applied">Quy tắc chủ đề: ${(topic(f.topic).kw || []).map(esc).join(', ')}${(topic(f.topic).tags || []).length ? ' · ' + topic(f.topic).tags.map(t => '#' + esc(t)).join(', ') : ''}. Chưa lọc theo ngôn ngữ, loại tương tác hoặc bật tự tương tác vì nguồn số liệu BR6 chưa hỗ trợ. Chỉ số tương tác trung bình mỗi bài trong yêu cầu BR6 chưa có vì cần mẫu số riêng. Topic của bài cũ giữ theo quy tắc lúc lấy metadata lần đầu.</p>`)
     + fb + `<div class="split">${bar}${det}</div>`;
 }
 
 /* ---------- Manage ---------- */
 function pManage() {
   const sel = S.sel, tz = tzOf();
-  const rows = sel.topics.map((id, k) => { const t = topic(id); return `<div class="rrow"><div style="display:flex;gap:8px;align-items:center"><i class="dot" style="background:${SLOT[k]}"></i><b>${esc(t.name)}</b></div>
+  const rows = sel.topics.map((id, k) => { const t = topic(id), on = t.enabled !== false, e = S.tEdit && S.tEdit.id === id ? S.tEdit : null, upd = Date.parse(t.updatedAt || t.effectiveFrom || (t.since + 'T00:00:00+07:00'));
+    const hits = e && e.done ? [...e.kws.filter(x => kwHit(e.test, [x])), ...e.tags.filter(x => tagHit(e.test, x)).map(x => '#' + x)] : null;
+    return `<div class="rrow"><div style="display:flex;gap:8px;align-items:center"><i class="dot" style="background:${SLOT[k]}"></i><b>${esc(t.name)}${on ? '' : ' <span class="muted" style="font-weight:400">(đã tắt)</span>'}</b></div>
     <div style="display:flex;flex-direction:column;gap:6px"><div class="terms">${[...t.kw, ...(t.tags || []).map(x => '#' + x)].map(x => `<span class="term">${esc(x)}</span>`).join('')}</div>
-    <span class="tmeta">${t.custom ? `Chủ đề riêng · quy tắc v${t.version}, có hiệu lực từ ${fTime(Date.parse(t.effectiveFrom), tz)} ${fDate(Date.parse(t.effectiveFrom), tz)}` : `Danh mục dùng chung · có dữ liệu từ ${fDate(Date.parse(t.since + 'T00:00:00+07:00'), tz)}`}</span>
-    ${S.editing === id ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 220px"><label class="lbl" for="e-kw">Thêm từ khóa</label><input id="e-kw" type="text" data-input="ekw" value="${esc(S.ekw || '')}" placeholder="từ khóa mới"></div><button type="button" class="btn" data-act="saveRule" data-arg="${id}">Lưu thành v${(t.version || 1) + 1} từ bây giờ</button></div><p class="note">${I('clock', 16)} Phiên bản mới áp dụng từ ${fTime(NOW, tz)} ${fDate(NOW, tz)}; số liệu trước đó giữ theo quy tắc cũ, không tự phân loại lại lịch sử.</p>` : ''}</div>
-    <div style="display:flex;gap:6px;flex-wrap:wrap">${t.custom ? `<button type="button" class="btn-ghost sm" data-act="editRule" data-arg="${id}">Sửa quy tắc</button>` : `<button type="button" class="btn-ghost sm" data-act="proposeRule">Đề xuất thay đổi</button>`}<button type="button" class="btn-ghost sm" data-act="removeTopic" data-arg="${id}" ${sel.topics.length <= 1 ? 'disabled title="Cần giữ ít nhất 1 chủ đề"' : ''}>Bỏ theo dõi</button></div></div>`; }).join('');
-  const wls = sel.watchlists.map(w => { const i = watchInfo(w); return `<div class="rrow"><b>${esc(w.name)}</b><div style="display:flex;flex-direction:column;gap:6px"><div class="terms">${w.keywords.map(x => `<span class="term">${esc(x)}</span>`).join('')}</div><span class="tmeta">Quy tắc v${i.version} · có hiệu lực từ ${fDate(Date.parse(i.effectiveFrom), tz)} · ${i.confirmed ? 'số dư đầu kỳ đã xác nhận' : 'chưa xác nhận số dư đầu kỳ'}</span></div><div><button type="button" class="btn-ghost sm" data-act="wlRemove" data-arg="${w.id}">Xóa</button></div></div>`; }).join('');
-  PAGE_HTML = header('Quản lý chủ đề & watchlist', 'Quy tắc phân loại quyết định bài nào thuộc chủ đề/watchlist. Sửa quy tắc tạo phiên bản mới từ thời điểm lưu.', '')
+    <span class="tmeta">Danh mục dùng chung · cập nhật lúc ${fTime(upd, tz)} ${fDate(upd, tz)}${on ? '' : ` · đã tắt từ ${fTime(Date.parse(t.offAt), tz)} ${fDate(Date.parse(t.offAt), tz)}, vẫn xem được lịch sử`}</span>
+    ${e ? `<div style="display:flex;flex-direction:column;gap:10px;margin-top:6px">
+      <div style="max-width:360px"><label class="lbl" for="t-name">Tên hiển thị</label><input id="t-name" type="text" data-input="tname" value="${esc(e.name)}"></div>
+      <div><span class="lbl">Từ khóa</span><div class="terms">${e.kws.map((x, i) => `<span class="tchip">${esc(x)}<button type="button" data-act="tKwDel" data-arg="${i}" aria-label="Bỏ từ khóa ${esc(x)}">${I('x', 12)}</button></span>`).join('')}</div><div style="max-width:360px;margin-top:6px"><input type="text" data-key="tkw" placeholder="Thêm từ khóa, Enter" aria-label="Thêm từ khóa"></div></div>
+      <div><span class="lbl">Hashtag (khớp đúng nhãn)</span><div class="terms">${e.tags.map((x, i) => `<span class="tchip">#${esc(x)}<button type="button" data-act="tTagDel" data-arg="${i}" aria-label="Bỏ hashtag ${esc(x)}">${I('x', 12)}</button></span>`).join('')}</div><div style="max-width:360px;margin-top:6px"><input type="text" data-key="ttag" placeholder="#hashtag, Enter" aria-label="Thêm hashtag"></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 240px"><label class="lbl" for="t-test">Thử quy tắc đang sửa với một câu mẫu</label><input id="t-test" type="text" data-input="ttest" value="${esc(e.test)}" placeholder="Hôm nay mình học Spark #dataengineering"></div><button type="button" class="btn btn-sec" data-act="tTest">Thử</button></div>
+      ${hits ? `<p class="note">${hits.length ? `<span style="color:var(--good-ink)">${I('check', 14)} Khớp: ${hits.map(esc).join(', ')}</span>` : 'Không khớp'}</p>` : ''}
+      ${e.err ? `<p class="note" style="color:var(--crit)">${esc(e.err)}</p>` : ''}
+      <div><button type="button" class="btn" data-act="tSave">Lưu thay đổi</button></div>
+      <p class="note">${I('clock', 16)} Danh mục dùng chung: thay đổi áp dụng cho mọi người dùng từ batch xử lý kế tiếp, không lưu phiên bản và không phân loại lại bài đã xử lý.</p></div>` : ''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn-ghost sm" data-act="tEdit" data-arg="${id}">${e ? 'Đóng' : 'Sửa quy tắc'}</button><button type="button" class="btn-ghost sm" data-act="tToggle" data-arg="${id}">${on ? 'Tắt' : 'Bật lại'}</button><button type="button" class="btn-ghost sm" data-act="removeTopic" data-arg="${id}" ${sel.topics.length <= 1 ? 'disabled title="Cần giữ ít nhất 1 chủ đề"' : ''}>Bỏ khỏi dashboard</button></div></div>`; }).join('');
+  const tagRows = tagsAll().map(id => `<div class="rrow"><b>#${esc(id)}</b><div style="display:flex;flex-direction:column;gap:6px"><span class="tmeta">${TRACK[id].map(iv => `${fDate(iv[0], tz)} → ${iv[1] == null ? 'nay' : fDate(iv[1], tz)}`).join('; ')}${tagOpen(id) ? '' : ' · đã tắt, lịch sử vẫn xem được'}</span>${PENDING_TAGS.has(id) ? `<span class="tmeta">${I('clock', 14)} Đã lưu, chờ batch kế tiếp áp dụng; chỉ đếm từ mốc hiệu lực</span>` : ''}</div><div><button type="button" class="btn-ghost sm" data-act="${tagOpen(id) ? 'mTagOff' : 'mTagOn'}" data-arg="${esc(id)}">${tagOpen(id) ? 'Tắt theo dõi' : 'Bật lại'}</button></div></div>`).join('');
+  const wls = sel.watchlists.map(w => { const i = watchInfo(w), on = i.enabled !== false, upd = Date.parse(i.updatedAt || i.effectiveFrom), ed = S.wEdit === w.id;
+    const draft = (S.wkw || '').split(',').map(x => x.trim()).filter(Boolean), hits = ed && S.wtestDone ? draft.filter(k => kwHit(S.wtest || '', [k])) : null;
+    return `<div class="rrow"><b>${esc(i.name)}${on ? '' : ' <span class="muted" style="font-weight:400">(đã tắt)</span>'}</b><div style="display:flex;flex-direction:column;gap:6px"><div class="terms">${i.keywords.map(x => `<span class="term">${esc(x)}</span>`).join('')}</div><span class="tmeta">Danh mục dùng chung · cập nhật lúc ${fTime(upd, tz)} ${fDate(upd, tz)} · áp dụng cho batch xử lý sau mốc này, không khớp lại bài đã xử lý${on ? '' : ` · đã tắt từ ${fTime(Date.parse(i.offAt), tz)} ${fDate(Date.parse(i.offAt), tz)}, không đếm bài mới sau mốc này`}</span>
+    ${ed ? `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 240px"><label class="lbl" for="w-kw">Từ khóa, phân cách bằng dấu phẩy</label><input id="w-kw" type="text" data-input="wkw" value="${esc(S.wkw || '')}"></div><button type="button" class="btn" data-act="wSave" data-arg="${w.id}">Lưu</button></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 240px"><label class="lbl" for="w-test">Thử khớp với một câu mẫu</label><input id="w-test" type="text" data-input="wtest" value="${esc(S.wtest || '')}" placeholder="Hôm nay mình thử Apache Spark"></div><button type="button" class="btn btn-sec" data-act="wTest">Thử</button></div>
+    ${hits ? `<p class="note">${hits.length ? `<span style="color:var(--good-ink)">${I('check', 14)} Khớp: ${hits.map(esc).join(', ')}</span>` : 'Không khớp'} · khớp theo từ nguyên vẹn như processing; một bài khớp nhiều từ khóa vẫn là một mention.</p>` : ''}` : ''}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="btn-ghost sm" data-act="wEdit" data-arg="${w.id}">${ed ? 'Đóng' : 'Sửa / thử khớp'}</button><button type="button" class="btn-ghost sm" data-act="wToggle" data-arg="${w.id}">${on ? 'Tắt' : 'Bật lại'}</button><button type="button" class="btn-ghost sm" data-act="wlRemove" data-arg="${w.id}">Bỏ khỏi dashboard</button></div></div>`; }).join('');
+  PAGE_HTML = header('Quản lý chủ đề, hashtag & watchlist', 'Danh mục chủ đề, hashtag và watchlist dùng chung, không lưu phiên bản: thay đổi áp dụng cho mọi người dùng từ batch xử lý kế tiếp và không phân loại lại bài đã xử lý.', '')
     + `<section class="card"><div class="card-h"><h3>Chủ đề đang theo dõi (${sel.topics.length}/5)</h3><button type="button" class="btn btn-sec" data-act="reTopics">${I('plus', 16)} Chọn lại chủ đề</button></div><div class="review">${rows}</div><p class="foot">Danh mục dùng chung do quản trị cập nhật; ai được thay quy tắc và có xử lý lại lịch sử hay không là quyết định nghiệp vụ còn mở.</p></section>`
-    + `<section class="card"><div class="card-h"><h3>Watchlist (${sel.watchlists.length})</h3><button type="button" class="btn btn-sec" data-act="reWatch">${I('plus', 16)} Thêm watchlist</button></div>${sel.watchlists.length ? `<div class="review">${wls}</div>` : '<div class="empty">Chưa có watchlist.</div>'}</section>`
+    + `<section class="card"><div class="card-h"><h3>Hashtag theo dõi (${tagsOn().length} đang bật / ${tagsAll().length})</h3><button type="button" class="btn btn-sec" data-act="reWatch">${I('plus', 16)} Thêm hashtag</button></div><div class="review">${tagRows}</div><p class="foot">Danh mục dùng chung. Mỗi lần bật mở một khoảng hiệu lực mới; tắt không xóa lịch sử. Hashtag chỉ được đếm từ mốc bật; trước đó hiện “Chưa theo dõi”.</p></section>`
+    + `<section class="card"><div class="card-h"><h3>Watchlist trên dashboard (${sel.watchlists.length})</h3><button type="button" class="btn btn-sec" data-act="reWatch">${I('plus', 16)} Thêm watchlist</button></div>${sel.watchlists.length ? `<div class="review">${wls}</div>` : '<div class="empty">Chưa có watchlist.</div>'}</section>`
     + `<section class="card"><h3>Hiển thị</h3><div class="fbar" style="border:0;padding:0">${seg('Mục tiêu (sắp xếp Tổng quan)', 'mPersona', Object.entries(PERSONAS).map(([k, p]) => ({ v: k, l: p.name })), sel.persona)}${seg('Múi giờ', 'mTz', Object.entries(TZ).map(([k, v]) => ({ v: k, l: `${k} (${v.label})` })), sel.timezone)}</div><div class="terms">${LANGS.map(l => `<button type="button" class="chip" data-act="mLang" data-arg="${l.id}" aria-pressed="${sel.languages.includes(l.id)}">${esc(l.label)}</button>`).join('')}</div></section>`;
 }
 
@@ -1176,18 +1205,18 @@ function viewDrawer() {
   const d = S.drawer; if (!d) return '';
   const tz = tzOf(); let head = '', bodyH = '';
   if (d.kind === 'bucket') {
-    const from = d.t, to = d.t + d.dur, tid = d.ent.type === 'topic' ? d.ent.id : null;
-    let list = allPosts(S.sel).filter(p => d.ent.type === 'topic' ? p.topics.includes(d.ent.id) : p.tags.includes(d.ent.id));
-    const inB = list.filter(p => p.created >= from && p.created < to), sample = inB.length ? inB : list.sort((a, b) => Math.abs(a.created - from) - Math.abs(b.created - from)).slice(0, 4);
-    head = `${esc(d.label || (tid ? tName(tid) : '#' + d.ent.id))} · ${bucketLabel({ t: from, dur: d.dur }, tz)} (${tzLabel()})`;
-    bodyH = `<dl class="decomp">${(d.all || [{ l: d.label, v: null }]).map(x => `<dt>${esc(x.l)}</dt><dd>${x.v == null ? 'Thiếu dữ liệu' : fmtInt(x.v) + ' bài mới'}</dd>`).join('')}</dl>
-      ${inB.length ? '' : `<p class="note">${I('info', 16)} Bản demo không có bài mẫu đúng khung này; hiển thị bài gần khung nhất.</p>`}
+    const from = d.t, to = d.t + d.dur, pk = d.all ? Math.min(d.pick || 0, d.all.length - 1) : 0, ent_ = d.all && d.all[pk].e ? d.all[pk].e : d.ent, tid = ent_.type === 'topic' ? ent_.id : null;
+    let list = allPosts(S.sel).filter(p => ent_.type === 'topic' ? p.topics.includes(ent_.id) : p.tags.includes(ent_.id));
+    const inB = list.filter(p => p.created >= from && p.created < to), sample = inB;
+    head = `${esc(d.all ? d.all[pk].l : d.label || (tid ? tName(tid) : '#' + ent_.id))} · ${bucketLabel({ t: from, dur: d.dur }, tz)} (${tzLabel()})`;
+    bodyH = `${d.all && d.all.length > 1 ? seg('Xem bài làm căn cứ cho nhãn', 'drLabel', d.all.map((x, i) => ({ v: i, l: x.l })), pk) : ''}<dl class="decomp">${(d.all || [{ l: d.label, v: null }]).map(x => `<dt>${esc(x.l)}</dt><dd>${x.v == null ? 'Thiếu dữ liệu' : fmtInt(x.v) + ' bài mới'}</dd>`).join('')}</dl>
+      ${inB.length ? '' : `<p class="note">${I('info', 16)} Bản demo không có bài mẫu trong đúng khung này; không thay bằng bài ở khung khác.</p>`}
       <div class="posts">${sample.map(p => postCard({ p, c: countIn(p, from, NOW) })).join('')}</div>`;
   }
   if (d.kind === 'watch') {
-    const info = watchInfo(d.wl), list = allPosts(S.sel).filter(p => info.keywords.some(k => p.text.toLowerCase().includes(k))).slice(0, 4);
+    const info = watchInfo(d.wl), list = d.v == null ? [] : allPosts(S.sel).filter(p => p.created >= d.t && p.created < d.t + HOUR && kwHit(p.text, info.keywords));
     head = `${esc(d.wl.name)} · ${bucketLabel({ t: d.t, dur: HOUR }, tz)}`;
-    bodyH = `<dl class="decomp"><dt>Biến động mention ròng</dt><dd>${d.v == null ? 'Thiếu dữ liệu' : signed(d.v)}</dd></dl><p class="note">${I('info', 16)} Nguồn hiện chưa tách lượt thêm/rút, nên chỉ hiển thị biến động ròng.</p><div class="posts">${list.map(p => postCard({ p }, { kws: info.keywords })).join('')}</div>`;
+    bodyH = `<dl class="decomp"><dt>Mention mới</dt><dd>${d.v == null ? 'Thiếu dữ liệu' : fmtInt(d.v)}</dd></dl>${list.length ? '' : `<p class="note">${I('info', 16)} Bản demo không có bài mẫu trong đúng khung này.</p>`}<div class="posts">${list.map(p => postCard({ p }, { kws: info.keywords })).join('')}</div>`;
   }
   return `<div class="scrim" data-act="closeDrawer"></div><aside class="drawer" role="dialog" aria-modal="true" aria-labelledby="dr-h"><div class="drawer-h"><div><p class="sec-t">Bài làm căn cứ</p><h3 id="dr-h" style="font-size:17px;margin-top:4px">${head}</h3></div><button type="button" class="iconbtn" data-act="closeDrawer" aria-label="Đóng">${I('x', 18)}</button></div>
     <div class="drawer-b">${bodyH}<p class="foot">Danh sách căn cứ cần truy vấn dữ liệu chi tiết; bản demo hiển thị bài mẫu. Tương tác đang chờ thông tin bài chưa được tính.</p></div></aside>`;
@@ -1225,12 +1254,12 @@ const nav = (page, params) => {
   if (page === 'watchlist' && params.watchlist) S.f.watch.id = params.watchlist;
   render(true);
 };
-function addHashtag(raw) { const D = S.D, h = raw.replace(/^#/, '').trim().toLowerCase().normalize('NFC'); if (h && !D.hashtags.includes(h) && D.hashtags.length < 5) D.hashtags.push(h); }
+function addHashtag(raw) { const T = S.D.track, h = normTag(raw); if (!h) return; if (!T[h]) T[h] = [[NOW, null]]; else if (!T[h].some(iv => iv[1] == null)) T[h].push([NOW, null]); }
 const A = {
   authMode: a => { S.authMode = a; render(); },
-  demoLogin: () => { setSel(clone(DEMO)); S.screen = 'app'; S.page = 'overview'; resetFilters(); render(true); toast('Đã đăng nhập bằng tài khoản demo'); },
+  demoLogin: () => { PENDING_TAGS = new Set(); setSel(clone(DEMO)); S.screen = 'app'; S.page = 'overview'; resetFilters(); render(true); toast('Đã đăng nhập bằng tài khoản demo'); },
   persona: a => { S.D.persona = a; render(); },
-  toggleTopic: a => { const D = S.D, k = D.topics.indexOf(a); if (k >= 0) { D.topics.splice(k, 1); D.customTopics = D.customTopics.filter(c => c.id !== a); registerCustom(D.customTopics); } else if (D.topics.length < 5) D.topics.push(a); render(); },
+  toggleTopic: a => { const D = S.D, k = D.topics.indexOf(a); if (k >= 0) { D.topics.splice(k, 1); } else if (D.topics.length < 5) D.topics.push(a); render(); },
   customOpen: a => { S.custom = { name: '', keywords: a ? [a.toLowerCase()] : [], hashtags: [], test: '', err: '' }; render(); setTimeout(() => { const el = document.getElementById('c-name'); el && el.focus(); }); },
   customClose: () => { S.custom = null; render(); },
   cDel: a => { const [k, i] = a.split(':'); S.custom[k === 'kw' ? 'keywords' : 'hashtags'].splice(+i, 1); render(); },
@@ -1241,18 +1270,20 @@ const A = {
     if (!c.keywords.length && !c.hashtags.length) { c.err = 'Thêm ít nhất một từ khóa hoặc hashtag.'; return render(); }
     if (D.topics.length >= 5) { c.err = 'Đã đủ 5 chủ đề.'; return render(); }
     const id = 'custom-' + (D.customTopics.length + 1);
-    D.customTopics.push({ id, name, keywords: c.keywords, hashtags: c.hashtags, effectiveFrom: new Date(NOW).toISOString(), version: 1 }); registerCustom(D.customTopics); D.topics.push(id); S.custom = null; render(); toast(`Đã tạo chủ đề “${name}”, bắt đầu đếm từ ${fTime(NOW, tzOf())}`);
+    D.customTopics.push({ id, name, keywords: c.keywords, hashtags: c.hashtags, effectiveFrom: new Date(NOW).toISOString() }); registerCustom(D.customTopics); D.topics.push(id); S.custom = null; render(); toast(`Đã lưu chủ đề “${name}”, áp dụng ở batch kế tiếp, đếm từ ${fTime(NOW, tzOf())}`);
   },
   obNext: () => { if (S.step < 4) { S.step++; render(true); } else { S.gen = true; render(true); } },
   obBack: () => { S.step = Math.max(1, S.step - 1); render(true); },
   obSkip: () => { S.step = 4; render(true); },
   obGo: a => { S.step = +a; render(true); },
   obCancel: () => { if (S.sel) { S.screen = 'app'; registerCustom(S.sel.customTopics); } else { S.screen = 'auth'; } S.gen = false; S.custom = null; render(true); },
-  openDash: () => { const D = S.D; setSel(clone(D)); registerCustom(S.sel.customTopics); S.screen = 'app'; S.page = 'overview'; S.gen = false; resetFilters(); render(true); },
-  tagAdd: a => { addHashtag(a); render(); }, tagDel: a => { S.D.hashtags = S.D.hashtags.filter(x => x !== a); render(); },
-  wlAdd: a => { const w = WATCH[a]; S.D.watchlists.push({ id: w.id, name: w.name, keywords: w.keywords, effectiveFrom: w.effectiveFrom, version: w.version }); render(); },
+  openDash: () => { const D = S.D; for (const id of Object.keys(D.track)) if (JSON.stringify(D.track[id]) !== JSON.stringify(TRACK[id])) PENDING_TAGS.add(id); setSel(clone(D)); registerCustom(S.sel.customTopics); S.screen = 'app'; S.page = 'overview'; S.gen = false; resetFilters(); render(true); },
+  tagAdd: a => { addHashtag(a); render(); }, tagDel: a => { const iv = S.D.track[a].find(x => x[1] == null); if (iv) iv[1] = NOW; render(); }, tagOn: a => { S.D.track[a].push([NOW, null]); render(); },
+  mTagOff: a => { const iv = TRACK[a].find(x => x[1] == null); if (iv) iv[1] = NOW; PENDING_TAGS.add(a); render(); toast(`Đã lưu: dừng đếm #${a} từ ${fTime(NOW, tzOf())}; lịch sử đã có vẫn xem được, chờ batch kế tiếp áp dụng`); },
+  mTagOn: a => { TRACK[a].push([NOW, null]); PENDING_TAGS.add(a); render(); toast(`Đã lưu: bật lại #${a}, chỉ đếm từ ${fTime(NOW, tzOf())}, chờ batch kế tiếp áp dụng`); },
+  wlAdd: a => { const w = WATCH[a]; S.D.watchlists.push({ id: w.id, name: w.name, keywords: w.keywords, effectiveFrom: w.effectiveFrom }); render(); },
   wlDel: a => { S.D.watchlists = S.D.watchlists.filter(w => w.id !== a); render(); },
-  wlCreate: () => { const w = S.wlDraft, kws = w.kw.split(',').map(x => x.trim().toLowerCase()).filter(Boolean); if (!w.name.trim() || !kws.length) return toast('Nhập tên và ít nhất một từ khóa'); S.D.watchlists.push({ id: 'wl-custom-' + (S.D.watchlists.length + 1), name: w.name.trim(), keywords: kws, effectiveFrom: new Date(NOW).toISOString(), version: 1 }); S.wlDraft = { name: '', kw: '' }; render(); },
+  wlCreate: () => { const w = S.wlDraft, kws = w.kw.split(',').map(x => x.trim().toLowerCase()).filter(Boolean); if (!w.name.trim() || !kws.length) return toast('Nhập tên và ít nhất một từ khóa'); S.D.watchlists.push({ id: 'wl-custom-' + (S.D.watchlists.length + 1), name: w.name.trim(), keywords: kws, effectiveFrom: new Date(NOW).toISOString() }); S.wlDraft = { name: '', kw: '' }; render(); },
   langT: a => { const L = S.D.languages; if (L.includes(a)) { if (L.length > 1) L.splice(L.indexOf(a), 1); else return toast('Cần giữ ít nhất một ngôn ngữ'); } else L.push(a); render(); },
   tz: a => { S.D.timezone = a; render(); },
   nav: (a, el) => nav(a, el && el.dataset.params ? JSON.parse(el.dataset.params) : {}),
@@ -1262,6 +1293,7 @@ const A = {
   reWatch: () => { S.D = clone(S.sel); S.step = 3; S.wlDraft = { name: '', kw: '' }; S.screen = 'onboard'; render(true); },
   tbl: a => { S.tables[a] = !S.tables[a]; render(); },
   closeDrawer: () => { S.drawer = null; render(); },
+  drLabel: a => { S.drawer = { ...S.drawer, pick: +a }; render(); },
   openPost: () => toast('Bản demo: liên kết bài thật sẽ mở trên bsky.app'),
   proposeRule: () => toast('Bản demo: đề xuất thay đổi quy tắc sẽ gửi tới quản trị danh mục'),
   tMode: a => { S.f.topics.mode = a; S.f.topics.labels = null; render(); }, tWin: a => { S.f.topics.win = a; if (a === '1h') S.f.topics.bucket = 'minute'; if (a === '7d') S.f.topics.bucket = 'hour'; render(); },
@@ -1271,18 +1303,28 @@ const A = {
   wSel: a => { S.f.watch.id = a; render(); }, wWin: a => { S.f.watch.win = a; render(); }, wB: () => {},
   wlQuick: a => { A.wlAdd.call(null); },
   pScope: a => { S.f.posts.scope = a; S.f.posts.id = null; render(); }, pId: a => { S.f.posts.id = a; render(); }, pWin: a => { S.f.posts.win = a; render(); }, pTop: a => { S.f.posts.topN = +a; render(); }, pPick: a => { S.f.posts.picked = a; render(); },
-  lMetric: a => { S.f.langs.metric = a; render(); }, lWin: a => { S.f.langs.win = a; render(); }, lUnk: a => { S.f.langs.showUnknown = a === 'on'; render(); }, lTop: a => { S.f.langs.topN = +a; render(); }, lFocus: a => { S.f.langs.focus = a; render(); },
+  lMetric: a => { S.f.langs.metric = a; render(); }, lWin: a => { S.f.langs.win = a; render(); }, lBucket: a => { S.f.langs.bucket = a; render(); }, lTopic: a => { S.f.langs.topic = a === 'all' ? '' : a; render(); }, lUnk: a => { S.f.langs.showUnknown = a === 'on'; render(); }, lTop: a => { S.f.langs.topN = +a; render(); }, lFocus: a => { S.f.langs.focus = a; render(); },
   hType: a => { S.f.hours.type = a; S.f.hours.id = null; S.f.hours.cell = null; render(); }, hId: a => { S.f.hours.id = a; S.f.hours.cell = null; render(); }, hDays: a => { S.f.hours.days = +a; render(); }, hMetric: a => { S.f.hours.metric = a; render(); }, hTop: a => { S.f.hours.topN = +a; render(); }, hCell: a => { S.f.hours.cell = a; render(); },
   hTz: a => { S.sel.timezone = a; render(); },
   aTopic: a => { S.f.authors.topic = a; S.f.authors.picked = null; render(); }, aWin: a => { S.f.authors.win = a; render(); }, aMetric: a => { S.f.authors.metric = a; render(); }, aTop: a => { S.f.authors.topN = +a; render(); }, aPick: a => { S.f.authors.picked = a; render(); },
-  editRule: a => { S.editing = S.editing === a ? null : a; S.ekw = ''; render(); },
-  saveRule: a => { const c = S.sel.customTopics.find(x => x.id === a), kw = (S.ekw || '').trim().toLowerCase(); if (!kw) return toast('Nhập từ khóa mới'); c.keywords.push(kw); c.version++; c.effectiveFrom = new Date(NOW).toISOString(); registerCustom(S.sel.customTopics); for (const k in CACHE) if (k.includes(a)) delete CACHE[k]; delete PCACHE[a]; S.editing = null; render(); toast(`Đã lưu quy tắc v${c.version}, áp dụng từ ${fTime(NOW, tzOf())}`); },
-  removeTopic: a => { const s = S.sel; if (s.topics.length <= 1) return; s.topics = s.topics.filter(x => x !== a); s.customTopics = s.customTopics.filter(c => c.id !== a); registerCustom(s.customTopics); S.f.topics.labels = null; render(); },
-  wlRemove: a => { S.sel.watchlists = S.sel.watchlists.filter(w => w.id !== a); render(); },
+  tEdit: a => { if (S.tEdit && S.tEdit.id === a) { S.tEdit = null; return render(); } const c = S.sel.customTopics.find(x => x.id === a), t = topic(a); S.tEdit = { id: a, name: t.name, kws: (c ? c.keywords : t.kw).slice(), tags: (c ? c.hashtags : t.tags || []).slice(), test: '', done: false, err: '' }; render(); },
+  tKwDel: a => { S.tEdit.kws.splice(+a, 1); S.tEdit.done = false; render(); }, tTagDel: a => { S.tEdit.tags.splice(+a, 1); S.tEdit.done = false; render(); },
+  tTest: () => { S.tEdit.done = true; render(); },
+  tSave: () => { const e = S.tEdit, name = e.name.trim(); if (!name) { e.err = 'Cần tên hiển thị.'; return render(); } if (!e.kws.length && !e.tags.length) { e.err = 'Cần ít nhất một từ khóa hoặc hashtag.'; return render(); }
+    const c = S.sel.customTopics.find(x => x.id === e.id), t = TOPICS.find(x => x.id === e.id), at = new Date(NOW).toISOString();
+    if (c) { c.name = name; c.keywords = e.kws.slice(); c.hashtags = e.tags.slice(); c.updatedAt = at; registerCustom(S.sel.customTopics); } else { t.name = name; t.kw = e.kws.slice(); t.tags = e.tags.slice(); t.updatedAt = at; }
+    S.tEdit = null; render(); toast('Đã lưu quy tắc dùng chung; áp dụng từ batch xử lý kế tiếp, không phân loại lại bài đã xử lý'); },
+  tToggle: a => { const c = S.sel.customTopics.find(x => x.id === a), t = c || TOPICS.find(x => x.id === a), at = new Date(NOW).toISOString(); if (t.enabled === false) { t.enabled = true; t.offAt = null; toast('Đã bật lại; phân loại bài mới từ batch xử lý kế tiếp'); } else { t.enabled = false; t.offAt = at; toast('Đã tắt cho mọi người dùng; không phân loại bài mới từ batch kế tiếp, số liệu đã có vẫn giữ'); } t.updatedAt = at; if (c) registerCustom(S.sel.customTopics); render(); },
+  removeTopic: a => { const s = S.sel; if (s.topics.length <= 1) return; s.topics = s.topics.filter(x => x !== a); S.f.topics.labels = null; render(); toast('Đã bỏ khỏi dashboard của bạn; chủ đề vẫn nằm trong danh mục dùng chung'); },
+  wlRemove: a => { S.sel.watchlists = S.sel.watchlists.filter(w => w.id !== a); render(); toast('Đã bỏ khỏi dashboard của bạn; watchlist vẫn nằm trong danh mục dùng chung'); },
+  wEdit: a => { const w = S.sel.watchlists.find(x => x.id === a); S.wEdit = S.wEdit === a ? null : a; S.wkw = watchInfo(w).keywords.join(', '); S.wtest = ''; S.wtestDone = false; render(); },
+  wTest: () => { S.wtestDone = true; render(); },
+  wSave: a => { const w = S.sel.watchlists.find(x => x.id === a), kws = [...new Set((S.wkw || '').split(',').map(x => x.trim().toLowerCase().normalize('NFC').split(/\s+/).join(' ')).filter(Boolean))]; if (!kws.length) return toast('Cần ít nhất một từ khóa'); w.keywords = kws; w.updatedAt = new Date(NOW).toISOString(); S.wEdit = null; render(); toast('Đã lưu từ khóa; áp dụng từ batch xử lý kế tiếp, không khớp lại bài đã xử lý'); },
+  wToggle: a => { const w = S.sel.watchlists.find(x => x.id === a); if (w.enabled === false) { w.enabled = true; w.offAt = null; toast('Đã bật lại; đếm bài mới từ batch xử lý kế tiếp'); } else { w.enabled = false; w.offAt = new Date(NOW).toISOString(); toast('Đã tắt; không đếm bài mới từ batch kế tiếp, số liệu đã có vẫn giữ'); } w.updatedAt = new Date(NOW).toISOString(); render(); },
   mPersona: a => { S.sel.persona = a; render(); }, mTz: a => { S.sel.timezone = a; render(); },
   mLang: a => { const L = S.sel.languages; if (L.includes(a)) { if (L.length > 1) L.splice(L.indexOf(a), 1); } else L.push(a); render(); },
 };
-A.wlQuick = a => { const w = WATCH[a]; S.sel.watchlists.push({ id: w.id, name: w.name, keywords: w.keywords, effectiveFrom: w.effectiveFrom, version: w.version }); render(); };
+A.wlQuick = a => { const w = WATCH[a]; S.sel.watchlists.push({ id: w.id, name: w.name, keywords: w.keywords, effectiveFrom: w.effectiveFrom }); render(); };
 function resetFilters() { S.f.topics.labels = null; S.f.posts.picked = null; S.f.hours.cell = null; S.f.authors.picked = null; S.f.watch.id = null; S.drawer = null; S.tables = {}; }
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-act],[data-drill]');
@@ -1297,8 +1339,10 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Enter' || e.key === ',') {
     const k = t.dataset && t.dataset.key; if (!k) return; e.preventDefault(); const v = t.value.trim().replace(/,$/, ''); if (!v) return;
     if (k === 'ckw') { const x = v.toLowerCase().normalize('NFC'); if (x.length >= 2 && !S.custom.keywords.includes(x)) S.custom.keywords.push(x); }
-    if (k === 'ctag') { const x = v.replace(/^#/, '').toLowerCase(); if (x && !S.custom.hashtags.includes(x)) S.custom.hashtags.push(x); }
+    if (k === 'ctag') { const x = normTag(v); if (x && !S.custom.hashtags.includes(x)) S.custom.hashtags.push(x); }
     if (k === 'tag') addHashtag(v);
+    if (k === 'tkw') { const x = nfc(v.toLowerCase()).split(/\s+/).filter(Boolean).join(' '); if (x && !S.tEdit.kws.includes(x)) S.tEdit.kws.push(x); S.tEdit.done = false; }
+    if (k === 'ttag') { const x = normTag(v); if (x && !S.tEdit.tags.includes(x)) S.tEdit.tags.push(x); S.tEdit.done = false; }
     t.value = ''; render();
   }
 });
@@ -1306,6 +1350,10 @@ document.addEventListener('input', e => {
   const k = e.target.dataset && e.target.dataset.input; if (!k) return; const v = e.target.value;
   if (k === 'q') { S.q = v; render(); }
   if (k === 'cname') S.custom.name = v;
+  if (k === 'wkw') S.wkw = v;
+  if (k === 'tname') S.tEdit.name = v;
+  if (k === 'ttest') { S.tEdit.test = v; S.tEdit.done = false; }
+  if (k === 'wtest') { S.wtest = v; S.wtestDone = false; }
   if (k === 'ctest') { S.custom.test = v; render(); }
   if (k === 'wname') S.wlDraft.name = v; if (k === 'wkw') S.wlDraft.kw = v;
   if (k === 'ekw') S.ekw = v;
