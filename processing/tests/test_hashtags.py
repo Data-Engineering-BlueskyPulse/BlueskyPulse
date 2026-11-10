@@ -1,29 +1,16 @@
-"""Tracking uses event-time intervals and durable per-batch snapshots."""
+"""Current allowlist applies independently of source event time; snapshots freeze a batch."""
 
 import json
 from unittest.mock import Mock
-
 import pytest
-
-from bluesky_processing.hashtags import (
-    HashtagSnapshot, filter_hashtags, normalize_hashtag, snapshot_for_batch, timestamp_micros,
-)
+from bluesky_processing.hashtags import HashtagSnapshot, filter_hashtags, normalize_hashtag, snapshot_for_batch
 
 
-def test_tag_normalization_and_event_time_boundaries():
+def test_normalization_and_allowlist():
     assert normalize_hashtag(" #SPARK ") == "spark"
-    bounds = HashtagSnapshot("2026-11-02T12:00:00Z", (
-        ("spark", "2026-11-02T10:00:00Z", "2026-11-02T11:00:00Z"),
-        ("spark", "2026-11-02T12:00:00Z", None),
-    )).bounds()
-    for instant, expected in [
-        ("09:59:59.999999", []), ("10:00:00", ["spark"]),
-        ("10:59:59.999999", ["spark"]), ("11:00:00", []),
-        ("11:30:00", []), ("12:00:00", ["spark"]),
-    ]:
-        assert filter_hashtags(["spark", "other"], timestamp_micros(f"2026-11-02T{instant}Z"), bounds) == expected
-    assert filter_hashtags(["spark"], None, bounds) == []
-    assert filter_hashtags(["spark"], timestamp_micros("2026-11-02T17:00:00+07:00"), bounds) == ["spark"]
+    labels = HashtagSnapshot("2026-11-10T12:00:00Z", ("spark",)).labels()
+    assert filter_hashtags(["spark", "other"], labels) == ["spark"]
+    assert filter_hashtags(["spark"], frozenset()) == []
 
 
 @pytest.mark.parametrize("value", ["", "#", "two tags", "##spark"])
@@ -32,26 +19,24 @@ def test_invalid_tags_are_rejected(value):
         normalize_hashtag(value)
 
 
-def test_retry_uses_saved_snapshot_even_if_database_is_unavailable(tmp_path):
-    original = HashtagSnapshot("2026-11-02T10:00:00Z", (("spark", "2026-11-02T10:00:00Z", None),))
+def test_retry_keeps_saved_allowlist_and_next_batch_loads_change(tmp_path):
     store = Mock()
+    original = HashtagSnapshot("2026-11-10T12:00:00Z", ("spark",))
     store.snapshot.return_value = original
     assert snapshot_for_batch(store, tmp_path, 1) == original
-    store.snapshot.side_effect = RuntimeError("database unavailable")
+    store.snapshot.return_value = HashtagSnapshot("2026-11-10T13:00:00Z", ())
     assert snapshot_for_batch(store, tmp_path, 1) == original
-    assert store.snapshot.call_count == 1
-    with pytest.raises(RuntimeError, match="database unavailable"):
-        snapshot_for_batch(store, tmp_path, 2)
+    assert snapshot_for_batch(store, tmp_path, 2).hashtags == ()
+    assert store.snapshot.call_count == 2
 
 
-def test_snapshot_corruption_stops_retry_instead_of_reloading_configuration(tmp_path):
+def test_snapshot_corruption_stops_retry(tmp_path):
     store = Mock()
-    store.snapshot.return_value = HashtagSnapshot("2026-11-02T10:00:00Z", ())
+    store.snapshot.return_value = HashtagSnapshot("2026-11-10T12:00:00Z", ())
     snapshot_for_batch(store, tmp_path, 3)
-    path = next((tmp_path / "hashtag-snapshots").glob("*.json"))
+    path = next((tmp_path / "hashtag-snapshots").glob('*.json'))
     saved = json.loads(path.read_text())
-    saved["intervals"] = [["spark", "2026-11-02T10:00:00Z", None]]
+    saved["hashtags"] = ["spark"]
     path.write_text(json.dumps(saved))
     with pytest.raises(RuntimeError, match="checksum"):
         snapshot_for_batch(store, tmp_path, 3)
-    assert store.snapshot.call_count == 1

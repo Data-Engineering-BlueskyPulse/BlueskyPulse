@@ -671,3 +671,13 @@ pip==26.2.2 \
 setuptools==84.2.1 \
     --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
     # via pip-tools
+
+hazelcast-python-client==5.7.0 \
+    --hash=sha256:6a218295af38730bd1781a6b2fefbf24851f1d6abb472f0bfe927a281b3f83b7 \
+    --hash=sha256:79e7c6e77453e53af29bb2454504e1b8d3a422527813116ee44379c18ee9849f
+    # via bluesky-processing (pyproject.toml)
+
+kafka-python==3.0.13 \
+    --hash=sha256:27161a9f5e0620eb6ec88324e0b3bd16e86d85d204bd29f8b5e8da351f6d11d0 \
+    --hash=sha256:a415f1d0bf3c890aef37de6d6f7aa5f1f2d41aad320e8f8ce97b284c6a287b9d
+    # via bluesky-processing (pyproject.toml)

@@ -1,18 +1,18 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Thu thập và tiếp nhận dữ liệu
 
-**Phiên bản:** 1.6.0
+**Phiên bản:** 2.0.1
 
-**Ngày cập nhật:** 2026-11-02
+**Ngày cập nhật:** 2026-11-10
 
 **Tác giả:** Nhóm BlueskyPulse
 
-**Trạng thái:** Layout đã xác nhận; nội dung thiết kế dưới đây là đề xuất để thảo luận.
+**Trạng thái:** Luồng raw Kafka/Bronze và enrichment Hazelcast/RAM/Kafka đã triển khai. Dữ liệu ví dụ là minh họa; collector live và API/UI chưa được nghiệm thu trong đợt thay đổi này.
 
 Tài liệu tiếp tục [01 — Tổng thể data plane](01_overview_vi.md), xác định **cần lấy luồng nào, dữ liệu có dạng gì, các field cần cho nghiệp vụ có ý nghĩa gì và bàn giao chúng ở đâu**. Quy tắc chuẩn hóa/liên kết được phân tích trong [03](03_processing_vi.md); phép tính từng BR thuộc [04](04_serving_vi.md).
 
 Định dạng nguồn được đối chiếu với tài liệu công khai ngày 2026-10-20; chưa kiểm tra kết nối WebSocket/HTTP trực tiếp. Các ví dụ là dữ liệu minh họa theo cấu trúc nguồn, không phải mẫu đã thu thập thực tế. Giá trị trong dấu `<...>` là ký hiệu thay thế định danh/phiên bản, không dùng trực tiếp để gọi API. Các phần JSON ghi rõ là trích đoạn chỉ minh họa phần đang giải thích.
 
-Phần operation/delete của Jetstream và cấu trúc repost được đối chiếu lại ngày 2026-10-22. File này mô tả dữ liệu nguồn và thông tin bàn giao cho bước xử lý; không bắt buộc bổ sung Scylla. Record tăng/giảm và MV được thiết kế theo từng BR ở file 04.
+Phần operation/delete của Jetstream và cấu trúc repost được đối chiếu lại ngày 2026-10-22. File này mô tả dữ liệu nguồn và thông tin bàn giao cho bước xử lý; không bắt buộc bổ sung Scylla. Runtime chỉ xử lý create; update/delete của nguồn được mô tả để nhận diện cấu trúc, không tạo record tăng/giảm trong processing. MV theo từng BR nằm ở file 04.
 
 ## Mục lục
 
@@ -36,11 +36,13 @@ Phần operation/delete của Jetstream và cấu trúc repost được đối c
 | 1.5.0 | 2026-10-22 | Nhóm BlueskyPulse | Gom URI tương tác theo một phút, chia request getPosts tối đa 25 URI; bổ sung metadata trước khi nạp interaction_changes và giữ chờ URI chưa lấy được. |
 | 1.5.1 | 2026-10-22 | Nhóm BlueskyPulse | Làm rõ cấu hình topic/watchlist do nhóm hoặc người dùng tạo, lưu ở Database ứng dụng; phân biệt với dữ liệu Bluesky và tham số query. |
 | 1.5.2 | 2026-10-22 | Nhóm BlueskyPulse | Bỏ diễn giải loại self-engagement ở BR3 khỏi mục đích lấy tác giả bài đích. |
+| 2.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Giữ đủ năm sơ đồ; tách raw/enriched Kafka và thể hiện Hazelcast, buffer Python, Spark sink trong luồng tiếp nhận. |
+| 2.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Bỏ archive AppView; enrichment RAM/Hazelcast publish Kafka kết quả trước sink CH. |
 | 1.6.0 | 2026-11-02 | Nhóm BlueskyPulse | Đồng bộ ranh giới L4: processing gọi AppView và lưu raw trực tiếp Bronze, không chuyển L4 qua collector/Kafka; gom tối đa một phút hoặc 25 URI. |
 
 ## A. Sơ đồ các luồng dữ liệu cần thu thập
 
-Thiết kế demo dùng **L1 — bài đăng** và **L2 — like/repost** từ cùng luồng Jetstream. Processing gom tương tác tối đa một phút hoặc đủ 25 URI thiếu metadata để gọi **L4 — AppView bằng HTTP** trước khi nạp bảng tương tác chuẩn hóa. Hồ sơ hiển thị vẫn bổ sung theo nhu cầu. Giữ nguyên tên L4 để thống nhất các tài liệu; bộ luồng nghiệp vụ hiện tại gồm **L1, L2 và L4**.
+Thiết kế demo dùng **L1 — bài đăng** và **L2 — like/repost** từ cùng luồng Jetstream. Processing dùng Hazelcast cho bài đích đã biết; miss gom tới 25 URI OR tổng 1.000 interaction OR ngưỡng 60 giây mặc định rồi gọi **L4 — AppView bằng HTTP**. Interaction đủ metadata publish Kafka kết quả để Spark sink ghi CH. Hồ sơ hiển thị là phần backend dự kiến. Giữ nguyên tên L4 để thống nhất các tài liệu; bộ luồng nghiệp vụ hiện tại gồm **L1, L2 và L4**.
 
 Luồng tài khoản/định danh đã được bỏ khỏi phạm vi demo. DID trong post/like/repost vẫn được giữ để nhận diện tác giả và người tương tác; bản demo chưa theo dõi thay đổi trạng thái tài khoản hoặc thông báo thay đổi handle từ Jetstream. Các thao tác xóa từng bài/like/repost trong L1/L2 vẫn phải tiếp nhận.
 
@@ -52,57 +54,80 @@ sequenceDiagram
         participant Jetstream as Jetstream
         participant AppView as AppView
     end
-    box rgb(218,244,239) Tiếp nhận
+    box rgb(218,244,239) Thu thập
         participant Collector as Python collector
-        participant Kafka as Kafka
+        participant Raw as Kafka raw topic
     end
-    box rgb(192,229,232) Lưu dữ liệu thô
-        participant Spark as Processing Spark và worker L4
-        participant Archive as Bronze trên đĩa
+    box rgb(192,229,232) Processing nguồn
+        participant Source as Spark và Pipeline nguồn
+        participant Archive as Bronze Parquet
+        participant Buffer as EnrichmentBuffer Python
+        participant Cache as Hazelcast
     end
-    Jetstream->>Collector: WebSocket: commit của post, like và repost
-    Collector->>Kafka: Publish: JSON gốc và metadata tiếp nhận
-    Kafka->>Spark: Đọc raw message
-    Spark->>Archive: Lưu raw Jetstream trong Bronze Parquet
-    opt Processing cần bổ sung bài đích
-        Spark->>AppView: Worker enrichment: HTTP getPosts
-        AppView-->>Spark: Response bài đích
-        Spark->>Archive: Worker lưu request, response và fetched_at vào Bronze L4
+    box rgb(218,244,239) Kết quả
+        participant Enriched as Kafka enriched topic
+        participant Sink as Spark interaction sink
+        participant CH as ClickHouse
     end
+    Jetstream->>Collector: WebSocket commit post, like, repost
+    Collector->>Raw: Publish create trong envelope schema_version 1
+    Raw->>Source: Raw micro-batch
+    Source->>Archive: Lưu raw và metadata Kafka
+    Source->>Cache: Seed metadata post đầy đủ đã chuẩn hóa
+    Source->>CH: Post và watchlist checks theo chunk
+    Source->>Buffer: Candidates tương tác và snapshot cấu hình
+    Buffer->>Cache: Tra URI bài đích
+    Cache-->>Buffer: Metadata đã có
+    alt Cache hit
+        Buffer->>Enriched: Enrich và publish ngay
+    else Cache miss
+        Buffer->>Buffer: Gom 25 URI hoặc 1000 interaction hoặc 60 giây
+        Buffer->>Cache: Tra lại URI trước HTTP
+        opt URI vẫn thiếu
+            Buffer->>AppView: HTTP getPosts tối đa 25 URI
+            AppView-->>Buffer: Bài đích truy xuất được hoặc lỗi
+            Buffer->>Buffer: Validate và chuẩn hóa Python
+            Buffer->>Cache: put_if_absent metadata hợp lệ
+        end
+        Buffer->>Enriched: Publish interaction đủ metadata, log và bỏ phần thiếu
+        Buffer->>Buffer: Clear nhóm và reset timer
+    end
+    Enriched->>Sink: Micro-batch mặc định tối đa 1000 offset
+    Sink->>CH: Insert interaction theo chunk tối đa 1000 dòng
 ```
 
 </div>
 
 | Luồng cần lấy | Dữ liệu nguồn | Cần cho nghiệp vụ gì? |
 |---|---|---|
-| **L1 — Bài đăng** | Collection `app.bsky.feed.post`; nhận cả create/update/delete. Reply và quote nằm trong dữ liệu post. | Nội dung/chủ đề/ngôn ngữ/thời gian của bài cho BR1–BR6; reply/quote còn tạo tương tác nhận được. |
-| **L2 — Like và repost** | Collections `app.bsky.feed.like`, `app.bsky.feed.repost`; giữ các thao tác thay đổi mà nguồn gửi. | Tương tác của bài/tác giả cho BR3/BR6, tương tác theo ngôn ngữ/giờ cho BR4/BR5 và phản hồi quanh thương hiệu ở BR2. |
-| **L4 — Bổ sung theo yêu cầu** | AppView trả thông tin bài theo URI, hồ sơ theo DID. | Bổ sung ngữ cảnh cho bài đích chưa rõ và tên hiển thị của tác giả, đặc biệt khi xem bài/tác giả ở BR3/BR6. |
+| **L1 — Bài đăng** | Collection `app.bsky.feed.post`; nguồn có create/update/delete, luồng nghiệp vụ hiện chỉ giữ create. Reply/quote nằm trong post. | Nội dung/chủ đề/ngôn ngữ/thời gian của bài cho BR1–BR6; reply/quote còn tạo tương tác nhận được. |
+| **L2 — Like và repost** | Collections `app.bsky.feed.like`, `app.bsky.feed.repost`; collector chỉ đưa create vào topic nghiệp vụ hiện tại. | Tương tác của bài/tác giả cho BR3/BR6, tương tác theo ngôn ngữ/giờ cho BR4/BR5 và phản hồi quanh thương hiệu ở BR2. |
+| **L4 — Bổ sung theo yêu cầu** | Runtime processing gọi getPosts theo URI; hồ sơ theo DID để giai đoạn hiển thị sau. | Bổ sung ngữ cảnh cho bài đích chưa rõ và tên hiển thị của tác giả, đặc biệt khi xem bài/tác giả ở BR3/BR6. |
 
-**Cách lấy nguồn chính:** dùng giao diện XRPC `network.bsky.jetstream.subscribeEvents`, lọc collections post/like/repost và chọn `kinds=["commit","sync"]` để không nhận `account`/`identity`. Chỉ lọc collections là chưa đủ vì bộ lọc đó không loại các loại sự kiện ngoài commit. Commit của L1/L2 vẫn giữ đủ create/update/delete. `sync` được giữ như thông tin điều khiển về khả năng cần đồng bộ lại, không phải luồng nghiệp vụ mới và không được biến thành bài/tương tác. Cấu trúc và cách lọc theo [schema subscribeEvents](https://github.com/bluesky-social/jetstream/blob/main/lexicons/network/bsky/jetstream/subscribeEvents.json).
+**Cách lấy nguồn chính:** collector nhận WebSocket Jetstream, job realtime của processing chọn collections post/like/repost, `kinds=["commit"]` và `operations=["create"]`. Collector lọc operation ở client trước khi publish; processing tin cậy contract này. Nguồn còn hỗ trợ update/delete, sync/account/identity nhưng chúng không thuộc topic nghiệp vụ của luồng demo này. Các mục mô tả nguồn bên dưới vẫn giải thích cấu trúc khi cần nhận diện. Cấu trúc tham khảo [schema subscribeEvents](https://github.com/bluesky-social/jetstream/blob/main/lexicons/network/bsky/jetstream/subscribeEvents.json).
 
-**Đơn vị thu thập là thay đổi của bản ghi, chưa phải kết quả đã đếm.** Không lọc bỏ ngay mọi post không khớp keyword: delete có thể không kèm text, còn một like có thể nhắm tới bài chưa biết. Giữ đủ thông tin để file 03 tạo record chuẩn hóa và file 04 sử dụng lịch sử bài/tương tác khi truy vấn.
+**Đơn vị thu thập là record create, chưa phải kết quả đã đếm.** Không lọc bỏ post vì không khớp topic/watchlist; một like có thể nhắm tới bài chưa biết. Giữ đủ nội dung nguồn để file 03 chuẩn hóa và file 04 tổng hợp hoạt động create đã quan sát; không dựng trạng thái hiện hành bằng update/delete.
 
 **Output bàn giao của ingestion:**
 
 | Dữ liệu giữ lại | Do đâu cung cấp? | Nơi lưu / mục đích |
 |---|---|---|
-| JSON gốc | Jetstream hoặc response AppView | Collector đưa vào Kafka; Spark lưu bản raw trong Parquet Bronze trên đĩa. |
+| JSON gốc | Jetstream | Collector đưa vào Kafka; Spark lưu raw Kafka trong Parquet Bronze. Response AppView không archive trong demo. |
 | Nguồn và giao diện đã nhận | Collector bổ sung | Đi cùng raw để bước 03 chọn đúng cách đọc và phân biệt stream với API. |
 | `ingest_time` | Collector ghi khi nhận | Giờ hệ thống nhóm nhận dữ liệu; giữ riêng mốc nguồn và giờ client khai báo. |
-| URI/DID đã yêu cầu, `fetched_at` đối với AppView | Collector bổ sung | Biết đã tra đối tượng nào và snapshot API được lấy khi nào. |
 
-Các tên metadata trên là **đề xuất nội bộ**, không phải field có sẵn trong JSON Jetstream. Việc chuyển dữ liệu hợp lệ sang Silver/ClickHouse nằm ở bước xử lý trong file 03. Cấu hình nghiệp vụ đọc từ **Database ứng dụng riêng của nhóm** (PostgreSQL theo [file 01](01_overview_vi.md)); đây là đầu vào khác với Jetstream/AppView.
+Các metadata tiếp nhận là field nội bộ của envelope collector, không phải field gốc Jetstream; schema cụ thể và mapping Bronze xem processing README/F.3. Việc chuyển dữ liệu hợp lệ sang Silver/ClickHouse nằm ở bước xử lý trong file 03. Cấu hình nghiệp vụ đọc từ **Database ứng dụng riêng của nhóm** (PostgreSQL theo [file 01](01_overview_vi.md)); đây là đầu vào khác với Jetstream/AppView.
 
 
 **Nguồn cấu hình nội bộ và tham số truy vấn**
 
-Nhóm dự án có thể tạo danh mục mặc định; người dùng cũng có thể tạo/sửa chủ đề hoặc watchlist qua ứng dụng. Backend lưu chúng vào Database ứng dụng, rồi cung cấp bộ cấu hình áp dụng cho từng đợt xử lý ở file 03. Việc người dùng tạo cấu hình không làm phát sinh một luồng dữ liệu mới từ Bluesky. Database này lưu cấu hình nghiệp vụ, tách với các bảng dữ liệu phân tích trong ClickHouse.
+Runtime hiện dùng CLI quản lý hashtag/topic/watchlist trong PostgreSQL; pipeline nguồn đọc và freeze snapshot cho mỗi batch như file 03. API/UI quản lý và ngưỡng cảnh báo là thiết kế bàn giao sau. Việc người dùng tạo cấu hình không làm phát sinh một luồng dữ liệu mới từ Bluesky. Database này lưu cấu hình nghiệp vụ, tách với các bảng dữ liệu phân tích trong ClickHouse.
 
 | Đầu vào | Nguồn tạo và nơi lấy | Bước sử dụng |
 |---|---|---|
-| `topic_dictionary`: `topic_id`, `keywords`, `hashtags` cấu hình | Nhóm hoặc người dùng tạo; backend lưu và đọc từ Database ứng dụng. | Processing đối chiếu bài để suy `topic_ids`/`subject_topic_ids`. |
-| Watchlist: `watchlist_id`, từ khóa/thương hiệu, ngưỡng cảnh báo | Nhóm hoặc người dùng tạo; lưu trong cùng Database ứng dụng. | Processing khớp watchlist; backend/worker đọc ngưỡng khi đánh giá cảnh báo. |
+| `topic_dictionary`: `topic_id`, `keywords`, `hashtags`, `enabled` | CLI lưu PostgreSQL, pipeline nguồn đọc snapshot batch. | Processing đối chiếu bài để suy `topic_ids`/`subject_topic_ids`. |
+| `tracked_hashtags`: `hashtag`, `enabled` | CLI lưu PostgreSQL, snapshot batch chứa tập đang bật, không interval. | Lọc riêng hashtag output, không lọc topic bằng tập này. |
+| Watchlist: `watchlist_id`, `keywords`, `enabled` | CLI lưu PostgreSQL, pipeline nguồn đọc snapshot batch. Ngưỡng cảnh báo chưa có trong schema hiện tại. | Khớp post nguồn; baseline/cảnh báo và API/UI để sau. |
 | Topic/hashtag/ngôn ngữ cần xem, khoảng thời gian, múi giờ, Top N | Người dùng gửi trong request query. Chỉ đọc lại từ Database nếu người dùng đã lưu lựa chọn. | Backend truyền thành tham số query file 04. |
 | Trọng số BR3 | Mặc định 1 cho mỗi loại; người dùng có thể nhập khi query. Chỉ lưu/đọc Database nếu có chức năng lưu cấu hình trọng số. | Tính score lúc query, không làm thay đổi event Bluesky. |
 
@@ -296,7 +321,7 @@ Tham chiếu định nghĩa các field: [post schema](https://github.com/bluesky
 
 Thông báo này nhận diện **post nguồn R** qua DID/collection/rkey. Không có `record`, nên cũng không có text, `reply.parent.uri` hay embed để chỉ lại P/Q. Muốn xác định P/Q khi xóa R phải liên kết với quan hệ đã nhận trước đó theo URI của R; không suy ra bài đích từ riêng thông báo delete. Cách xử lý sẽ chốt khi cập nhật BR3. Xóa R khác với xóa P hoặc Q là các bài được R tham chiếu.
 
-**Bàn giao:** giữ JSON của post cùng create/update/delete và metadata vào Kafka → Parquet raw. Text, ngôn ngữ, hashtag và các tham chiếu là input cho bước 03; `topic_id`/`watchlist_id` là ID cấu hình đọc từ Database ứng dụng; các mảng topic khớp và record kiểm tra watchlist là kết quả processing. Các ID cấu hình và kết quả khớp không có sẵn trong record Bluesky.
+**Bàn giao hiện tại:** collector chỉ đưa JSON post-create cùng metadata vào Kafka → Bronze Parquet; ví dụ update/delete ở trên chỉ mô tả cấu trúc nguồn, không thuộc luồng nghiệp vụ demo. Text, ngôn ngữ, hashtag và các tham chiếu là input cho bước 03; `topic_id`/`watchlist_id` là ID cấu hình đọc từ Database ứng dụng; các mảng topic khớp và record kiểm tra watchlist là kết quả processing. Các ID cấu hình và kết quả khớp không có sẵn trong record Bluesky.
 
 ### B.2. L2 — Like và repost
 
@@ -359,7 +384,7 @@ flowchart TB
 | `record.subject.uri` | URI đối tượng nhận tương tác; ở đây là P. | Nối tới bài để lấy tác giả, chủ đề và ngôn ngữ của bài đích. |
 | `record.createdAt` | Giờ client khai báo cho tương tác. | Giữ thông tin nguồn, phân biệt với mốc change ở `payload.time`. |
 
-Repost sử dụng loại record/collection `app.bsky.feed.repost` và cũng tham chiếu bài đích qua `subject`. Repost có bản ghi riêng; không nhận một bản sao post P rồi coi đó là repost. Ví dụ like được đối chiếu với [JSON commit trong Jetstream](https://bsky.network/docs/jetstream/); việc sử dụng like/repost trong đề tài theo [quy ước tương tác](../blueskypulse_business_data_vi.md#b-khái-niệm-và-quy-ước-dữ-liệu).
+Repost sử dụng loại record/collection `app.bsky.feed.repost` và cũng tham chiếu bài đích qua `subject`. Repost có bản ghi riêng; không nhận một bản sao post P rồi coi đó là repost. Ví dụ like được đối chiếu với [JSON commit trong Jetstream](https://bsky.network/docs/jetstream/); việc sử dụng like/repost trong đề tài theo [quy ước tương tác](blueskypulse_business_data_vi.md#b-khái-niệm-và-quy-ước-dữ-liệu).
 
 **Khi B bỏ thích — phần `payload` minh họa:**
 
@@ -418,55 +443,70 @@ Thông báo xóa **S**, không xóa P. Tương tự like, delete repost không c
 
 Nếu nguồn gửi `operation=update` cho like/repost, vẫn lưu nguyên thao tác và nội dung nhận được. Nhận update không tự có nghĩa là người dùng thực hiện thêm một lượt like/repost; việc giữ nguyên, thêm hoặc rút đóng góp được quyết định ở bước đối chiếu trạng thái.
 
-**Bàn giao:** raw create/update/delete của like/repost vào Kafka → Parquet raw. Một bản ghi tương tác không chứa sẵn tổng like của P, chủ đề của P hay tên A; metadata bài đích được bổ sung theo B.3 trước khi ghi bảng tương tác chuẩn hóa; tổng tương tác được tính ở file 04.
+**Bàn giao hiện tại:** chỉ raw create của like/repost vào Kafka → Bronze Parquet; update/delete của nguồn không được đưa vào topic nghiệp vụ demo. Một bản ghi tương tác không chứa sẵn tổng like của P, chủ đề của P hay tên A; metadata bài đích được bổ sung theo B.3 trước khi ghi bảng tương tác chuẩn hóa; tổng tương tác được tính ở file 04.
 
 ### B.3. L4 — Bổ sung bài đích trước khi nạp tương tác
 
-**Mục đích:** URI trong L2 cho biết bài nào nhận like/repost nhưng không chứa text, hashtag, ngôn ngữ hay tác giả bài đó. Processing gom URI bài đích tối đa một phút hoặc đủ 25 URI khác nhau còn thiếu metadata, gọi `app.bsky.feed.getPosts` qua worker của mình rồi lưu raw L4 trực tiếp Bronze và gắn metadata theo 03 **trước khi insert `interaction_changes` vào ClickHouse**. Reply/quote tách từ L1 cũng đi qua bước này, vì nội dung post nguồn không thay thế metadata của bài đích.
+**Mục đích:** URI trong L2 cho biết bài nào nhận like/repost nhưng không chứa text, hashtag, ngôn ngữ hay tác giả bài đó. Processing gom URI bài đích tối đa một phút hoặc đủ 25 URI khác nhau còn thiếu metadata, gọi `app.bsky.feed.getPosts`, chuẩn hóa và cache Hazelcast rồi publish interaction đủ metadata sang Kafka kết quả; Spark sink riêng insert `interaction_changes` vào ClickHouse. Reply/quote tách từ L1 cũng đi qua bước này, vì nội dung post nguồn không thay thế metadata của bài đích.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
 ```mermaid
 sequenceDiagram
-    box rgb(192,229,232) Tương tác đang chờ
-        participant Processor as Bộ xử lý L1 và L2
+    box rgb(192,229,232) Stream nguồn
+        participant Processor as Pipeline và Spark
+        participant Buffer as EnrichmentBuffer Python
     end
-    box rgb(218,244,239) Bổ sung theo đợt
-        participant Worker as Worker L4 của processing
+    box rgb(218,244,239) Metadata
+        participant Cache as Hazelcast
         participant AppView as AppView getPosts
     end
-    box rgb(192,229,232) Chuẩn hóa và nạp
-        participant Raw as Bronze raw L4
-        participant Ready as interaction_changes trong ClickHouse
+    box rgb(192,229,232) Bàn giao kết quả
+        participant Output as Kafka enriched topic
+        participant Sink as Spark interaction sink
+        participant CH as interaction_changes
     end
-    Processor->>Processor: Tra cache và gom URI thiếu: 25 URI hoặc tối đa một phút
-    Processor->>Worker: URI còn thiếu metadata
-    loop Mỗi nhóm tối đa 25 URI
-        Worker->>AppView: HTTP GET getPosts
-        AppView-->>Worker: Các post truy xuất được
-        Worker->>Raw: Lưu request, response gốc và fetched_at
+    Processor->>Buffer: Interaction và snapshot của batch nguồn
+    Buffer->>Cache: get_all URI bài đích
+    Cache-->>Buffer: Metadata đã biết
+    alt Cache hit
+        Buffer->>Output: Enrich, lọc hashtag và publish ngay
+    else Cache miss
+        Buffer->>Buffer: Gom 25 URI hoặc 1000 interaction hoặc 60 giây
+        Buffer->>Cache: Tra lại nhóm URI trước HTTP
+        Cache-->>Buffer: Metadata vừa xuất hiện
+        opt Vẫn còn URI thiếu
+            Buffer->>AppView: HTTP GET getPosts, tối đa 25 URI
+            AppView-->>Buffer: Các post truy xuất được hoặc lỗi
+            Buffer->>Buffer: Kiểm tra, chuẩn hóa Python và match topic
+            Buffer->>Cache: put_if_absent metadata hợp lệ
+        end
+        loop Tương tác của từng URI trong nhóm
+            alt Đủ metadata bắt buộc
+                Buffer->>Output: Publish interaction đã bổ sung
+            else URI chưa lấy được hoặc metadata sai
+                Buffer->>Buffer: Log và bỏ interaction liên quan
+            end
+        end
+        Buffer->>Buffer: Chờ delivery native, clear nhóm và reset timer
     end
-    Worker-->>Processor: Metadata từ response đã lưu raw
-    Processor->>Processor: Gắn metadata vào từng tương tác
-    alt Đủ metadata bắt buộc
-        Processor->>Ready: Record tương tác đã bổ sung
-    else URI chưa lấy được
-        Processor->>Processor: Giữ tương tác chờ bổ sung
-    end
+    Output->>Sink: Micro-batch kết quả
+    Sink->>CH: Insert hợp lệ theo chunk tối đa 1000 dòng
+    CH-->>Sink: Thành công hoặc lỗi insert được log và bỏ
 ```
 
 </div>
 
-**Ranh giới triển khai:** collector nhận Jetstream/backfill; worker thuộc processing gọi AppView, lưu raw L4 trực tiếp Bronze rồi chuẩn hóa theo [03/D](03_processing_vi.md#d-l4--gom-một-phút-bổ-sung-trước-khi-nạp). Không publish request/response L4 qua Kafka.
+**Ranh giới triển khai:** collector nhận Jetstream/backfill; processing gọi AppView, không archive response, chuẩn hóa và publish interaction lên Kafka kết quả theo [03/D](03_processing_vi.md#d-l4--gom-một-phút-bổ-sung-trước-khi-nạp). Không publish request/response L4 qua Kafka.
 
 **Cách gom và gọi API**
 
-- Đợt gom chờ tối đa một phút từ URI lâu nhất hoặc gửi sớm khi đủ 25 URI khác nhau còn thiếu metadata; không phải cam kết chỉ có một HTTP request. `getPosts` nhận tối đa **25 URI/request**; 60 URI duy nhất cần ít nhất 3 request nếu đều phải lấy, chưa tính retry. [Schema getPosts](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/getPosts.json)
+- Buffer flush khi đủ 25 URI khác nhau OR tổng 1.000 interaction OR ngưỡng 60 giây mặc định từ interaction đầu nhóm. Timer không reset do arrival mới và vẫn kiểm tra lúc Kafka idle. HTTP/publish có thể kéo dài hơn ngưỡng này. `getPosts` nhận tối đa **25 URI/request**; 60 URI thiếu khác nhau được xử lý qua ít nhất ba nhóm/request nếu đều phải lấy; không retry API lỗi. [Schema getPosts](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/getPosts.json)
 - Chỉ đưa URI **post đích** vào danh sách, không đưa URI bản ghi like/repost nguồn. 100 like và 30 repost tới cùng P chỉ cần một P trong danh sách.
-- Tận dụng snapshot đã có từ L1 hoặc L4 nếu đủ field theo contract 03; không yêu cầu lại P cho mỗi tương tác. Gộp cả yêu cầu đang chờ để tránh gọi song song trùng URI.
+- Tận dụng metadata Hazelcast đã chuẩn hóa từ L1/L4, không gọi lại P cho từng interaction. Một buffer/lock trong process nguồn gom các interaction chờ cùng URI; không có cơ chế gộp nhóm xuyên nhiều process. Tra cache lần nữa trước HTTP.
 - Mỗi tương tác vẫn giữ một record riêng sau khi gắn metadata; loại trùng URI cho API không phải dedup event.
-- Response có thể không trả đủ URI đã yêu cầu. Lỗi HTTP, bài không truy xuất được hoặc thiếu field bắt buộc thì giữ các tương tác liên quan trong nhóm chờ, chưa ghi vào `interaction_changes`. Không gán text/tác giả giả và không kết luận đó là một event delete.
-- API và các lần retry vẫn có giới hạn vận hành/rate limit; gom một phút không loại bỏ quota hoặc bảo đảm xử lý kịp mọi lưu lượng. Chưa chốt số lần retry, mức song song hay thời gian giữ chờ.
+- Response có thể không trả đủ URI đã yêu cầu. Lỗi HTTP, bài không truy xuất được hoặc thiếu field bắt buộc thì log và bỏ các tương tác liên quan, không retry. Không gán text/tác giả giả và không kết luận đó là một event delete.
+- API có giới hạn vận hành/rate limit; giữ khoảng cách request theo cấu hình không bảo đảm xử lý kịp mọi lưu lượng. Demo không retry AppView; nhóm/count/timer luôn được clear/reset sau xử lý, kể cả lỗi, trước khi add vào nhóm mới. Kafka producer có retry native riêng theo config.
 
 **JSON yêu cầu minh họa** — mô tả HTTP GET, không phải JSON body:
 
@@ -507,10 +547,9 @@ sequenceDiagram
 | `posts[].record.text` | Nội dung bài đích để hiển thị và khớp danh mục chủ đề. Text rỗng vẫn có thể hợp lệ. |
 | `posts[].record.createdAt` | Giờ tạo do record bài đích khai báo; dùng lọc tập bài, khác giờ tương tác. |
 | `record.langs`, hashtag facets và `record.tags` | Ngôn ngữ/hashtag chuẩn hóa theo cùng quy tắc L1. Thiếu ngôn ngữ là `unknown`, không phải lỗi thiếu cả post. |
-| `fetched_at` | Metadata tiếp nhận của snapshot L4, không thay giờ tạo bài hoặc giờ tương tác. |
 
 Danh mục `topic_dictionary` do nhóm hoặc người dùng tạo và lưu trong **Database ứng dụng của nhóm**. Backend/bước xử lý đọc bộ cấu hình này để suy `subject_topic_ids`; `getPosts` chỉ trả bài đích, không trả danh mục chủ đề hoặc watchlist của dự án. Không cộng các counter like/repost/reply/quote của AppView vào số create tự thu thập từ Jetstream. [Cấu trúc post view](https://github.com/bluesky-social/atproto/blob/main/lexicons/app/bsky/feed/defs.json)
 
-`getProfiles` vẫn gọi theo nhu cầu khi cần handle/tên hiển thị; không chặn xử lý một tương tác chỉ vì chưa có hồ sơ hiển thị. DID tác giả trong `getPosts` đã đủ cho các khóa nghiệp vụ hiện tại.
+`getProfiles` là phần dự kiến cho backend hiển thị handle/tên, chưa có trong runtime processing; không chặn xử lý một tương tác chỉ vì chưa có hồ sơ hiển thị. DID tác giả trong `getPosts` đã đủ cho các khóa nghiệp vụ hiện tại.
 
-**Ranh giới raw và chuẩn hóa:** JSON Jetstream và response L4 được giữ nguyên ở raw. `interaction_changes` là output chuẩn hóa đã gắn metadata, không phải payload raw do Bluesky gửi. Bài chỉ biết qua L4 không được giả thành một event L1 create; BR4 sẽ ghi rõ tập bài đã biết qua L1/L4 khi tổng hợp.
+**Ranh giới raw và chuẩn hóa:** JSON Jetstream được giữ nguyên ở Bronze; response L4 chỉ dùng để chuẩn hóa/cache, không archive trong demo. `interaction_changes` là output chuẩn hóa đã gắn metadata, không phải payload raw do Bluesky gửi. Bài chỉ biết qua L4 không được giả thành một event L1 create; BR4 sẽ ghi rõ tập bài đã biết qua L1/L4 khi tổng hợp.

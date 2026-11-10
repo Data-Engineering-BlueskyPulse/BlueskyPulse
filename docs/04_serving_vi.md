@@ -1,16 +1,16 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 3.17.0
+**Phiên bản:** 4.0.1
 
-**Ngày cập nhật:** 2026-11-03
+**Ngày cập nhật:** 2026-11-10
 
 **Tác giả:** Nhóm BlueskyPulse
 
-**Trạng thái:** Đã triển khai normalized, rollup đếm BR1/BR2 và rollup/query xếp hạng BR3, thống kê ngôn ngữ/topic–ngôn ngữ BR4; SQL dữ liệu hoạt động BR5 đã có; tính heatmap/xếp hạng BR5 phía backend, rollup/query tác giả–topic BR6 đã có; các chỉ số/cảnh báo còn thiếu vẫn là thiết kế. Chưa benchmark.
+**Trạng thái:** Đã triển khai normalized, rollup đếm BR1/BR2 và rollup/query xếp hạng BR3, thống kê ngôn ngữ/topic–ngôn ngữ BR4; SQL dữ liệu hoạt động BR5 đã có; rollup/query tác giả–topic BR6 đã có; tính heatmap/xếp hạng BR5 phía backend và các chỉ số/cảnh báo còn thiếu vẫn là thiết kế. Chưa benchmark.
 
 Đọc tài liệu theo hai bước: **A xác định các bảng thấp nhất, mỗi bảng nhận một loại record chuẩn hóa trong file 03; B–G thiết kế riêng từng BR bằng chuỗi bảng nguồn → MV → bảng rollup → kết quả sử dụng**. Quy tắc cập nhật chung được đặt cuối ở H để không ngắt luồng đọc của từng BR.
 
-Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/watchlist trước khi lưu L1/L2, chưa chốt dedup hoặc thứ tự phiên bản, không đưa lại L3. Ngữ nghĩa đầu vào theo [file 03](03_processing_vi.md), câu hỏi nghiệp vụ theo [BR1–BR6](../blueskypulse_business_data_vi.md#c-sáu-nghiệp-vụ-cốt-lõi).
+Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/watchlist trước khi lưu L1/L2, chưa chốt dedup hoặc thứ tự phiên bản, không đưa lại L3. Ngữ nghĩa đầu vào theo [file 03](03_processing_vi.md), câu hỏi nghiệp vụ theo [BR1–BR6](blueskypulse_business_data_vi.md#c-sáu-nghiệp-vụ-cốt-lõi).
 
 ## Mục lục
 
@@ -28,6 +28,8 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 4.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Giữ tám sơ đồ phục vụ; đồng bộ nguồn interaction qua Kafka sink, cache eviction và trạng thái triển khai rollup. |
+| 4.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Interaction qua Kafka sink, metadata Hazelcast, hashtag enabled không interval; schema/query giữ nguyên. |
 | 3.17.0 | 2026-11-03 | Nhóm BlueskyPulse | Triển khai migration 007 BR6, loại self riêng nhánh tác giả, distinct người tương tác, SQL ranking/diễn biến và kiểm thử. |
 | 3.16.0 | 2026-11-03 | Nhóm BlueskyPulse | Kiểm chứng SQL BR5 cho toàn tập/ngôn ngữ/hashtag/topic; phần tính heatmap, coverage và xếp hạng để backend/API. |
 | 3.15.0 | 2026-11-03 | Nhóm BlueskyPulse | Triển khai migration 006 và query BR4 toàn tập/topic/ngôn ngữ–hashtag; distinct/tỷ lệ theo cửa sổ và diễn biến giờ. |
@@ -72,18 +74,28 @@ Mục A bổ sung metadata bài đích vào từng tương tác theo file 03 và
 ```mermaid
 sequenceDiagram
     box rgb(192,229,232) Chuẩn hóa trong file 03
-        participant Spark as Spark
+        participant Source as Pipeline và Spark nguồn
+        participant Buffer as EnrichmentBuffer Python
     end
-    box rgb(218,244,239) Các bảng thấp nhất trong ClickHouse
+    box rgb(218,244,239) Bàn giao interaction
+        participant Kafka as Kafka enriched topic
+        participant Sink as Spark interaction sink
+    end
+    box rgb(192,229,232) Các bảng thấp nhất trong ClickHouse
         participant Posts as post_changes
-        participant Interactions as interaction_changes
         participant Checks as post_watchlist_checks
+        participant Interactions as interaction_changes
     end
-    Spark->>Posts: Record post-create
-    Spark->>Interactions: Record like hoặc repost hoặc reply hoặc quote
+    Source->>Posts: Post-create theo chunk tối đa 1000 dòng
     opt Post-create khớp ít nhất một watchlist
-        Spark->>Checks: Một record chứa mảng watchlist cùng thao tác
+        Source->>Checks: Checks có matches theo chunk tối đa 1000 dòng
     end
+    Source->>Buffer: Like, repost, reply, quote và snapshot nguồn
+    Buffer->>Buffer: Dùng Hazelcast hoặc getPosts để enrich
+    Buffer->>Kafka: Publish một interaction đủ metadata / message
+    Kafka->>Sink: Mặc định tối đa 1000 offset mỗi trigger
+    Sink->>Interactions: Validate và insert chunk tối đa 1000 dòng
+    Interactions-->>Sink: Thành công hoặc lỗi insert được log và bỏ
 ```
 
 </div>
@@ -96,7 +108,7 @@ sequenceDiagram
 
 **Schema bảng chuẩn hóa**
 
-Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark insert trực tiếp từ Kafka micro-batch; chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime 001](../clickhouse/migrations/001_normalized_tables.sql) tạo cả `post_changes`, `interaction_changes` và `post_watchlist_checks`, giữ cửa sổ dedup cho retry insert. Metadata collector/Kafka và giờ xử lý giữ ở Bronze/state nội bộ, không lưu trong ba bảng normalized. Tương tác chỉ nhận đủ metadata qua worker [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4); [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql) chỉ tạo rollup watchlist BR2. Database cũ nâng cấp bằng `migrate-clickhouse` theo [hướng dẫn ClickHouse](../clickhouse/README.md#b-khởi-tạo). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup/query BR3 đã có ở D; BR4 đã có ở E; SQL BR5 đã có ở F; BR6 đã có ở G; phần tính toán BR5 ở backend vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
+Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark nguồn ghi post/watchlist trực tiếp từ raw micro-batch; interaction qua buffer Python → Kafka kết quả → Spark sink riêng. Chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime 001](../clickhouse/migrations/001_normalized_tables.sql) tạo cả `post_changes`, `interaction_changes` và `post_watchlist_checks`, giữ cửa sổ dedup cho retry insert. Metadata collector/Kafka và giờ xử lý giữ ở Bronze/state nội bộ, không lưu trong ba bảng normalized. Tương tác chỉ nhận đủ metadata qua buffer enrichment và Kafka sink tại [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4); [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql) chỉ tạo rollup watchlist BR2. Database cũ nâng cấp bằng `migrate-clickhouse` theo [hướng dẫn ClickHouse](../clickhouse/README.md#b-khởi-tạo). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup/query BR3 đã có ở D; BR4 đã có ở E; SQL BR5 đã có ở F; BR6 đã có ở G; phần tính toán BR5 ở backend vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
 
 ```sql
 CREATE TABLE post_changes
@@ -165,7 +177,7 @@ Trong phạm vi triển khai create-only, `event_time` là `record.createdAt` c�
 
 Tất cả timestamp và bucket lưu UTC (+00:00). API trả thời gian kèm `Z` hoặc `+00:00`; frontend tự chuyển múi giờ hiển thị. Không gom bucket bằng giờ local của host hay trình duyệt.
 
-**Bảng tương tác:** chỉ nhận create hợp lệ đã gắn metadata đích như 03/B. URI, tác giả đích, text, giờ tạo và ngôn ngữ có giá trị theo contract; hashtag/topic có thể rỗng. Thiếu cả bài đích thì giữ chờ, không insert. Bảng này là record chuẩn hóa sau enrichment, không phải JSON raw Jetstream. Metadata được lặp theo từng tương tác để MV và query không phải JOIN lại post.
+**Bảng tương tác:** chỉ nhận create hợp lệ đã gắn metadata đích như 03/B. URI, tác giả đích, text, giờ tạo và ngôn ngữ có giá trị theo contract; hashtag/topic có thể rỗng. Thiếu bài đích thì chờ trong RAM tới lần flush; nếu API lỗi hoặc vẫn thiếu metadata hợp lệ thì log/bỏ interaction ở lần đó, không insert hoặc giữ pending bền. Bảng này là record chuẩn hóa sau enrichment, không phải JSON raw Jetstream. Metadata được lặp theo từng tương tác để MV và query không phải JOIN lại post.
 
 **Bảng watchlist:** mỗi dòng ghi kết quả so khớp của một post-create. `operation` luôn là `create`; `event_time` là `record.createdAt` của post. `matches` có tối đa một phần tử cho mỗi watchlist, chứa ID và các keyword khớp đã loại trùng. Không khớp thì không sinh dòng.
 
@@ -187,7 +199,7 @@ MV mở `matches`, mỗi phần tử đóng góp một mention mới cho watchli
 
 `ORDER BY` là khóa sắp xếp/index để đọc lịch sử cùng đối tượng, không phải unique constraint và không tự dedup. Chưa chốt partition, TTL hoặc index phụ. Retention cần giữ đủ dữ liệu để đối soát và xử lý lại khoảng lịch sử được hỗ trợ.
 
-**Phạm vi hashtag trong Silver:** `post_changes.hashtags` và `interaction_changes.subject_hashtags` mang nhãn theo dõi, không phải full hashtag nguồn. Processing khớp topic bằng metadata đầy đủ trước khi giao danh sách PostgreSQL theo event_time; chỉ nhánh post đã triển khai. Bronze giữ raw, không backfill khi thêm hashtag mới. Các MV hashtag BR1/BR3/BR4 mở mảng đã lọc này; BR5 dùng lại rollup. Không làm mất post hoặc thay thống kê topic/ngôn ngữ khi hashtag không khớp. Ví dụ nhãn trong tài liệu giả định đã bật theo dõi tại thời điểm sự kiện.
+**Phạm vi hashtag trong Silver:** `post_changes.hashtags` và `interaction_changes.subject_hashtags` chứa giao của hashtag gốc đã chuẩn hóa với tập `tracked_hashtags.enabled=true` trong snapshot batch nguồn. Không có interval hoặc so sánh event_time với thời điểm bật/tắt. Topic dùng metadata đầy đủ trước lọc. Mảng rỗng không loại cả record. Interaction đến CH qua Kafka enriched và sink riêng; không SQLite/outbox hay archive AppView. Schema/query/MV giữ nguyên; cấu hình thay đổi không tự sửa số liệu đã ghi.
 
 **Cách đọc các phần B–G**
 
@@ -195,7 +207,7 @@ Mỗi phần nêu bảng nguồn thực tế, MV nào đọc bảng đó, bảng
 
 Khi MV cần thông tin của cả bài và tương tác, việc nối diễn ra trong query xây dựng MV. Các bước chuẩn bị trạng thái có thể được viết thành CTE/SQL dùng lại khi hiện thực; chúng không phải một tầng bảng fact dùng chung bắt buộc trong layout này. Không giả định ClickHouse có thể tự suy ra chủ đề/ngôn ngữ từ URI của like.
 
-Bộ rule chủ đề và watchlist do nhóm hoặc người dùng tạo, lưu trong Database ứng dụng của nhóm; backend/processing đọc bộ cấu hình áp dụng cho đợt xử lý ở 03. Chúng phục vụ phân loại dữ liệu đã thu thập, không lọc bỏ nguồn trước khi lưu. BR1 dùng hashtags và topic_ids đã có trong post_changes; BR3 dùng topic_ids đã gắn trong record chuẩn hóa; BR4 hỗ trợ toàn tập hoặc một topic qua các nguồn riêng tại E; Top hashtag chỉ hỗ trợ toàn tập. Nơi lưu cấu hình là Database ứng dụng; runtime giữ snapshot đầy đủ đầu tiên theo URI trong state cục bộ dưới data/enrichment, chưa có TTL/state phân tán; không tự đổi nhãn lịch sử theo dictionary mới.
+Bộ rule chủ đề và watchlist do nhóm hoặc người dùng tạo, lưu trong Database ứng dụng của nhóm; backend/processing đọc bộ cấu hình áp dụng cho đợt xử lý ở 03. Chúng phục vụ phân loại dữ liệu đã thu thập, không lọc bỏ nguồn trước khi lưu. BR1 dùng hashtags và topic_ids đã có trong post_changes; BR3 dùng topic_ids đã gắn trong record chuẩn hóa; BR4 hỗ trợ toàn tập hoặc một topic qua các nguồn riêng tại E; Top hashtag chỉ hỗ trợ toàn tập. Nơi lưu cấu hình là Database ứng dụng; runtime giữ metadata đầy đủ theo URI trong Hazelcast LRU 10.000 entry/member, không TTL; không sửa nhãn đã ghi; sau eviction metadata lấy lại có thể dùng dictionary mới.
 
 ## B. BR1 — Đếm post theo tag và topic ở mức phút và giờ
 
@@ -353,7 +365,7 @@ Mức phút dùng `topic_minute`. BR5 dùng kết quả giờ này cho số bài
 
 Ví dụ `ai` có 3 post lúc 09:00 và 2 post lúc 09:01 thì query bảng giờ trả 5 post ở bucket 09:00.
 
-Tạo đủ bốn bảng và bốn MV của hai nhánh trước khi nạp dữ liệu mới; dữ liệu đã tồn tại trước khi tạo MV chưa tự được tổng hợp. SQL là thiết kế, chưa chạy trên ClickHouse. Phần xếp hạng tăng trưởng và các chỉ số BR1 khác để sau.
+Tạo đủ bốn bảng và bốn MV của hai nhánh trước khi nạp dữ liệu mới; dữ liệu đã tồn tại trước khi tạo MV chưa tự được tổng hợp. Runtime BR1 đã có tại migration 002/003 và được kiểm thử storage; SQL trong mục này minh họa thiết kế, đối chiếu file migration khi chạy. Phần xếp hạng tăng trưởng và các chỉ số BR1 khác để sau.
 
 **Nhận xét và các điểm cần tính tiếp**
 
@@ -477,7 +489,7 @@ WHERE watchlist_id = {watchlist_id:String}
 
 Không cần số dư đầu kỳ. Nếu P và Q khớp `wl_spark` lúc 09:00 và 09:01 thì từng phút có 1 mention, bucket giờ 09:00 có 2. P sửa/xóa sau đó không thay đổi kết quả. Đây là số bài mới khớp trong tập đã quan sát, không phải số mention còn hiệu lực.
 
-Tạo hai bảng và hai MV trước khi nạp dữ liệu mới. Dữ liệu đã có trước khi tạo MV chưa tự được tổng hợp. SQL là thiết kế, chưa chạy trên ClickHouse.
+Tạo hai bảng và hai MV trước khi nạp dữ liệu mới. Dữ liệu đã có trước khi tạo MV chưa tự được tổng hợp. Runtime BR2 đã có tại migration 004 và được kiểm thử storage; SQL trong mục này minh họa thiết kế, đối chiếu file migration khi chạy.
 
 **Nhận xét và các điểm cần tính tiếp**
 
@@ -676,7 +688,7 @@ LIMIT {top_n:UInt32};
 
 `[from,to)` chọn khoảng phát sinh tương tác, căn phút hoặc giờ theo bảng đọc. Không cộng số giữa các hashtag/topic để suy ra tổng toàn tập vì một bài có thể thuộc nhiều nhãn.
 
-Score mặc định là tổng bốn loại, mọi hệ số bằng 1; trọng số người dùng nếu có chỉ nằm trong query. Text/tác giả để hiển thị lấy từ metadata bảng thấp hoặc snapshot L4 theo danh sách URI Top N.
+Score mặc định là tổng bốn loại, mọi hệ số bằng 1; trọng số người dùng nếu có chỉ nằm trong query. Text/tác giả có trong metadata bảng thấp. Lấy thêm hồ sơ hoặc làm mới metadata theo danh sách URI Top N là thiết kế backend, chưa có trong runtime processing hiện tại.
 
 ```json
 {
@@ -1070,8 +1082,8 @@ Runtime BR4 đã có [migration 006](../clickhouse/migrations/006_language_rollu
 
 **Các điểm để tính tiếp**
 
-- Đây là tập bài đã biết qua L1/L4 của demo. L4 thiên về bài đang nhận tương tác; cần nêu độ phủ và số tương tác còn chờ metadata. Thiếu ngôn ngữ là `unknown`; chưa lấy được bài đích thì chờ xử lý theo 03.
-- Giữ thống nhất ngôn ngữ/hashtag của cùng URI giữa L1/L4 theo 03. Sự kiện đến muộn hoặc chờ metadata được ghi về bucket `event_time` gốc, nên số của cửa sổ cũ có thể được bổ sung; tương tác phát sinh sau cửa sổ không cộng ngược vào đó. Chưa hỗ trợ snapshot as-of; lọc một topic dùng riêng `language_topic_*`, không dùng `language_*`.
+- Đây là tập bài đã biết qua L1/L4 của demo. L4 thiên về bài đang nhận tương tác; backend cần nguồn độ phủ riêng, runtime hiện chưa có metric pending bền. Thiếu ngôn ngữ là `unknown`; thiếu bài đích chờ trong RAM tới lần flush, sau đó API lỗi/thiếu metadata thì log/bỏ theo 03.
+- Metadata gốc cùng URI giữ nguyên khi entry còn trong Hazelcast; sau eviction/mất cache có thể lấy hoặc phân loại lại bằng rule mới. Hashtag output còn phụ thuộc labels snapshot của từng batch, nên không cam kết mọi dòng cùng URI có cùng nhãn mãi mãi. Sự kiện đến muộn hoặc chờ metadata được ghi về bucket `event_time` gốc, nên số của cửa sổ cũ có thể được bổ sung; tương tác phát sinh sau cửa sổ không cộng ngược vào đó. Chưa hỗ trợ snapshot as-of; lọc một topic dùng riêng `language_topic_*`, không dùng `language_*`.
 - Bỏ qua update/delete; retry cùng token được kiểm chứng trong cửa sổ dedup 10000, chưa dedup nghiệp vụ cross-run hoặc bảo đảm exactly-once cho lỗi một phần MV. State distinct tránh lặp URI/DID nhưng state sum vẫn có thể đếm trùng khi replay khác run. Chi phí state exact, TTL và backfill chưa benchmark; SQL runtime đã được kiểm thử trên ClickHouse.
 
 ## F. BR5 — Dùng lại rollup để tìm khung giờ hoạt động cao điểm
@@ -1391,7 +1403,7 @@ ORDER BY bucket_time;
 **Các điểm để tính tiếp**
 
 - Không chia `interaction_count / new_post_count` rồi gọi là tương tác trung bình mỗi bài: tương tác trong cửa sổ có thể tới bài cũ, kể cả tác giả có 0 bài mới. Chỉ số trung bình trong BR gốc chưa được cung cấp bởi schema này; nếu cần sẽ thiết kế mẫu số riêng, không suy từ hai số đếm hiện tại.
-- Tên/handle lấy theo batch qua L4 khi cần hiển thị; thiếu hồ sơ vẫn trả DID. Các bảng hiện chưa lọc ngôn ngữ. Không cộng các topic để suy tổng toàn tập vì một bài có thể thuộc nhiều topic.
+- Backend dự kiến lấy tên/handle theo batch qua L4 khi cần hiển thị, chưa triển khai; thiếu hồ sơ vẫn trả DID. Các bảng hiện chưa lọc ngôn ngữ. Không cộng các topic để suy tổng toàn tập vì một bài có thể thuộc nhiều topic.
 - Runtime BR6 đã có [migration 007](../clickhouse/migrations/007_author_topic_rollups.sql), [SQL xếp hạng](../clickhouse/queries/br6_top_authors_by_interactions.sql) và kiểm thử theo [processing/P](../processing/README.md#p-tác-giả-và-topic-br6). Update/delete không rút đóng góp; retry cùng token trong cửa sổ dedup 10000, chưa dedup nghiệp vụ cross-run hoặc bảo đảm exactly-once toàn chuỗi. Tương tác chờ metadata giữ event_time gốc. Tạo đủ bảng/MV trước dữ liệu mới; backfill làm riêng, API/UI chưa triển khai.
 
 ## H. Cách cập nhật các bảng rollup
@@ -1457,4 +1469,4 @@ BR1–BR4 và BR6 dùng incremental MV, bảng đích `AggregatingMergeTree`, pa
 - Một bài có thể thuộc nhiều topic/hashtag: không cộng các nhóm nhãn để suy tổng toàn tập. Giữ metadata/nhãn nhất quán theo 03; đổi rule hoặc phân loại lại dữ liệu cũ cần xây lại rollup liên quan.
 - Giờ có đủ dữ liệu nhưng không có hoạt động là 0; khoảng gián đoạn hoặc còn thiếu metadata phải báo partial. Độ phủ lấy từ collector/quá trình xử lý, không suy từ số dòng rollup.
 
-Các MV không bảo đảm cập nhật đồng thời như một transaction; query đang nạp có thể thấy các nhánh ở tiến độ khác nhau. Chưa chốt TTL, index phụ, cấu hình máy hoặc giao thức retry. Hai nhánh hashtag/topic BR1 và checks/rollup watchlist BR2 đã được kiểm thử qua migration runtime trên ClickHouse 26.8.36.3; các SQL thiết kế còn lại chưa chạy. Xem [nghiệm thu processing/K](../processing/README.md#k-watchlist-và-mention-mới-br2). Mermaid mới kiểm tra cú pháp, chưa preview trực quan.
+Các MV không bảo đảm cập nhật đồng thời như một transaction; query đang nạp có thể thấy các nhánh ở tiến độ khác nhau. Runtime đã có normalized/rollup ở migration 001–007 và query BR1–BR6; kiểm thử storage/query ghi trong [processing README](../processing/README.md). Các SQL trong tài liệu là minh họa, không thay file migration/query thực thi. CH dùng token và cửa sổ dedup 10.000 block; sink interaction log/bỏ lỗi insert, source post/watchlist vẫn truyền lỗi cho Spark. Chưa có dedup nghiệp vụ cross-run, TTL/index phụ hoặc benchmark. Lần rà soát này đối chiếu tài liệu với mã nguồn, không chạy thêm SQL/runtime; Mermaid chưa preview trực quan.
