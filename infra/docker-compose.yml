@@ -61,6 +61,8 @@ services:
       kafka:
         condition: service_healthy
     restart: "no"
+    environment:
+      INTERACTION_TOPIC: ${PROCESSING_KAFKA_INTERACTION_TOPIC:-bsky.enriched.interactions}
     entrypoint: ["/bin/bash", "-c"]
     command:
       - |
@@ -71,7 +73,8 @@ services:
         for TOPIC in \
           bsky.raw.jetstream.live \
           bsky.raw.jetstream.backfill \
-          bsky.raw.jetstream.dlq; do
+          bsky.raw.jetstream.dlq \
+          "$${INTERACTION_TOPIC}"; do
           echo "Creating topic: $$TOPIC"
           $$KAFKA/kafka-topics.sh \
             --bootstrap-server $$BS \
@@ -97,6 +100,23 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+
+  hazelcast:
+    image: hazelcast/hazelcast:5.6.0@sha256:7240c8a2f8fa0bb30cf7357834af4335613a182fa3f0deba8016e14e1ec5c8dc
+    profiles: ["processing"]
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS: "-Dhazelcast.config=/opt/hazelcast/config/hazelcast.yaml"
+    volumes:
+      - ./hazelcast.yaml:/opt/hazelcast/config/hazelcast.yaml:ro
+    ports:
+      - "127.0.0.1:5701:5701"
+    healthcheck:
+      test: ["CMD", "hz-healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
 
   # ─── ClickHouse (local analytical storage) ──────────────────────────────────
   clickhouse:
@@ -169,6 +189,8 @@ services:
         condition: service_completed_successfully
       clickhouse:
         condition: service_healthy
+      hazelcast:
+        condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
       POSTGRES_DSN: postgresql://bluesky:bluesky@postgres:5432/bluesky
@@ -190,8 +212,15 @@ services:
       PROCESSING_APPVIEW_TIMEOUT_SECONDS: ${PROCESSING_APPVIEW_TIMEOUT_SECONDS:-15}
       PROCESSING_APPVIEW_MIN_REQUEST_INTERVAL_SECONDS: ${PROCESSING_APPVIEW_MIN_REQUEST_INTERVAL_SECONDS:-1}
       PROCESSING_ENRICHMENT_INTERVAL_SECONDS: ${PROCESSING_ENRICHMENT_INTERVAL_SECONDS:-60}
-      PROCESSING_ENRICHMENT_MAX_URIS: ${PROCESSING_ENRICHMENT_MAX_URIS:-250}
-      PROCESSING_ENRICHMENT_MAX_ROWS: ${PROCESSING_ENRICHMENT_MAX_ROWS:-10000}
+      PROCESSING_ENRICHMENT_MAX_URIS: ${PROCESSING_ENRICHMENT_MAX_URIS:-25}
+      PROCESSING_ENRICHMENT_MAX_ROWS: ${PROCESSING_ENRICHMENT_MAX_ROWS:-1000}
+      PROCESSING_KAFKA_INTERACTION_TOPIC: ${PROCESSING_KAFKA_INTERACTION_TOPIC:-bsky.enriched.interactions}
+      PROCESSING_INTERACTION_MAX_OFFSETS_PER_TRIGGER: ${PROCESSING_INTERACTION_MAX_OFFSETS_PER_TRIGGER:-1000}
+      PROCESSING_KAFKA_PRODUCER_CONFIG: '${PROCESSING_KAFKA_PRODUCER_CONFIG:-{}}'
+      PROCESSING_HAZELCAST_MEMBERS: '["hazelcast:5701"]'
+      PROCESSING_HAZELCAST_CLUSTER_NAME: blueskypulse
+      PROCESSING_HAZELCAST_MAP_NAME: post-metadata
+      PROCESSING_HAZELCAST_TIMEOUT_SECONDS: ${PROCESSING_HAZELCAST_TIMEOUT_SECONDS:-10}
     volumes:
       - ../processing/src:/app/processing/src
       - ../processing/tests:/app/processing/tests

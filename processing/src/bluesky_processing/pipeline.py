@@ -10,8 +10,7 @@ from uuid import UUID, uuid4
 from bluesky_processing.bronze import archive_batch, to_bronze
 from bluesky_processing.clickhouse import ClickHouseClient
 from bluesky_processing.config import MODULE_ROOT, Settings
-from bluesky_processing.enrichment import seed_post_metadata, stage_interactions
-from bluesky_processing.enrichment_state import EnrichmentState
+from bluesky_processing.enrichment import EnrichmentRuntime, seed_post_metadata, stage_interactions
 from bluesky_processing.normalize import parse_envelopes, to_post_changes, to_watchlist_checks
 from bluesky_processing.hashtags import HashtagStore, snapshot_for_batch
 from bluesky_processing.watchlists import WatchlistStore, watchlist_snapshot_for_batch
@@ -28,9 +27,10 @@ class ProcessingRun:
     run_id: str
 
 
-def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | None = None) -> ProcessingRun:
+def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | None = None,
+                interactions: bool = False) -> ProcessingRun:
     run_id = uuid4().hex
-    root = checkpoint or settings.processing_checkpoint_dir
+    root = checkpoint or (settings.interaction_checkpoint_dir if interactions else settings.processing_checkpoint_dir)
     root = (root if root.is_absolute() else MODULE_ROOT / root).resolve()
     output = settings.bronze_raw_dir
     if root == output or root in output.parents or output in root.parents:
@@ -45,15 +45,17 @@ def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | 
             raise RuntimeError("Invalid latest processing checkpoint reference") from None
     path = root / run_id
     binding = {
-        "pipeline_version": 5,
+        "pipeline_version": 6,
+        "stream": "interaction-sink" if interactions else "processing-live",
         "event_time_source": "message.payload.record.createdAt",
         "kafka_bootstrap": settings.kafka_bootstrap,
-        "kafka_topic": settings.kafka_topic,
+        "kafka_topic": settings.kafka_interaction_topic if interactions else settings.kafka_topic,
+        "interaction_output_topic": settings.kafka_interaction_topic,
         "bronze_output": str(output),
         "clickhouse_url": str(settings.clickhouse_url),
         "clickhouse_database": settings.clickhouse_database,
         "clickhouse_batch_rows": settings.clickhouse_batch_rows,
-        "enrichment_state": str(settings.data_dir / "enrichment"),
+        "metadata_cache": [settings.hazelcast_cluster_name, settings.hazelcast_map_name],
         "hashtag_config_source": hashlib.sha256(
             settings.postgres_dsn.get_secret_value().encode()
         ).hexdigest(),
@@ -86,7 +88,14 @@ def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | 
     return ProcessingRun(path, run_id)
 
 
-def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: ProcessingRun) -> None:
+def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: ProcessingRun,
+                  runtime=None) -> None:
+    if runtime is None:
+        runtime = EnrichmentRuntime(settings)
+        try:
+            return process_batch(records, batch_id, settings, run, runtime)
+        finally:
+            runtime.close()
     bronze = to_bronze(records).persist()
     try:
         if bronze.isEmpty():
@@ -98,9 +107,9 @@ def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: 
         watchlists = watchlist_snapshot_for_batch(WatchlistStore(settings), run.checkpoint, batch_id)
         # Normalize the in-memory batch; Bronze is never read on this path.
         events = parse_envelopes(bronze)
-        state = EnrichmentState(settings)
-        canonical = seed_post_metadata(events, state, topics.compile())
-        posts = to_post_changes(events, snapshot.bounds(), topics.compile(), canonical)
+        rules = topics.compile()
+        canonical = seed_post_metadata(events, runtime.cache, rules)
+        posts = to_post_changes(events, snapshot.labels(), rules, canonical)
         posts = posts.persist()
         try:
             client = ClickHouseClient(settings)
@@ -109,8 +118,8 @@ def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: 
                 to_watchlist_checks(posts, watchlists.compile()), run.run_id, batch_id)
         finally:
             posts.unpersist()
-        queued = stage_interactions(events, state, snapshot.bounds(), run.run_id, batch_id)
-        print(json.dumps({"queued_interactions": queued, **state.counts(), "batch_id": batch_id, "run_id": run.run_id, "submitted_posts": count, "submitted_watchlist_checks": check_count,
+        queued = stage_interactions(events, runtime.buffer, snapshot.labels(), rules)
+        print(json.dumps({"observed_interactions": queued, "batch_id": batch_id, "run_id": run.run_id, "submitted_posts": count, "submitted_watchlist_checks": check_count,
                           "watchlist_snapshot": watchlists.fingerprint,
                           "watchlist_snapshot_at": watchlists.captured_at,
                           "hashtag_snapshot": snapshot.fingerprint,
@@ -121,15 +130,22 @@ def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: 
 
 
 def start_processing(
-    spark: "SparkSession", settings: Settings, run: ProcessingRun, *, available_now: bool = False
+    spark: "SparkSession", settings: Settings, run: ProcessingRun, *, available_now: bool = False, runtime=None
 ) -> "StreamingQuery":
     ClickHouseClient(settings).check_target()
-    records = spark.readStream.format("kafka").options(**settings.kafka_options()).load()
-    writer = (
-        records.writeStream.queryName("processing-live")
-        .foreachBatch(lambda batch, batch_id: process_batch(batch, batch_id, settings, run))
-        .option("checkpointLocation", run.checkpoint.as_uri())
-    )
-    if available_now:
-        writer = writer.trigger(availableNow=True)
-    return writer.start()
+    runtime = runtime or EnrichmentRuntime(settings)
+    try:
+        records = spark.readStream.format("kafka").options(**settings.kafka_options()).load()
+        writer = (
+            records.writeStream.queryName("processing-live")
+            .foreachBatch(lambda batch, batch_id: process_batch(batch, batch_id, settings, run, runtime))
+            .option("checkpointLocation", run.checkpoint.as_uri())
+        )
+        if available_now:
+            writer = writer.trigger(availableNow=True)
+        query = writer.start()
+    except Exception:
+        runtime.close()
+        raise
+    query.enrichment_runtime = runtime
+    return query

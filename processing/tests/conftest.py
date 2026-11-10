@@ -42,3 +42,51 @@ def appview_server():
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+class MemoryCache:
+    def __init__(self):
+        self.values = {}
+
+    def lookup(self, uris):
+        return {uri: self.values[uri] for uri in set(uris) if uri in self.values}
+
+    def remember(self, values):
+        return {value["record_uri"]: self.values.setdefault(value["record_uri"], value) for value in values}
+
+    def close(self):
+        pass
+
+
+class RecordingPublisher:
+    def __init__(self):
+        self.rows = []
+
+    def publish(self, row):
+        self.rows.append(row)
+        return True
+
+    def flush(self):
+        pass
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def memory_cache():
+    return MemoryCache()
+
+
+@pytest.fixture
+def publisher():
+    return RecordingPublisher()
+
+
+@pytest.fixture
+def runtime(tmp_path, memory_cache, publisher):
+    from bluesky_processing.config import Settings
+    from bluesky_processing.enrichment import EnrichmentBuffer
+
+    buffer = EnrichmentBuffer(Settings(_env_file=None), memory_cache, publisher)
+    return SimpleNamespace(cache=memory_cache, publisher=publisher, buffer=buffer, close=buffer.close)

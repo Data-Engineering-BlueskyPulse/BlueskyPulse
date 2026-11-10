@@ -1,10 +1,10 @@
 # Tài Liệu Thiết Kế Hệ Thống BlueskyPulse Processing
 
-**Phiên bản:** 1.0.0
-**Ngày cập nhật:** 2026-11-03
+**Phiên bản:** 2.0.1
+**Ngày cập nhật:** 2026-11-10
 **Tác giả:** Nhóm BlueskyPulse
 
-Tài liệu mô tả kiến trúc, luồng xử lý, dữ liệu và module của processing theo triển khai hiện tại. Luồng chính đọc Kafka một lần, lưu raw vào Bronze và ghi dữ liệu chuẩn hóa trực tiếp vào ClickHouse; worker enrichment bổ sung metadata bài đích cho tương tác. Các phần dưới trình bày thiết kế hệ thống, không bao gồm hướng dẫn triển khai hoặc quy trình phát triển.
+Tài liệu mô tả kiến trúc, luồng xử lý, dữ liệu và module của processing theo triển khai hiện tại. Stream nguồn lưu raw Kafka vào Bronze và ghi post/watchlist vào ClickHouse. Enrichment dùng Hazelcast/RAM để publish interaction đủ metadata lên Kafka kết quả; Spark sink riêng ghi interaction vào ClickHouse. Các phần dưới trình bày thiết kế hệ thống, không bao gồm hướng dẫn triển khai hoặc quy trình phát triển.
 
 ## Mục lục
 
@@ -29,15 +29,17 @@ Tài liệu mô tả kiến trúc, luồng xử lý, dữ liệu và module củ
   - [D.5. Dữ liệu trạng thái và checkpoint](#d5-dữ-liệu-trạng-thái-và-checkpoint)
   - [D.6. Rollup và query BR1–BR6](#d6-rollup-và-query-br1br6)
 - [E. Thiết kế module](#e-thiết-kế-module)
-  - [E.1. Nhóm điều phối và chuẩn hóa](#e1-nhóm-điều-phối-và-chuẩn-hóa)
-  - [E.2. Nhóm cấu hình nghiệp vụ](#e2-nhóm-cấu-hình-nghiệp-vụ)
-  - [E.3. Nhóm enrichment và lưu trữ](#e3-nhóm-enrichment-và-lưu-trữ)
-  - [E.4. Quan hệ module và class](#e4-quan-hệ-module-và-class)
+  - [E.1. Điều phối và chuẩn hóa](#e1-điều-phối-và-chuẩn-hóa)
+  - [E.2. Cấu hình nghiệp vụ](#e2-cấu-hình-nghiệp-vụ)
+  - [E.3. Enrichment và tích hợp lưu trữ](#e3-enrichment-và-tích-hợp-lưu-trữ)
+  - [E.4. Phụ thuộc module và các lớp chính](#e4-phụ-thuộc-module-và-các-lớp-chính)
 
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 2.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Đối chiếu lại mã nguồn; khôi phục sơ đồ micro-batch, insert/MV và phụ thuộc module; làm rõ timer, cache và chính sách lỗi hai stream. |
+| 2.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast LRU, buffer RAM và Kafka enrichment; hashtag theo danh sách hiện tại; bỏ SQLite và raw AppView. |
 | 1.0.0 | 2026-11-03 | Nhóm BlueskyPulse | Thiết kế processing create-only, enrichment, trạng thái bền, normalized và rollup/query BR1–BR6 theo mã nguồn hiện tại. |
 
 ## A. Tổng quan
@@ -49,25 +51,25 @@ Processing chuyển các sự kiện create thành dữ liệu phân tích có c
 Các tính năng chính:
 
 - Đọc topic Kafka bằng Spark Structured Streaming và lưu raw trước khi xử lý nghiệp vụ.
-- Chuẩn hóa bài đăng, lọc hashtag theo khoảng theo dõi, phân loại topic và tạo kết quả khớp watchlist.
+- Chuẩn hóa bài đăng, lọc hashtag theo danh sách đang bật trong PostgreSQL, phân loại topic và tạo kết quả khớp watchlist.
 - Tách like/repost/reply/quote; tái sử dụng metadata bài đã biết, bổ sung bài chưa biết qua AppView.
-- Lưu pending, cache metadata và outbox bền để xử lý tương tác độc lập với tốc độ Kafka.
+- Cache metadata bằng Hazelcast; gom cache miss trong RAM rồi publish interaction đã enrich lên Kafka để consumer riêng ghi ClickHouse.
 - Ghi ba bảng normalized và cập nhật rollup phút/giờ phục vụ BR1–BR6.
 - Giữ tiến độ Spark bằng checkpoint và giữ cấu hình của từng batch bằng snapshot, hỗ trợ tiếp tục và retry.
 
-Thiết kế hiện tại chỉ tính hoạt động create đã quan sát. Không rút đóng góp khi có update/delete, không coi số liệu là trạng thái hiện hành đầy đủ của Bluesky. Checkpoint và token hỗ trợ khôi phục trong các điều kiện cụ thể tại C.5, không tạo transaction chung giữa Kafka, filesystem, SQLite và ClickHouse.
+Thiết kế hiện tại chỉ tính hoạt động create đã quan sát. Không rút đóng góp khi có update/delete, không coi số liệu là trạng thái hiện hành đầy đủ của Bluesky. Checkpoint và token hỗ trợ khôi phục trong các điều kiện cụ thể tại C.5, không tạo transaction chung giữa Kafka, filesystem, Hazelcast và ClickHouse.
 
 ### A.2. Đầu vào và đầu ra
 
 | Loại | Dữ liệu |
 |---|---|
 | Kafka | Envelope `schema_version=1`, chứa metadata ingestion và record Jetstream của các collection post/like/repost. |
-| PostgreSQL | Khoảng theo dõi hashtag, dictionary topic và watchlist. |
+| PostgreSQL | Danh sách hashtag đang bật, dictionary topic và watchlist. |
 | AppView | Metadata bài đích từ `app.bsky.feed.getPosts` khi chưa có trong cache. |
-| Bronze | Kafka raw Parquet và JSON request/response L4, kèm thông tin truy vết. |
+| Bronze | Kafka raw Parquet kèm metadata tiếp nhận; không archive request/response AppView. |
 | Normalized | `post_changes`, `post_watchlist_checks`, `interaction_changes` trong ClickHouse. |
 | Rollup/query | Số bài, mention, tương tác, distinct và các query phân tích theo thời gian/nhãn/ngôn ngữ/tác giả. |
-| Trạng thái bền | Spark checkpoint, snapshot cấu hình, metadata cache, pending, staged batch và outbox. |
+| Trạng thái bền | Hai Spark checkpoint độc lập và snapshot cấu hình; buffer RAM không bền, cache Hazelcast có eviction. |
 
 Bronze là nơi lưu raw; Silver là dữ liệu normalized trong ClickHouse, không có Silver Parquet trong luồng chính. Luồng realtime chuẩn hóa DataFrame đang ở bộ nhớ, không đọc lại Bronze để tạo Silver.
 
@@ -78,86 +80,81 @@ Bronze là nơi lưu raw; Silver là dữ liệu normalized trong ClickHouse, kh
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
 ```mermaid
+---
+config:
+    theme: base
+---
 flowchart TB
-    subgraph Interfaces["Tiếp nhận và điều phối"]
-        Stream["Spark Structured Streaming"]
-        Worker["Enrichment Worker"]
+    Collector["Collector"]
+    subgraph Interface["Layer 1 - Stream"]
+        Source["Spark stream nguồn"]
+        Sink["Spark interaction sink"]
     end
-    subgraph Business["Xử lý nghiệp vụ"]
-        Normalize["Chuẩn hóa post và tách tương tác"]
-        Rules["Snapshot hashtag, topic, watchlist"]
-        Enrich["Bổ sung metadata và tạo outbox"]
+    subgraph Business["Layer 2 - Xử lý"]
+        Normalize["Post, topic và watchlist"]
+        Enrich["EnrichmentBuffer và timer"]
+        Writer["ClickHouseClient"]
     end
-    subgraph Storage["Nguồn dữ liệu và lưu trữ"]
-        Kafka[("Kafka")]
-        Postgres[("PostgreSQL")]
-        Bronze[("Bronze Parquet / JSON")]
-        State[("SQLite Enrichment State")]
-        Checkpoint[("Checkpoint / Snapshot JSON")]
-        ClickHouse[("ClickHouse Normalized / Rollup")]
+    subgraph Technology["Layer 4 - Hạ tầng"]
+        Raw[("Kafka nguồn")]
+        Output[("Kafka enriched interactions")]
+        Hazelcast[("Hazelcast metadata LRU")]
+        Postgres[("PostgreSQL cấu hình")]
+        Bronze[("Bronze Parquet và checkpoint")]
         AppView["AppView getPosts"]
+        CH[("ClickHouse normalized và rollup")]
     end
-    Stream --- Kafka
-    Stream --- Normalize
-    Normalize --- Rules
-    Rules --- Postgres
-    Rules --- Checkpoint
-    Stream --- Checkpoint
-    Normalize --- Bronze
-    Normalize --- ClickHouse
-    Normalize --- State
-    Worker --- Enrich
-    Enrich --- State
+    Collector --- Raw
+    Raw --- Source
+    Source --- Normalize
+    Source --- Enrich
+    Source --- Bronze
+    Source --- Postgres
+    Normalize --- Hazelcast
+    Normalize --- Writer
+    Enrich --- Hazelcast
     Enrich --- AppView
-    Enrich --- Bronze
-    Enrich --- ClickHouse
-    Enrich --- Postgres
+    Enrich --- Output
+    Output --- Sink
+    Sink --- Writer
+    Writer --- CH
+    classDef Actor fill:#F3E8FF,stroke:#595959,color:#222222
     classDef InterfaceLayer fill:#FBE7C1,stroke:#595959,color:#222222
-    classDef InternalLayer fill:#D8F8F1,stroke:#595959,color:#222222
-    classDef ExternalTechnology fill:#DCEBFC,stroke:#595959,color:#222222
-    class Stream,Worker InterfaceLayer
-    class Normalize,Rules,Enrich InternalLayer
-    class Kafka,Postgres,Bronze,State,Checkpoint,ClickHouse,AppView ExternalTechnology
-    style Interfaces fill:#FBE7C1,stroke:#595959,color:#222222
+    classDef Internal fill:#D8F8F1,stroke:#595959,color:#222222
+    classDef External fill:#DCEBFC,stroke:#595959,color:#222222
+    class Collector Actor
+    class Source,Sink InterfaceLayer
+    class Normalize,Enrich,Writer Internal
+    class Raw,Output,Hazelcast,Postgres,Bronze,AppView,CH External
+    style Interface fill:#FBE7C1,stroke:#595959,color:#222222
     style Business fill:#D8F8F1,stroke:#595959,color:#222222
-    style Storage fill:#DCEBFC,stroke:#595959,color:#222222
+    style Technology fill:#DCEBFC,stroke:#595959,color:#222222
     linkStyle default stroke:#595959
 ```
 
 </div>
 
-Các đường trong sơ đồ thể hiện quan hệ kết nối; thứ tự đọc/ghi được mô tả bằng sequence ở C.
-
-| Thành phần | Tính năng |
-|---|---|
-| Spark Structured Streaming | Đọc Kafka, gọi `process_batch` qua `foreachBatch`, quản lý offset và tiến độ truy vấn. |
-| Pipeline | Archive raw, chốt snapshot, chuẩn hóa post/checks, ghi ClickHouse và đưa tương tác vào pending. |
-| PostgreSQL | Lưu cấu hình có thể thay đổi; processing đọc thành snapshot trước khi ghi dữ liệu nghiệp vụ của batch. |
-| Enrichment Worker | Xử lý pending độc lập với batch Kafka; dùng cache hoặc gọi AppView, tạo và gửi outbox. |
-| SQLite | Giữ metadata chuẩn theo URI, pending, dấu batch đã stage, outbox và lịch gọi/retry. |
-| ClickHouse | Lưu normalized, chạy chuỗi MV incremental và cung cấp query trên aggregate state. |
-| Filesystem | Lưu Bronze, checkpoint, snapshot và SQLite state; các loại dữ liệu có vùng lưu riêng. |
-
 ### B.2. Quan hệ giữa các thành phần
 
-Có hai luồng tiến độ chạy độc lập:
+Hai Spark stream có checkpoint riêng. Stream nguồn lưu Bronze Kafka và ghi post/watchlist trực tiếp CH; interaction đủ metadata được publish sang Kafka kết quả. Consumer `stream-interactions` chỉ ghi `interaction_changes`; không gọi AppView, đọc lại cấu hình hoặc tạo post giả.
 
-1. **Luồng Kafka:** batch hoàn thành sau khi đã archive raw, ghi post/checks và stage tương tác vào SQLite. Hoàn thành batch không đồng nghĩa mọi tương tác đã có trong ClickHouse.
-2. **Luồng enrichment:** tiếp tục xử lý pending/outbox, kể cả khi không có Kafka input mới. Tương tác có thể được ghi muộn hơn nhưng giữ `event_time` nguồn.
-
-Metadata post hợp lệ được đưa vào cache trước khi ghi post. Nhờ đó like/reply/repost trỏ đến bài đã biết có thể được xử lý mà không gọi HTTP. Cache lưu metadata đầy đủ, gồm toàn bộ hashtag và topic đã phân loại; danh sách hashtag ghi Silver được lọc riêng theo thời gian từng hoạt động.
-
-Kiến trúc state hiện tại gắn với một filesystem trên một host. SQLite dùng WAL và `synchronous=FULL`; worker dùng file lock để không có hai vòng enrichment đồng thời trên cùng state. Đây không phải thiết kế phân phối pending qua nhiều host.
+`EnrichmentRuntime` sống suốt lượt chạy nguồn trên Python driver, chứa Hazelcast client, Kafka producer và buffer có timer thread. Không có SQLite, pending/outbox bền hay worker polling riêng. Buffer không được chia sẻ giữa process; demo chạy một stream nguồn. Hazelcast demo một member, map mặc định áp dụng LRU/10.000 entry theo member, không phải giới hạn byte hoặc LRU chính xác toàn cluster.
 
 ## C. Thiết kế luồng xử lý
 
 ### C.1. Khởi tạo lượt xử lý và latest/resume
 
-Một lượt xử lý được biểu diễn bằng `ProcessingRun(run_id, checkpoint)`. `run_id` là UUID dạng hex; thư mục checkpoint thực tế là một thư mục con theo run nằm trong checkpoint root. `latest-run.json` chỉ đến run được chuẩn bị gần nhất, không phải dấu xác nhận run đã xử lý thành công dữ liệu.
+`stream` dùng nguồn Kafka raw, fresh mặc định bắt đầu latest. `stream-interactions` dùng topic enriched, fresh bắt đầu earliest để không bỏ kết quả đã publish trước khi sink chạy. Cả hai hỗ trợ `--checkpoint [PATH]` để resume offset đã lưu; `--available-now` đọc phần đang có rồi thoát. Sink mặc định tối đa 1.000 offset/trigger, nguồn vẫn 10.000. Đây là giới hạn đọc, không yêu cầu chờ đủ số dòng.
+
+Một lượt xử lý được biểu diễn bằng `ProcessingRun(run_id, checkpoint)`. `run_id` là UUID dạng hex; thư mục checkpoint thực tế nằm dưới root của từng stream. `latest-run.json` chỉ đến run được chuẩn bị gần nhất, không xác nhận run đã xử lý thành công dữ liệu.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
 ```mermaid
+---
+config:
+    theme: base
+---
 sequenceDiagram
     box rgb(192,229,232) Điều phối
         participant Entry as Entry Point
@@ -170,203 +167,251 @@ sequenceDiagram
         participant Spark as Spark Query
         participant Kafka as Kafka
     end
-    Entry->>Pipeline: prepare_run(resume, checkpoint root)
-    Pipeline->>Files: Kiểm tra đường dẫn và latest-run
-    alt Resume có run đã lưu
+    Entry->>Pipeline: prepare_run(resume, root, interactions)
+    Pipeline->>Files: Chọn root của stream, kiểm tra đường dẫn và latest-run
+    alt Resume có latest-run đã lưu
         Files-->>Pipeline: run_id và manifest
-        Pipeline->>Pipeline: Đối chiếu source, target và version
+        Pipeline->>Pipeline: Kiểm tra loại stream, nguồn, đích và version
     else Lượt mới hoặc chưa có latest-run
         Pipeline->>Files: Tạo run_id và manifest mới
     end
-    Pipeline->>Files: Thay thế latest-run bằng file tạm
+    Pipeline->>Files: Thay latest-run bằng file tạm
     Pipeline-->>Entry: ProcessingRun
-    Entry->>Spark: start_processing(checkpointLocation)
+    alt Stream nguồn
+        Entry->>Spark: start_processing(checkpointLocation)
+    else Interaction sink
+        Entry->>Spark: start_interaction_sink(checkpointLocation)
+    end
+    Spark->>Files: Đọc tiến độ của checkpoint đã chọn
     alt Có tiến độ Spark của run
         Spark->>Kafka: Tiếp tục offset đã lưu
     else Chưa có tiến độ Spark
-        Spark->>Kafka: Bắt đầu từ latest
+        alt Stream nguồn
+            Spark->>Kafka: Raw topic, startingOffsets=latest
+        else Interaction sink
+            Spark->>Kafka: Enriched topic, startingOffsets=earliest
+        end
     end
 ```
 
 </div>
 
-| Trạng thái lựa chọn | Kết quả thiết kế |
+| Trạng thái lựa chọn | Kết quả |
 |---|---|
-| Không yêu cầu resume | Tạo run mới, không dùng offset của run trước; Kafka bắt đầu từ latest. |
-| Resume ở root mặc định | Đọc run được chỉ bởi `latest-run.json`, kiểm tra manifest rồi dùng lại checkpoint. |
-| Resume ở root riêng | Áp dụng cùng cơ chế trên root được chỉ định; root không phải thư mục run con. |
-| Resume nhưng chưa có latest-run | Chuẩn bị run mới; không tự suy ra offset lịch sử khác. |
-| Latest-run/manifest không hợp lệ hoặc binding khác | Báo lỗi, không tự chuyển thành run khác để đọc tiếp. |
+| Không yêu cầu resume | Tạo run mới; nguồn bắt đầu latest, sink bắt đầu earliest. |
+| Resume ở root mặc định | Đọc latest-run của stream tương ứng, kiểm tra manifest rồi dùng lại checkpoint. |
+| Resume ở root riêng | Áp dụng cùng cơ chế tại root được chỉ định; không dùng thư mục run con làm root. |
+| Resume nhưng chưa có latest-run | Tạo run mới, áp dụng startingOffsets của stream nếu chưa có tiến độ Spark. |
+| Latest-run/manifest sai hoặc binding khác | Báo lỗi; không tự đổi sang run mới. |
 
-Manifest ràng buộc phiên bản pipeline, nguồn `event_time`, Kafka bootstrap/topic, đường dẫn Bronze, ClickHouse URL/database/kích thước chunk, vị trí enrichment state và fingerprint nguồn cấu hình PostgreSQL. Đổi thông tin ràng buộc sẽ không được tiếp tục checkpoint cũ. Đường dẫn Bronze và checkpoint không được chồng lấn; thư mục legacy hoặc run con cũng không được dùng như root.
-
-Kafka options đặt `startingOffsets=latest`, `failOnDataLoss=true`, có headers và giới hạn offset mỗi trigger. `latest` áp dụng khi truy vấn chưa có tiến độ; resume dùng offset Spark đã lưu. Luồng mặc định chạy micro-batch nối tiếp; biến thể available-now xử lý phần dữ liệu có sẵn rồi kết thúc, vẫn dùng checkpoint.
+Manifest pipeline version 6 ràng buộc loại stream, topic, Kafka bootstrap, đích CH, kích thước chunk, cache cluster/map và nguồn cấu hình. Hai root mặc định là `checkpoints/processing-live` và `checkpoints/interaction-sink`. Không có bước migrate dữ liệu cũ.
 
 ### C.2. Xử lý Kafka micro-batch
 
+`pipeline.process_batch` dùng cùng batch trong bộ nhớ cho Bronze và nghiệp vụ; không đọc lại file Bronze trên luồng realtime. Các bước chạy theo thứ tự dưới đây; enrichment của nhóm miss có thể tiếp tục sau khi callback nguồn đã hoàn tất.
+
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
 ```mermaid
 sequenceDiagram
-    box rgb(192,229,232) Luồng xử lý
+    box rgb(192,229,232) Stream nguồn
         participant Spark as Spark Query
-        participant Pipeline as Pipeline
+        participant Pipeline as Pipeline trên driver
     end
-    box rgb(218,244,239) Dữ liệu bền
-        participant Bronze as Bronze Parquet
-        participant Config as PostgreSQL / Snapshot Files
-        participant State as Enrichment State
-        participant CH as ClickHouse
+    box rgb(218,244,239) Raw và cấu hình
+        participant Files as Bronze và snapshot files
+        participant DB as PostgreSQL
+    end
+    box rgb(192,229,232) Metadata và enrichment
+        participant Cache as Hazelcast
+        participant Buffer as EnrichmentBuffer
+    end
+    box rgb(218,244,239) Dữ liệu phục vụ
+        participant Writer as ClickHouseClient
     end
     Spark->>Pipeline: foreachBatch(records, batch_id)
     Pipeline->>Pipeline: to_bronze và persist
-    alt Batch không có dòng
-        Pipeline-->>Spark: Kết thúc batch rỗng
+    alt Batch rỗng
+        Pipeline->>Pipeline: unpersist Bronze
+        Pipeline-->>Spark: Callback hoàn tất
     else Có dữ liệu
-        Pipeline->>Bronze: Archive raw của run/batch
-        Pipeline->>Config: Nạp hoặc dùng lại ba snapshot
-        Config-->>Pipeline: Hashtag, topic, watchlist
-        Pipeline->>Pipeline: Parse envelope và chuẩn hóa nội dung
-        Pipeline->>State: Seed metadata post theo URI
-        State-->>Pipeline: Metadata chuẩn đã lưu
-        Pipeline->>Pipeline: Tạo post và watchlist checks
-        Pipeline->>CH: Insert post_changes
-        Pipeline->>CH: Insert post_watchlist_checks
-        Pipeline->>State: Stage interaction candidates
-        State-->>Pipeline: Ghi pending và staged_batches
-        Pipeline-->>Spark: Hoàn thành callback
+        Pipeline->>Files: archive_batch theo run/batch, dùng lại nếu có _SUCCESS
+        loop Hashtag, topic và watchlist
+            Pipeline->>Files: Tìm snapshot của batch
+            alt Snapshot đã tồn tại
+                Files-->>Pipeline: Snapshot đã kiểm tra fingerprint
+            else Chưa có snapshot
+                Pipeline->>DB: Đọc cấu hình đang bật
+                DB-->>Pipeline: Danh sách và rule
+                Pipeline->>Files: Đóng băng snapshot cho batch
+            end
+        end
+        Pipeline->>Pipeline: Parse envelope, compile topic rules
+        Pipeline->>Pipeline: seed_post_metadata bằng Python trên driver
+        Pipeline->>Cache: put_if_absent metadata đầy đủ
+        Cache-->>Pipeline: Metadata chuẩn đang được giữ theo URI
+        Pipeline->>Spark: to_post_changes và persist posts
+        Spark-->>Pipeline: Post chuẩn hóa, hashtag đã lọc, topic_ids
+        Pipeline->>Writer: insert_posts theo chunk
+        Writer-->>Pipeline: Kết quả insert post
+        Pipeline->>Spark: to_watchlist_checks từ posts
+        Spark-->>Pipeline: Chỉ checks có matches
+        Pipeline->>Writer: insert_watchlist_checks theo chunk
+        Writer-->>Pipeline: Kết quả insert checks
+        Pipeline->>Pipeline: unpersist posts
+        Pipeline->>Spark: Tách quan hệ, event_time qua epoch microseconds
+        Spark-->>Pipeline: Interaction candidates
+        Pipeline->>Buffer: add với labels và topic rules của batch nguồn
+        Buffer-->>Pipeline: Hit đã publish, miss còn chờ hoặc đã flush
+        Pipeline->>Pipeline: Log kết quả và unpersist Bronze
+        Pipeline-->>Spark: Callback hoàn tất, cho phép commit tiến độ
     end
 ```
 
 </div>
 
-Thứ tự này giữ raw trước các biến đổi nghiệp vụ. Trong batch có dữ liệu:
+1. Bronze giữ raw và metadata Kafka; `_SUCCESS` ngăn ghi nối thêm khi chạy lại cùng run/batch.
+2. Ba snapshot được đọc/lưu riêng, không phải một transaction cấu hình chung. Chạy lại cùng batch dùng các snapshot đã đóng băng.
+3. `seed_post_metadata()` chuẩn hóa và phân loại topic từ text/hashtag đầy đủ bằng Python trên driver. `put_if_absent` trả lại giá trị cũ nếu URI còn trong cache. Spark dùng metadata chuẩn này khi tạo post; chỉ cột hashtag đầu ra được lọc theo tập đang bật.
+4. Post/checks được sắp theo tọa độ Kafka và chia tối đa `clickhouse_batch_rows` dòng/request, mặc định 1.000. Không chờ đủ 1.000; phần cuối gửi ngay.
+5. Tách quan hệ bằng Spark rồi đưa về Python driver. Chuyển thời gian qua epoch microseconds giữ đúng UTC dù timezone hệ điều hành driver khác UTC.
+6. Buffer nhận tham chiếu tới labels/rules của batch nguồn. Nhóm chờ qua batch sau vẫn dùng cấu hình đã nhận; không query lại PostgreSQL cho từng interaction.
 
-1. `to_bronze` giữ bytes và tọa độ Kafka, thêm giờ tiếp nhận nội bộ. DataFrame được persist để các nhánh dùng cùng batch.
-2. `archive_batch` ghi Parquet theo run/batch. Nếu đã có `_SUCCESS` thì giữ output hoàn chỉnh; nếu chưa hoàn chỉnh thì ghi đè riêng thư mục batch đó.
-3. Mỗi loại cấu hình được đọc một lần hoặc lấy lại snapshot đã lưu. Cả ba snapshot đều được chốt trước khi seed metadata và ghi normalized; chúng được chụp bằng các statement riêng, không phải một transaction chung cho ba dictionary.
-4. Parse envelope; seed metadata của post hợp lệ theo thứ tự Kafka topic/partition/offset. Cache trả về phiên bản metadata đầu tiên của URI.
-5. Tạo post từ collection post. Phân loại topic bằng nội dung đầy đủ; lọc hashtag theo `event_time`. Watchlist checks chỉ được tạo cho post có ít nhất một watchlist khớp.
-6. Ghi post trước, checks sau bằng các insert riêng. Sau đó tách và stage tương tác vào SQLite cùng tracking bounds của batch.
-7. Callback trả thành công thì Spark có thể hoàn tất tiến độ batch. Nếu có exception, batch chưa được coi là hoàn thành qua callback; các dữ liệu đã ghi trước lỗi vẫn có thể tồn tại và được xử lý theo C.5.
-
-Post reply/quote đi qua cả nhánh bài mới và nhánh tương tác. Like/repost vẫn có trong Bronze nhưng không được ghi thành post. Pipeline không lọc lại create hoặc triển khai một nhánh quarantine cho input lỗi; envelope được parse theo contract tin cậy, lỗi parse có thể làm batch thất bại.
+Nếu insert post/checks hoặc bước nguồn khác ném lỗi, callback không hoàn tất thành công; Spark có thể chạy lại batch. Các `finally` vẫn unpersist DataFrame. Không có transaction chung cho hai insert hoặc cho ghi CH và publish Kafka.
 
 ### C.3. Enrichment tương tác
 
-Tương tác thiếu metadata bài đích được giữ trong pending. Worker ưu tiên gửi lại outbox cũ, rồi xử lý URI đã có cache và các URI cần lấy metadata.
+Cache hit không chờ list đủ 1.000. Cache miss gom `dict[subject_uri] = [(interaction, labels, topic_rules), ...]`; labels/rules là tham chiếu snapshot batch nguồn, không serialize/copy toàn bộ cho mỗi dòng.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
 ```mermaid
 sequenceDiagram
-    box rgb(192,229,232) Enrichment
-        participant Worker as Enrichment Worker
-        participant AppClient as AppView Client
+    box rgb(192,229,232) Nguồn và lịch xử lý
+        participant Source as Pipeline nguồn
+        participant Timer as Timer thread
     end
-    box rgb(218,244,239) State và lưu trữ
-        participant State as SQLite State
-        participant Bronze as Bronze L4 JSON
-        participant CH as ClickHouse
+    box rgb(218,244,239) Python driver
+        participant Buffer as EnrichmentBuffer
+        participant Publisher as InteractionPublisher
     end
-    box rgb(192,229,232) Metadata nguồn
-        participant AppView as AppView getPosts
+    box rgb(192,229,232) Metadata
+        participant Cache as Hazelcast
+        participant API as AppView
     end
-    Worker->>State: Giữ worker lock, đọc outbox
-    loop Mỗi chunk outbox cũ
-        Worker->>CH: Insert interaction với token cũ
-        CH-->>Worker: Thành công
-        Worker->>State: Acknowledge chunk
+    box rgb(218,244,239) Kết quả
+        participant Kafka as Kafka enriched topic
     end
-    Worker->>State: Chọn URI đến lượt và đọc cache
-    State-->>Worker: Metadata có sẵn và URI còn thiếu
-    opt Có URI thiếu và hết thời gian defer
-        loop Nhóm tối đa 25 URI
-            Worker->>State: Reserve khoảng cách request
-            Worker->>AppClient: get_posts(uris)
-            AppClient->>AppView: HTTPS getPosts
-            AppView-->>AppClient: HTTP status và response body
-            AppClient->>Bronze: Lưu request, response, fetched_at
-            AppClient-->>Worker: Posts và retry_at
-            Worker->>State: Remember metadata hợp lệ
+    Source->>Buffer: add tương tác và snapshot cấu hình
+    Buffer->>Cache: get_all các URI của lần add
+    Cache-->>Buffer: Metadata đang có
+    Buffer->>Buffer: Giữ lock, kiểm tra nhóm cũ đã đến hạn
+    alt Cache hit
+        Buffer->>Publisher: Enrich và lọc hashtag theo labels nguồn
+        Publisher->>Kafka: send một interaction / message
+    else Cache miss
+        Buffer->>Buffer: Append dict theo URI, tăng tổng số interaction
+        opt Phần tử đầu của nhóm
+            Buffer->>Buffer: Ghi started_at, bắt đầu tính thời gian chờ
         end
     end
-    Worker->>State: Đọc pending có metadata
-    Worker->>Worker: Ghép metadata, lọc hashtag theo event_time
-    Worker->>State: Lưu chunk outbox và đánh dấu ready
-    Worker->>CH: Insert interaction_changes
-    CH-->>Worker: Thành công
-    Worker->>State: Xóa pending đã ack và outbox
+    alt Đạt 25 URI hoặc 1000 interaction
+        Buffer->>Buffer: Flush ngay trong lần add
+    else Đến ngưỡng thời gian, mặc định 60 giây
+        Timer->>Buffer: flush_due dù Kafka không có batch mới
+    end
+    opt Có nhóm miss cần flush
+        Buffer->>Buffer: Giữ lock suốt quá trình flush
+        Buffer->>Cache: Tra lại URI của nhóm
+        Cache-->>Buffer: Metadata được bổ sung trong thời gian chờ
+        opt Còn URI thiếu
+            Buffer->>API: getPosts tối đa 25 URI, giữ khoảng cách request
+            API-->>Buffer: Các post truy xuất được hoặc lỗi
+            Buffer->>Buffer: Validate, chuẩn hóa Python, phân loại topic
+            Buffer->>Cache: put_if_absent metadata hợp lệ và đầy đủ
+            Cache-->>Buffer: Metadata chuẩn theo URI
+        end
+        loop Từng interaction đang chờ
+            alt Có metadata hợp lệ
+                Buffer->>Publisher: Enrich và lọc hashtag theo snapshot nguồn
+                Publisher->>Kafka: send một interaction / message
+            else Không lấy được metadata
+                Buffer->>Buffer: Đếm và log interaction bị bỏ
+            end
+        end
+        Buffer->>Publisher: flush, chờ delivery native
+        Buffer->>Buffer: finally clear dict/count và reset started_at
+        Buffer->>Buffer: Nhả lock, cho phép thêm vào nhóm tiếp theo
+    end
 ```
 
 </div>
 
-**Điều kiện bắt đầu một vòng xử lý:** có outbox chưa gửi, có pending đã có metadata, có ít nhất 25 URI thiếu metadata đến lượt, hoặc pending đủ điều kiện đã chờ đến khoảng gom mặc định 60 giây. URI đủ metadata không phải chờ gom đủ 25. Worker kiểm tra công việc theo chu kỳ ngắn; ngưỡng thời gian không phải cam kết độ trễ tối đa khi gặp lỗi hoặc có backlog.
+`add()` cũng gọi `publisher.flush()` trước khi trả về, nên cache hit được enqueue ngay và chờ kết quả delivery của thư viện trong lần add đó. Các ngưỡng mặc định là **25 URI khác nhau OR tổng 1.000 interaction OR 60 giây**. Timer tính từ interaction đầu nhóm, không reset do arrival mới; thread kiểm tra mỗi giây và `add()` cũng kiểm tra deadline trước khi thêm dòng tiếp theo. 60 giây là ngưỡng bắt đầu flush mặc định; thời gian chờ lock, khoảng cách request, HTTP và delivery có thể làm thời gian hoàn tất dài hơn. Cấu hình cho phép tăng ngưỡng thời gian.
 
-Một vòng mặc định chọn tối đa 250 URI và lấy tối đa 10.000 pending rows; mỗi HTTP request tối đa 25 URI. URI chưa giải quyết được được sắp theo thời điểm thử và thứ tự hàng để các URI mới có cơ hội được xử lý. Khoảng gom URI, giới hạn công việc mỗi vòng và kích thước HTTP request là ba khái niệm riêng.
+Một `RLock` bảo vệ add/flush. Sau khi xử lý nhóm, `finally` luôn clear dict, count và timer trước khi nhả lock, kể cả khi lỗi hydrate/publish. Không thêm vào nhóm đang gọi API hoặc publish. `last_request` dùng giữ khoảng cách giữa request AppView, không reset theo timer nhóm.
 
-AppView client lưu raw trước khi diễn giải response. Chỉ metadata hợp lệ, thuộc URI được yêu cầu, có tác giả, text và thời gian tạo hợp lệ mới được nhớ vào cache. Thiếu text/createdAt/tác giả hoặc bài không xuất hiện trong response thì pending vẫn còn. Bài lấy được hợp lệ nhưng thiếu ngôn ngữ có thể có `lang=unknown`; không dùng unknown thay cho việc chưa lấy được bài.
-
-Metadata L4 được phân loại topic bằng dictionary của vòng enrichment lúc lấy bài. Metadata từ post trong Kafka được phân loại bằng snapshot topic của batch. Sau khi cache đã có URI, phiên bản đầu tiên được giữ; không âm thầm phân loại lại lịch sử khi dictionary thay đổi. Hashtag đầy đủ vẫn nằm trong cache, còn hashtag của từng tương tác được lọc bằng tracking bounds đã lưu cùng pending và thời điểm hoạt động nguồn.
-
-HTTP 429 có thể đặt `retry_after` từ Retry-After, với giá trị dự phòng 60 giây. Request được giữ khoảng cách mặc định một giây giữa các lần bắt đầu. Trong thời gian defer, metadata cache vẫn có thể phục vụ các pending đã đủ dữ liệu. Các lỗi HTTP/network hoặc response không dùng được không làm mất pending.
+Topic bài đích dùng metadata cache; khi phải lấy mới qua AppView, dùng rule của interaction đầu tiên của URI trong nhóm. AppView không ghi response vào Bronze. Bài thiếu/sai URI, author, text, createdAt không được cache; interaction không lấy được metadata bị log/bỏ. Không retry API lỗi. Post L4 không vào `post_changes` và không chạy watchlist. Metadata cache giữ hashtag gốc; chỉ payload interaction đầu ra lọc theo tập PostgreSQL. Không dùng counter API để tính activity.
 
 ### C.4. Ghi dữ liệu và cập nhật rollup
 
-ClickHouse writer gửi HTTP POST với payload `JSONEachRow`, insert đồng bộ (`async_insert=0`). Writer chỉ chiếu các cột nghiệp vụ của bảng; tọa độ Kafka được dùng để sắp xếp/chunk nội bộ nhưng không đưa vào normalized.
+| Nhánh | Điểm gọi | Đích và cách gom |
+|---|---|---|
+| Post nguồn | `pipeline.process_batch` → `ClickHouseClient.insert_posts` | `post_changes`, sắp tọa độ Kafka và chia chunk tối đa 1.000 dòng mặc định. |
+| Watchlist nguồn | `pipeline.process_batch` → `insert_watchlist_checks` | `post_watchlist_checks`, chỉ kết quả khớp; chia chunk độc lập với post. |
+| Interaction cache hit hoặc sau getPosts | `EnrichmentBuffer` → `InteractionPublisher` | Một message/interaction lên Kafka kết quả; không chờ đủ 1.000 ở nhánh hit. |
+| Interaction sink | `interaction_sink.insert_interaction_batch` → `insert_interaction_rows` | `interaction_changes`, Spark đọc mặc định tối đa 1.000 offset/trigger, writer chia chunk tối đa 1.000. |
 
-| Nhánh ghi | Thứ tự và nhận diện chunk |
-|---|---|
-| Post/checks | Sắp theo `(kafka_topic,kafka_partition,kafka_offset)`, chia chunk với số hàng cấu hình, mặc định 1000. Token có dạng `run_id:batch_id:chunk_id`; token được ClickHouse nhận diện trong phạm vi bảng tương ứng. |
-| Interaction | Payload đã được lưu trong SQLite outbox trước khi gửi. Token có dạng `enrichment:outbox_id`; retry dùng lại ID và payload của chunk cũ. |
+Topic mặc định `bsky.enriched.interactions`, key là `subject_uri`. Value là JSON `{"schema_version":1,"interaction":{...}}` với các cột nghiệp vụ interaction tại D.4.4. Mỗi message chứa một interaction, không đóng 1.000 interaction thành một Kafka message.
 
-Insert normalized kích hoạt incremental MV đọc block mới. MV nguồn tạo aggregate state ở mức phút; insert state phút kích hoạt MV giờ để gộp tiếp. Query cuối cùng dùng `sumMerge` hoặc `uniqExactMerge`, không đọc state như một số đã hoàn tất.
+Producer `kafka-python` dùng retry native. JSON `PROCESSING_KAFKA_PRODUCER_CONFIG` được truyền thẳng cho thư viện; ví dụ `{"retries":5,"delivery_timeout_ms":120000,"retry_backoff_ms":200}`. `{}` dùng mặc định thư viện. Delivery callback log thất bại cuối cùng; không có retry loop/backoff hardcode trong ứng dụng.
+
+Sink sắp theo topic/partition/offset, chia chunk trên message đã đọc rồi decode, kiểm tra schema/version và UTC timestamp. Message malformed bị log/bỏ, nên số dòng hợp lệ trong request có thể nhỏ hơn kích thước chunk. Không có bước đọc PostgreSQL, Hazelcast hoặc AppView trong sink. Sink kiểm tra bảng CH trước khi bắt đầu; lỗi kiểm tra đích làm startup thất bại. Khi đang xử lý batch, lỗi insert dạng `RuntimeError` được log/bỏ để callback tiếp tục.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
 ```mermaid
 sequenceDiagram
-    box rgb(192,229,232) Ghi dữ liệu
-        participant Writer as ClickHouse Writer
+    box rgb(192,229,232) Ghi normalized
+        participant Writer as ClickHouseClient
     end
-    box rgb(218,244,239) ClickHouse
-        participant Source as Normalized Table
-        participant MinuteMV as Source Materialized View
-        participant Minute as Minute Aggregate Table
-        participant HourMV as Hour Materialized View
-        participant Hour as Hour Aggregate Table
+    box rgb(218,244,239) ClickHouse nguồn
+        participant Normalized as Bảng normalized
+        participant MinuteMV as MV phút của từng BR
     end
-    Writer->>Source: HTTP INSERT JSONEachRow
-    Source->>MinuteMV: Block normalized mới
-    MinuteMV->>Minute: sumState / uniqExactState
-    Minute->>HourMV: Block state mới
-    HourMV->>Hour: sumMergeState / uniqExactMergeState
-    Source-->>Writer: Kết quả request
+    box rgb(192,229,232) ClickHouse rollup
+        participant Minute as Bảng phút
+        participant HourMV as MV giờ
+        participant Hour as Bảng giờ
+    end
+    Writer->>Normalized: HTTP INSERT JSONEachRow, token run/batch/chunk
+    Normalized->>MinuteMV: Block mới của bảng nguồn
+    MinuteMV->>MinuteMV: Lọc create, mở nhãn và gom event_time UTC
+    MinuteMV->>Minute: sumState, uniqExactState theo BR
+    Minute->>HourMV: Block state phút mới
+    HourMV->>Hour: sumMergeState, uniqExactMergeState
+    Normalized-->>Writer: HTTP thành công hoặc lỗi
 ```
 
 </div>
 
-Sơ đồ thể hiện một nhánh; một bảng normalized có thể cấp dữ liệu cho nhiều MV song song. MV không tự quét toàn bộ nguồn và không tự tổng hợp các dòng đã có trước khi MV được tạo. Toàn bộ bảng đích và MV giờ cần tồn tại trước khi nhận block nguồn. Post, checks, interaction và các state liên quan không được ghi bằng một transaction xuyên nhiều hệ thống.
+Sơ đồ mô tả chuỗi chung; mỗi BR có nhiều nhánh/MV chạy từ post, checks hoặc interaction như D.6. Query đọc state bằng `sumMerge`/`uniqExactMerge`, không cộng distinct từng phút. Writer gửi synchronous HTTP; lỗi có thể xảy ra sau khi một phần dữ liệu/MV đã được ghi, không có transaction chung cho toàn chuỗi.
+
+Token ổn định theo run/batch/chunk và thứ tự tọa độ Kafka hỗ trợ chạy lại cùng request trong cửa sổ dedup. Replay interaction từ raw tạo offset mới ở topic kết quả hoặc tạo run mới có thể dùng token khác và tăng số đếm. Không cam kết dedup nghiệp vụ cross-run.
 
 ### C.5. Các nhánh lỗi, retry và khôi phục
 
-| Điểm xảy ra lỗi hoặc retry | Hành vi của thiết kế |
+| Trường hợp | Hành vi demo |
 |---|---|
-| Archive raw chưa hoàn chỉnh | Batch chưa có `_SUCCESS` sẽ được ghi đè lại đúng vùng run/batch khi retry. |
-| Archive đã hoàn chỉnh | `_SUCCESS` ngăn archive lại batch raw; các bước nghiệp vụ vẫn có thể tiếp tục/retry. |
-| Đọc PostgreSQL thất bại | Snapshot mới không được hoàn tất; batch không tiếp tục bằng một cấu hình rỗng giả định. |
-| Snapshot đã tồn tại | Đọc lại và kiểm fingerprint, giữ cùng cấu hình cho batch retry. Snapshot lỗi checksum gây lỗi thay vì tự đọc cấu hình mới. |
-| Post đã ghi nhưng checks/stage lỗi | Callback có thể được chạy lại; post/checks dùng token và thứ tự chunk ổn định, stage dùng dấu run/batch. |
-| Stage tương tác được gọi lại | `staged_batches` ngăn tạo lại pending của cùng run/batch trong transaction SQLite. |
-| AppView lỗi hoặc thiếu bài | Giữ pending; các URI sẽ được thử ở vòng sau theo lịch lựa chọn/defer. Không ghi tương tác thiếu metadata vào ClickHouse. |
-| Ghi interaction thành công nhưng mất ACK | Outbox vẫn tồn tại. Vòng sau gửi lại cùng payload/token, rồi mới acknowledge. |
-| Process dừng sau khi stage | Pending/outbox vẫn còn trong SQLite; vòng worker tiếp theo có thể xử lý độc lập với Kafka. |
-| Worker đồng thời trên cùng state | File lock không cho hai vòng enrichment cùng giữ quyền xử lý state đó. |
-| Kafka mất dữ liệu offset cần đọc | `failOnDataLoss=true` làm truy vấn lỗi; không tự bỏ qua và nhận là đã xử lý đầy đủ. |
+| AppView 429/HTTP/network/response sai hoặc thiếu bài | Không retry; bỏ interaction phụ thuộc URI không đủ metadata, vẫn publish phần hợp lệ. |
+| Kafka publish lỗi | Cho thư viện retry native theo cấu hình; sau thất bại cuối cùng log và bỏ. Buffer được clear/reset. |
+| CH insert interaction lỗi | urllib không hỗ trợ retry native; log/bỏ chunk, callback hoàn tất để checkpoint tiến tiếp. Không retry ứng dụng. |
+| Post/watchlist insert lỗi | Giữ hành vi nguồn hiện tại: callback lỗi và Spark có thể chạy lại batch. |
+| Process sập | Mất buffer miss và message chưa được broker xác nhận; resume không tự lấy lại batch raw đã commit. |
+| Replay raw batch | Có thể publish interaction lại; không còn staged_batches chống stage trùng. |
+| Dừng bình thường | Dừng timer, flush phần miss còn lại, đóng producer/client. |
 
-Snapshot được ghi bằng file tạm, flush/fsync rồi replace. `latest-run.json` cũng được cập nhật qua file tạm và replace. SQLite transaction giữ các chuyển trạng thái stage/outbox/ack; các transaction này không bao gồm filesystem Bronze hoặc request ClickHouse.
-
-Normalized và rollup đặt `non_replicated_deduplication_window=10000`; writer bật dedup insert và dependent materialized view. Cửa sổ này giữ khả năng nhận diện các block/token gần đây, không phải khoảng thời gian 10.000 giây hay unique constraint theo URI. Retry khác run, thay đổi payload/chunk hoặc vượt cửa sổ vẫn có thể làm tăng số đếm. Thiết kế không bảo đảm exactly-once cho mọi lỗi một phần trong chuỗi MV hoặc giữa các nơi lưu.
+Không bảo đảm exactly-once. Token và cửa sổ dedup 10.000 block hỗ trợ các lần ghi cùng chunk còn trong cửa sổ, không khử trùng nghiệp vụ cross-run. Chưa làm DLQ, outbox, phục hồi buffer hoặc backfill.
 
 ## D. Thiết kế dữ liệu và xử lý nghiệp vụ
 
@@ -378,7 +423,7 @@ Normalized và rollup đặt `non_replicated_deduplication_window=10000`; writer
 | URI nguồn | `at://{did}/{collection}/{rkey}`; URI record tương tác khác URI bài nhận tương tác. |
 | `event_time` | Lấy từ `message.payload.record.createdAt` của hoạt động nguồn. Với reply/quote là giờ tạo post chứa quan hệ đó. |
 | Giờ tạo bài đích | `subject_created_at`, lấy từ metadata bài đích; không thay thế event_time tương tác. |
-| Giờ truy vết | Giờ nguồn, ingestion, Kafka timestamp và fetched_at không dùng thay event_time nghiệp vụ. |
+| Giờ truy vết | Giờ nguồn, ingestion và Kafka timestamp không dùng thay event_time nghiệp vụ. Runtime không lưu field fetched_at của AppView. |
 | Chuẩn thời gian | Spark session UTC; normalized dùng DateTime64(6, UTC); bucket phút/giờ dùng DateTime(UTC). |
 | Cửa sổ query | `[date_from,date_to)`, căn phút hoặc giờ theo grain được đọc. |
 | Nhãn | Topic phân loại nội dung; hashtag Silver là nhãn theo dõi; watchlist là tập từ khóa cần theo dõi. Không đồng nhất ba khái niệm này. |
@@ -445,16 +490,7 @@ Ví dụ minh họa một post trước chuẩn hóa:
 
 Vị trí logic: `bronze/jetstream/run_id=<run>/batch_id=<20 chữ số>/ingest_date=<ngày>/`. Ngày partition là ngày tiếp nhận nội bộ, không phải ngày event_time. Run/batch phân biệt archive của các lượt đọc; không phải cơ chế unique nghiệp vụ cho record URI.
 
-**Bronze L4 JSON** được lưu theo ngày fetched_at: `bronze/appview/<YYYY-MM-DD>/<request-id>.json`.
-
-| Field | Ý nghĩa |
-|---|---|
-| endpoint | `app.bsky.feed.getPosts`. |
-| request.uris | URI thực sự được yêu cầu trong request. |
-| fetched_at | Giờ UTC sau lần gọi HTTP. |
-| http_status | Mã HTTP, có thể null khi lỗi mạng. |
-| error | Thông tin lỗi mạng/timeout khi có. |
-| response_body | Body raw được decode UTF-8 với replacement cho byte lỗi; không chỉ lưu phần posts đã chuẩn hóa. |
+Response AppView không được archive trong thiết kế demo mới. Bronze chỉ giữ Kafka nguồn.
 
 Counter như `likeCount`/`repostCount` trong L4 không được dùng để cộng vào số tương tác thu thập. Nguồn số tương tác là các activity create đã đi qua pipeline.
 
@@ -466,14 +502,10 @@ Schema PostgreSQL: [001_tracked_hashtags.sql](../backend/db/001_tracked_hashtags
 
 | Field | Kiểu | Ý nghĩa |
 |---|---|---|
-| id | bigint identity, primary key | Định danh một khoảng theo dõi. |
-| hashtag | text | Nhãn chuẩn hóa, không rỗng và không bắt đầu bằng #. |
-| effective_from | timestamptz | Biên bắt đầu bao gồm. |
-| effective_to | timestamptz, nullable | Biên kết thúc không bao gồm; null là khoảng còn mở. |
+| hashtag | text primary key | Nhãn đã chuẩn hóa; không rỗng hoặc bắt đầu bằng #. |
+| enabled | boolean, mặc định true | Có tham gia tập hashtag được giữ trong output batch mới hay không. |
 
-Partial unique index trên hashtag khi effective_to null bảo đảm tối đa một khoảng mở cho mỗi nhãn. Bật lại tạo khoảng mới; tắt đóng khoảng hiện tại, không xóa lịch sử. Cập nhật cùng một nhãn được tuần tự hóa bằng PostgreSQL advisory transaction lock.
-
-Cấu hình nhãn được strip khoảng trắng ngoài, bỏ một dấu # đầu, lowercase và Unicode NFC; nhãn không hợp lệ bị từ chối. Khi xử lý dữ liệu, một hashtag chỉ được ghi Silver nếu `effective_from <= event_time < effective_to`, hoặc chưa có effective_to. Thêm nhãn hiện tại không tự đưa nhãn vào bài có event_time trước lúc bắt đầu theo dõi.
+CLI track/untrack thực hiện upsert enabled, không tạo lịch sử interval. Snapshot chỉ lấy nhãn enabled và captured_at, lưu version 2 trong checkpoint. Bộ lọc là giao tập hợp, không phụ thuộc thời gian tạo sự kiện. Không khớp thì hashtags rỗng nhưng vẫn giữ post/interaction. Topic luôn khớp từ hashtag gốc. Chưa có TTL cho cấu hình; không cần index ngoài khóa chính.
 
 #### D.3.2. Dictionary topic
 
@@ -490,7 +522,7 @@ Schema PostgreSQL: [002_topic_dictionary.sql](../backend/db/002_topic_dictionary
 
 Một rule có ít nhất một keyword hoặc hashtag. Keyword được lowercase, NFC và chuẩn hóa khoảng trắng; các phần tử được loại trùng. Matching dùng biên từ Unicode, các từ trong cụm được nối bằng biểu thức cho một hoặc nhiều ký tự trắng. Rule khớp nếu có keyword trong text_match **hoặc** có hashtag trong tập đầy đủ. Một topic chỉ xuất hiện một lần trong topic_ids của bài.
 
-Topic được xét trước khi lọc hashtag theo dõi. Một nhãn không được theo dõi vẫn có thể làm bài khớp topic. Dictionary topic hiện không có các khoảng hiệu lực theo event_time như hashtag; batch dùng snapshot đã chốt, còn metadata cache giữ kết quả phân loại ban đầu.
+Topic được xét trước khi lọc hashtag theo dõi. Một nhãn không được theo dõi vẫn có thể làm bài khớp topic. Topic và danh sách hashtag đều dùng cấu hình snapshot batch, không lịch sử interval. Metadata cache giữ topic trong thời gian entry còn tồn tại; sau eviction có thể phân loại lại.
 
 #### D.3.3. Watchlist
 
@@ -528,7 +560,7 @@ Mỗi lần capture lấy timestamp và các hàng của loại cấu hình đó
 | text_match | Lowercase rồi chuẩn hóa Unicode NFC. Không tự bỏ dấu tiếng Việt. |
 | lang | Lấy langs[0] nếu hợp lệ, bỏ phần vùng và lowercase; vi-VN → vi, en-US → en. Thiếu hoặc không hợp lệ → unknown. |
 | Hashtag đầy đủ | Hợp tags và các facet có type app.bsky.richtext.facet#tag, lowercase/NFC, loại trùng và sắp xếp. Không suy hashtag bằng cách quét text thuần. |
-| hashtags Silver | Lọc tập đầy đủ theo khoảng theo dõi tại event_time. |
+| hashtags Silver | Lấy giao tập đầy đủ với nhãn enabled trong snapshot batch nguồn. |
 | topic_ids | Khớp rule enabled trên text_match và hashtag đầy đủ; dùng lại topic đã cache khi URI đã được ghi nhớ. |
 | Like/repost | Lấy subject.uri của record thuộc collection tương ứng. |
 | Reply | Lấy reply.parent.uri; không cộng reply.root thành một quan hệ khác. |
@@ -548,10 +580,10 @@ URI bài đích phải có dạng `at://did:.../app.bsky.feed.post/<rkey>` hợp
 | text_raw | Nullable(String) | Text gốc. |
 | text_match | Nullable(String) | Text phục vụ so khớp. |
 | lang | Nullable(String) | Schema cho phép null; chuẩn hóa nội dung hợp lệ tạo mã ngôn ngữ hoặc unknown. |
-| hashtags | Array(String) | Hashtag được theo dõi tại event_time. |
+| hashtags | Array(String) | Hashtag đang bật trong snapshot batch nguồn. |
 | topic_ids | Array(String) | Topic đã phân loại. |
 
-Với ví dụ D.2, giả sử chỉ spark có khoảng theo dõi chứa event_time, topic tech khớp keyword spark và topic full khớp hashtag other, kết quả minh họa là:
+Với ví dụ D.2, giả sử chỉ spark đang bật trong snapshot batch, topic tech khớp keyword spark và topic full khớp hashtag other, kết quả minh họa là:
 
 ```json
 {
@@ -595,7 +627,7 @@ Ví dụ watchlist brand có hai keyword học spark và spark thì post trên t
 | subject_created_at | DateTime64(6, UTC) | Giờ tạo bài đích. |
 | subject_text | String | Text gốc của bài đích từ metadata chuẩn. |
 | subject_lang | LowCardinality(String) | Ngôn ngữ bài đích, có thể unknown sau khi đã lấy được metadata. |
-| subject_hashtags | Array(String) | Hashtag đầy đủ trong metadata, lọc theo tracking bounds và event_time tương tác. |
+| subject_hashtags | Array(String) | Hashtag đầy đủ trong metadata, lọc theo tập nhãn enabled của snapshot batch nguồn. |
 | subject_topic_ids | Array(String) | Topic trong metadata chuẩn của bài đích. |
 
 Ví dụ A like lúc 12:00 một bài của B tạo lúc 08:00 thì event_time là 12:00, subject_created_at là 08:00, actor_did là A, subject_author_did là B. Nếu like tự thân thì hai DID bằng nhau; dòng vẫn được ghi normalized, BR6 loại ở MV của riêng BR6.
@@ -610,53 +642,23 @@ Ba bảng được định nghĩa tại [001_normalized_tables.sql](../clickhous
 | post_watchlist_checks | `(record_uri,event_time)` |
 | interaction_changes | `(source_record_uri,interaction_type,event_time)` |
 
-ORDER BY là khóa sắp xếp phục vụ lưu/đọc dữ liệu, không phải unique constraint theo URI. Các bảng normalized hiện không khai báo partition, TTL hoặc skip index phụ. Không lưu metadata Kafka/collector và giờ xử lý vào ba schema này; dữ liệu truy vết nằm ở Bronze và state nội bộ. Writer vẫn giữ tọa độ Kafka trong DataFrame/pending để đảm bảo chunk và nhận diện retry.
+ORDER BY là khóa sắp xếp phục vụ lưu/đọc dữ liệu, không phải unique constraint theo URI. Các bảng normalized hiện không khai báo partition, TTL hoặc skip index phụ. Không lưu metadata Kafka/collector và giờ xử lý vào ba schema này; dữ liệu truy vết nằm ở Bronze và state nội bộ. Writer giữ tọa độ Kafka trong DataFrame nguồn hoặc DataFrame sink để ổn định thứ tự chunk; không có pending SQLite.
 
 ### D.5. Dữ liệu trạng thái và checkpoint
 
 #### D.5.1. Metadata cache
 
-Cache theo record_uri giữ object gồm record_uri, author_did, post_created_at, text_raw, text_match, lang, **hashtags đầy đủ** và topic_ids. `INSERT OR IGNORE` khiến phiên bản hợp lệ đầu tiên của URI trở thành metadata chuẩn cho các lần dùng sau, dù được biết từ Kafka hay L4.
+Hazelcast key URI, value JSON gồm record_uri, author_did, post_created_at, text_raw, text_match, lang, hashtags đầy đủ và topic_ids. `put_if_absent` giữ metadata đầu tiên trong thời gian entry tồn tại. Sau LRU eviction, bài có thể được lấy/phân loại lại bằng rule mới. Cache không được coi là lịch sử metadata chuẩn vĩnh viễn. Không cấu hình TTL; map demo giới hạn 10.000 entry/member bằng LRU lấy mẫu theo partition. Giới hạn entry không phải giới hạn RAM theo byte.
 
-Cache giúp cùng một bài có text/ngôn ngữ/topic nhất quán giữa các nhánh đã biết. Nó không phải cache có TTL tự làm mới; hiện chưa có cơ chế tự đổi metadata khi rule thay đổi. Tracking hashtag của từng hoạt động vẫn được áp dụng riêng, nên subject_hashtags ở hai tương tác cùng bài có thể khác nhau theo thời điểm hoạt động.
+#### D.5.2. Buffer RAM và Kafka
 
-#### D.5.2. Schema SQLite
+Buffer chỉ chứa interaction cache miss, count và deadline của nhóm. Tập nhãn/rule dùng tham chiếu batch; không có SQL cho từng interaction. Có tối đa 25 URI hoặc 1.000 interaction trước khi flush theo cấu hình mặc định. Cache hit publish trực tiếp, producer có bộ đệm/retry native riêng. Trong lúc flush, thao tác thêm phải chờ; khi xong/lỗi nhóm được clear và timer reset.
 
-Vị trí logic là `enrichment/state.sqlite3`. Các trường payload/tracking lưu JSON trong cột TEXT; không có foreign key khai báo giữa các bảng.
+Không còn enrichment/state.sqlite3, pending/outbox/staged_batches hay binding SQLite. Kafka kết quả giữ interaction theo retention broker, hai checkpoint Spark lưu offset độc lập. Filesystem Bronze giữ raw Kafka; không tự replay Bronze để phục hồi mất buffer.
 
-| Bảng | Trường và khóa chính | Nội dung |
-|---|---|---|
-| binding | id INTEGER PRIMARY KEY với CHECK id=1; value TEXT NOT NULL | Fingerprint nguồn Kafka, đích ClickHouse và database cấu hình; version binding hiện tại là 1. |
-| metadata | uri TEXT PRIMARY KEY; payload TEXT NOT NULL | Metadata chuẩn đầy đủ của bài. |
-| staged_batches | id TEXT PRIMARY KEY | Dấu `run_id:batch_id` đã được stage. |
-| pending | id TEXT PRIMARY KEY; subject_uri, payload, tracking TEXT NOT NULL; status TEXT NOT NULL mặc định pending; attempted_at REAL NOT NULL mặc định 0; queued_at REAL NOT NULL | Tương tác chờ xử lý và tracking bounds của batch nguồn. |
-| outbox | id TEXT PRIMARY KEY; payload TEXT NOT NULL | Chunk chứa các cặp pending-id và normalized interaction. |
-| control | key TEXT PRIMARY KEY; value REAL NOT NULL | retry_after và last_request dưới dạng thời gian epoch. |
+#### D.5.3. Snapshot cấu hình
 
-Index `pending_subject(status,subject_uri)` phục vụ chọn URI theo trạng thái. SQLite không khai báo TTL. Metadata và staged batch hiện được giữ lại; acknowledge xóa các pending thuộc chunk và xóa chính chunk outbox trong cùng transaction.
-
-Pending ID là fingerprint của batch key, Kafka topic/partition/offset và interaction_type. Hai quan hệ reply/quote từ cùng post vẫn có ID khác nhau. Cùng record được đưa qua một run khác không được coi tự động là pending cũ.
-
-| Trạng thái logic | Dữ liệu còn được giữ |
-|---|---|
-| pending, chưa có metadata | Payload gốc, tracking, URI đích và lịch thử. |
-| pending, đã có metadata | Vẫn trong pending; đủ điều kiện để chuẩn hóa thành output. |
-| ready | Pending đã được gắn vào outbox bền, không được chọn lại như pending mới. |
-| acknowledged | Pending tương ứng và outbox được xóa; metadata vẫn được giữ. |
-
-`counts.pending_interactions` đếm tất cả hàng còn trong bảng pending, gồm cả ready đang nằm trong outbox. Các số đếm state không nên được diễn giải thành chỉ số nghiệp vụ ClickHouse.
-
-#### D.5.3. Checkpoint run và snapshot
-
-| Artifact | Nội dung thiết kế |
-|---|---|
-| latest-run.json | Con trỏ run gần nhất đã được prepare. |
-| blueskypulse-source.json | Binding source/target/version và run_id của run. |
-| Spark offsets/commits và metadata query | Tiến độ streaming do Spark quản lý; không tự ghi offset thay Spark. |
-| Ba thư mục snapshot | Payload cấu hình đã dùng cho từng batch, mô tả tại D.3.4. |
-| worker.lock | File dùng để giữ lock cho một vòng enrichment trên state. |
-
-Checkpoint run và enrichment state có vòng đời khác nhau: nhiều run mới trên cùng source/target có thể dùng chung enrichment state. Tạo run Kafka mới không có nghĩa xóa pending/cache/outbox. Ngược lại, một source/target hoặc database cấu hình khác không được dùng state có binding không khớp.
+Hashtag/topic/watchlist vẫn đọc PostgreSQL theo batch và freeze trong checkpoint. Batch retry dùng snapshot cũ; batch mới đọc cấu hình mới. Cấu hình hashtag là tập đang bật, không interval; interaction chờ getPosts giữ labels/rules của batch đã nhận nó. Consumer CH không query PostgreSQL vì payload đã hoàn chỉnh.
 
 ### D.6. Rollup và query BR1–BR6
 
@@ -813,137 +815,214 @@ DDL: [007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_ro
 
 ## E. Thiết kế module
 
-### E.1. Nhóm điều phối và chuẩn hóa
+### E.1. Điều phối và chuẩn hóa
 
-| Module / đối tượng | Tính năng | Đầu vào → đầu ra |
-|---|---|---|
-| `__main__.py` / main | Phân tích lựa chọn xử lý, tạo Settings/Spark, điều phối stream hoặc worker. | Lựa chọn xử lý → vòng đời query/worker. |
-| `config.py` / Settings | Kiểu hóa cấu hình, resolve đường dẫn, kiểm tra vùng lưu không chồng lấn và tạo Kafka options. | Giá trị cấu hình → Settings hợp lệ. |
-| `spark.py` / create_session | Tạo Spark session UTC và gắn Kafka connector đã được xác minh khi cần. | Settings → SparkSession. |
-| `pipeline.py` / ProcessingRun, prepare_run | Tạo/khôi phục run và kiểm tra binding checkpoint. | Settings và lựa chọn resume/root → ProcessingRun. |
-| `pipeline.py` / start_processing, process_batch | Điều phối foreachBatch theo thứ tự tại C.2. | Kafka DataFrame, batch_id, run → Bronze, normalized và pending. |
-| `bronze.py` / to_bronze, archive_batch | Giữ raw/metadata và archive có dấu hoàn tất theo batch. | Kafka rows → Bronze DataFrame/Parquet. |
-| `normalize.py` | Parse envelope, chuẩn hóa post, dùng metadata chuẩn, tạo checks. | Bronze, snapshot và canonical metadata → post/checks DataFrame. |
-| `interactions.py` | Trích quan hệ, kiểm URI bài đích, tạo metadata chuẩn và candidate tương tác. | Event/record và topic rules → metadata hoặc interaction candidates. |
+| Module / thành phần | Trách nhiệm và ranh giới |
+|---|---|
+| `__main__.py` | CLI, tạo Spark và run; chọn `stream` hoặc `stream-interactions`; dừng query trước khi đóng runtime nguồn và Spark. |
+| `config.py` — `Settings` | Đọc `.env` root và kiểm tra path/giới hạn; tạo Kafka options riêng cho raw và enriched. Không kết nối dịch vụ khi chỉ đọc config. |
+| `spark.py`, `kafka_dependencies.py` | Spark session UTC và Kafka connector đã khóa hash; không tự resolve phiên bản mới khi stream chạy. |
+| `pipeline.py` — `ProcessingRun`, `prepare_run` | UUID, manifest version 6, latest/resume và checkpoint root riêng cho mỗi stream. |
+| `pipeline.py` — `process_batch`, `start_processing` | Bronze → snapshot → seed cache → post/checks CH → interaction buffer; runtime tồn tại xuyên các batch nguồn. |
+| `bronze.py` | Raw bytes và metadata Kafka, partition ngày UTC, `_SUCCESS` theo run/batch. |
+| `normalize.py` | Parse envelope; chuẩn hóa nội dung, `to_post_changes`, `to_watchlist_checks` bằng Spark/UDF. |
+| `interactions.py` | Chuẩn hóa metadata bằng Python; nhận diện like/repost/reply/quote và kiểm tra timestamp/URI bài đích. |
 
-Pipeline là tập hàm điều phối, không có class service giả định. ProcessingRun là dataclass giữ run_id/checkpoint; Settings là cấu hình dùng chung, không lưu dữ liệu nghiệp vụ.
+### E.2. Cấu hình nghiệp vụ
 
-### E.2. Nhóm cấu hình nghiệp vụ
+| Module / lớp | Trách nhiệm |
+|---|---|
+| `hashtags.py` — `HashtagStore`, `HashtagSnapshot` | Đọc danh sách enabled từ PostgreSQL; snapshot version 2, tạo `frozenset` labels và lọc phép giao, không interval. |
+| `topics.py` — `TopicStore`, `TopicSnapshot`, `TopicRule` | Quản lý dictionary, compile rule từ/cụm từ và hashtag, match topic từ nội dung đầy đủ. |
+| `watchlists.py` — `WatchlistStore`, `WatchlistSnapshot`, `WatchlistRule` | Quản lý watchlist, compile keyword và tạo matches cho post nguồn. |
+| `snapshots.py` | Ghi/đọc snapshot theo batch, fingerprint, file tạm/fsync/rename; dùng lại khi replay cùng batch. |
 
-| Module / class | Tính năng | Dữ liệu và phụ thuộc |
-|---|---|---|
-| `hashtags.py` / HashtagStore | Đọc/cập nhật khoảng theo dõi, trả snapshot; lọc nhãn bằng event_time qua các hàm hỗ trợ. | PostgreSQL tracked_hashtag_intervals; HashtagSnapshot và tracking bounds. |
-| `topics.py` / TopicStore, TopicRule, TopicSnapshot | Chuẩn hóa rule, đọc dictionary, compile keyword/hashtag và phân loại topic. | PostgreSQL topic_dictionary; topic_ids. |
-| `watchlists.py` / WatchlistStore, WatchlistRule, WatchlistSnapshot | Đọc/compile watchlist, so khớp keyword và tạo matches. | PostgreSQL watchlist_dictionary; matches theo post. |
-| `snapshots.py` / fingerprint, freeze_snapshot | Tính checksum và ghi/đọc JSON snapshot ổn định theo batch. | File snapshot; không tự đọc database hay quyết định quy tắc nghiệp vụ. |
+Ba Store đọc PostgreSQL ở batch nguồn; interaction đang chờ giữ labels/topic rules trong RAM. Sink Kafka kết quả không query các Store. Hazelcast không thay thế PostgreSQL cấu hình hoặc file snapshot.
 
-Các hàm snapshot_for_batch, topic_snapshot_for_batch và watchlist_snapshot_for_batch tạo đường dẫn theo batch, gọi freeze_snapshot và kiểm version/schema trước khi trả đối tượng snapshot. Compile chỉ dùng rule enabled; sửa nội dung rule đang disabled không tự bật lại rule.
+### E.3. Enrichment và tích hợp lưu trữ
 
-### E.3. Nhóm enrichment và lưu trữ
+| Module / lớp | Trách nhiệm và hành vi lỗi |
+|---|---|
+| `enrichment.py` — `seed_post_metadata` | Chuẩn hóa post Kafka trên driver, dùng `MetadataCache.remember` để giữ metadata đầu tiên còn trong cache. |
+| `enrichment.py` — `EnrichmentRuntime` | Sở hữu cache, publisher và buffer; khởi động timer, đóng resource khi dừng hoặc start stream lỗi. |
+| `enrichment.py` — `EnrichmentBuffer` | RAM dict, count/timer/RLock, cache hit publish ngay; cache miss flush theo ba ngưỡng, luôn clear/reset nhóm sau xử lý. |
+| `metadata_cache.py` — `MetadataCache` | Hazelcast map blocking; `get_all` theo nhóm URI; value JSON, `put_if_absent`, shutdown client. LRU do server cấu hình. |
+| `appview.py` — `AppViewClient` | HTTP getPosts 1–25 URI, kiểm tra response; không archive, không retry API lỗi. |
+| `interaction_publisher.py` — `InteractionPublisher` | Message version 1, key URI, delivery callback và retry native của kafka-python; không outbox. |
+| `interaction_sink.py` | `decode_interaction`, `insert_interaction_batch`, `start_interaction_sink`: consume/validate/chunk; log/bỏ malformed hoặc CH insert lỗi. Đây là các hàm, không phải lớp consumer. |
+| `clickhouse.py` — `ClickHouseClient` | Business projection, JSONEachRow, HTTP synchronous và token; không native retry. Source post/checks truyền lỗi ra callback. |
 
-| Module / class | Tính năng | Đầu vào → đầu ra |
-|---|---|---|
-| `enrichment.py` / seed_post_metadata | Chuẩn hóa metadata bài trong Kafka theo thứ tự ổn định và ghi nhớ phiên bản đầu. | Events và topic rules → canonical metadata theo URI. |
-| `enrichment.py` / stage_interactions | Đổi candidate DataFrame thành pending với UTC và tracking bounds nguồn. | Events, run/batch và bounds → SQLite pending/staged_batches. |
-| `enrichment.py` / enrich_once, run_worker | Giữ lock, flush outbox, hydrate missing URI, tạo interaction đầy đủ và acknowledge. | Pending/cache/cấu hình → normalized interactions; pending chưa đủ dữ liệu được giữ. |
-| `enrichment_state.py` / EnrichmentState | Binding, transaction SQLite, first-write metadata, scheduling, pending/outbox và ack. | Các thao tác state → dữ liệu bền tại D.5. |
-| `appview.py` / AppViewClient | HTTPS getPosts, giới hạn URI/request, lưu raw L4 và đọc Retry-After. | URI → posts/retry_at và Bronze JSON. |
-| `clickhouse.py` / ClickHouseClient | Kiểm tra cột đích, chiếu schema nghiệp vụ, tạo JSONEachRow và token insert. | DataFrame hoặc outbox rows → normalized tables. |
-| `kafka_dependencies.py` | Đọc lockfile, kiểm version/hash và trạng thái xác minh connector trước khi dùng. | Lockfile/cache connector → danh sách JAR hợp lệ cho Spark. |
+### E.4. Phụ thuộc module và các lớp chính
 
-ClickHouseClient không trực tiếp tính rollup bằng Python; SQL MV thực hiện tổng hợp sau insert. AppViewClient không tạo dữ liệu tương tác nghiệp vụ; nó trả metadata thô cho enrichment. EnrichmentState không quyết định topic hoặc hashtag; nó lưu kết quả và trạng thái do các hàm nghiệp vụ cung cấp.
-
-### E.4. Quan hệ module và class
-
-**Luồng phụ thuộc của nhóm streaming:**
+Sơ đồ phụ thuộc giữ các module ở đúng vai trò. Đường nối biểu diễn dependency; thứ tự thực thi được thể hiện trong các sequence C.1–C.4.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
 ```mermaid
 flowchart TB
-    subgraph Interface["Điều phối"]
+    subgraph InterfaceLayer["Điểm vào và stream"]
         Entry["__main__.py"]
-        Pipeline["pipeline.py"]
+        Pipeline["pipeline.py<br/>Stream nguồn và prepare_run"]
+        Sink["interaction_sink.py<br/>Stream kết quả"]
     end
-    subgraph Logic["Biến đổi và cấu hình"]
-        Normalize["normalize.py / interactions.py"]
-        Rules["hashtags.py / topics.py / watchlists.py"]
-        Enrichment["enrichment.py"]
-    end
-    subgraph Core["Tích hợp và state"]
-        Bronze["bronze.py"]
+    subgraph BusinessLayer["Chuẩn hóa và cấu hình nghiệp vụ"]
+        Normalize["normalize.py và interactions.py"]
+        Enrich["enrichment.py<br/>Runtime và Buffer"]
+        Dictionaries["hashtags.py, topics.py, watchlists.py"]
         Snapshots["snapshots.py"]
-        State["EnrichmentState"]
-        Client["ClickHouseClient"]
-        Spark["spark.py / Settings"]
+    end
+    subgraph IntegrationLayer["Tích hợp và cấu hình runtime"]
+        RuntimeConfig["config.py, spark.py<br/>kafka_dependencies.py"]
+        Bronze["bronze.py"]
+        Cache["metadata_cache.py"]
+        API["appview.py"]
+        Publisher["interaction_publisher.py"]
+        Writer["clickhouse.py"]
+    end
+    subgraph ExternalLayer["Hạ tầng bên ngoài"]
+        Files["Bronze và checkpoint files"]
+        PG["PostgreSQL"]
+        Hazelcast["Hazelcast"]
+        AppView["Bluesky AppView"]
+        Kafka["Kafka raw và enriched"]
+        CH["ClickHouse"]
     end
     Entry --- Pipeline
-    Entry --- Spark
+    Entry --- Sink
+    Entry --- RuntimeConfig
     Pipeline --- Normalize
-    Pipeline --- Rules
-    Pipeline --- Enrichment
+    Pipeline --- Enrich
+    Pipeline --- Dictionaries
     Pipeline --- Bronze
-    Pipeline --- Client
-    Rules --- Snapshots
-    Enrichment --- State
-    classDef InterfaceLayer fill:#FBE7C1,stroke:#595959,color:#222222
-    classDef InternalLayer fill:#D8F8F1,stroke:#595959,color:#222222
-    class Entry,Pipeline InterfaceLayer
-    class Normalize,Rules,Enrichment,Bronze,Snapshots,State,Client,Spark InternalLayer
-    style Interface fill:#FBE7C1,stroke:#595959,color:#222222
-    style Logic fill:#D8F8F1,stroke:#595959,color:#222222
-    style Core fill:#D8F8F1,stroke:#595959,color:#222222
+    Pipeline --- Writer
+    Pipeline --- Files
+    Pipeline --- Kafka
+    Sink --- Normalize
+    Sink --- Kafka
+    Sink --- Writer
+    Dictionaries --- Snapshots
+    Dictionaries --- PG
+    Snapshots --- Files
+    Bronze --- Files
+    Enrich --- Normalize
+    Enrich --- Cache
+    Enrich --- API
+    Enrich --- Publisher
+    Cache --- Hazelcast
+    API --- AppView
+    Publisher --- Kafka
+    Writer --- CH
+    classDef Interface fill:#FBE7C1,stroke:#595959,color:#222222
+    classDef Internal fill:#D8F8F1,stroke:#595959,color:#222222
+    classDef External fill:#DCEBFC,stroke:#595959,color:#222222
+    class Entry,Pipeline,Sink Interface
+    class Normalize,Enrich,Dictionaries,Snapshots,RuntimeConfig,Bronze,Cache,API,Publisher,Writer Internal
+    class Files,PG,Hazelcast,AppView,Kafka,CH External
+    style InterfaceLayer fill:#FBE7C1,stroke:#595959,color:#222222
+    style BusinessLayer fill:#D8F8F1,stroke:#595959,color:#222222
+    style IntegrationLayer fill:#D8F8F1,stroke:#595959,color:#222222
+    style ExternalLayer fill:#DCEBFC,stroke:#595959,color:#222222
     linkStyle default stroke:#595959
 ```
 
 </div>
 
-Các đường biểu diễn phụ thuộc giữa module, không phải thứ tự chạy. Các hàm tại C diễn giải thứ tự và điều kiện thực thi.
-
-**Các class dùng trong enrichment:**
+Các lớp chính dưới đây tồn tại trong code; các hàm pipeline/sink không được biến thành lớp giả. `EnrichmentRuntime` sở hữu vòng đời ba thành phần; buffer nhận dependency cache/publisher và tạo `AppViewClient` mặc định.
 
 <div style="background-color: white; padding: 20px; border-radius: 4px;">
 
 ```mermaid
 classDiagram
     direction TB
-    namespace Configuration {
-        class Settings
+    class Settings {
+        +kafka_options(interactions)
     }
-    namespace Integration {
-        class EnrichmentState {
-            +remember(values)
-            +stage(batch_key, rows, tracking)
-            +waiting_uris(limit)
-            +save_outbox(entries, chunk_size)
-            +acknowledge(outbox_id, entries)
-        }
-        class AppViewClient {
-            +get_posts(uris)
-        }
-        class ClickHouseClient {
-            +execute(query)
-            +insert_posts(posts, run_id, batch_id)
-            +insert_watchlist_checks(checks, run_id, batch_id)
-            +insert_interaction_rows(rows, token)
-        }
-        class TopicStore {
-            +snapshot()
-        }
+    class ProcessingRun {
+        +Path checkpoint
+        +str run_id
     }
-    EnrichmentState --> Settings : settings
-    AppViewClient --> Settings : settings
-    ClickHouseClient --> Settings : settings
+    class HashtagStore {
+        +snapshot() HashtagSnapshot
+    }
+    class TopicStore {
+        +snapshot() TopicSnapshot
+    }
+    class WatchlistStore {
+        +snapshot() WatchlistSnapshot
+    }
+    class HashtagSnapshot {
+        +labels() frozenset
+    }
+    class TopicSnapshot {
+        +compile() list
+    }
+    class WatchlistSnapshot {
+        +compile() list
+    }
+    class EnrichmentRuntime {
+        +close()
+    }
+    class EnrichmentBuffer {
+        +dict pending_by_uri
+        +int pending_count
+        +started_at
+        +start()
+        +add(rows, labels, topic_rules)
+        +flush_due()
+        +flush()
+        +close()
+    }
+    class MetadataCache {
+        +lookup(uris) dict
+        +remember(values) dict
+        +close()
+    }
+    class InteractionPublisher {
+        +publish(row) bool
+        +flush()
+        +close()
+    }
+    class AppViewClient {
+        +get_posts(uris) list
+    }
+    class ClickHouseClient {
+        +check_target()
+        +check_interaction_target()
+        +insert_posts(posts, run_id, batch_id)
+        +insert_watchlist_checks(checks, run_id, batch_id)
+        +insert_interaction_rows(rows, token)
+    }
+    EnrichmentRuntime "1" *-- "1" EnrichmentBuffer : buffer
+    EnrichmentRuntime "1" *-- "1" MetadataCache : cache
+    EnrichmentRuntime "1" *-- "1" InteractionPublisher : publisher
+    EnrichmentBuffer --> MetadataCache : cache
+    EnrichmentBuffer --> InteractionPublisher : publisher
+    EnrichmentBuffer --> AppViewClient : appview
+    EnrichmentBuffer --> Settings : settings
+    HashtagStore --> Settings : settings
     TopicStore --> Settings : settings
-    style Settings fill:#FBE7C1,stroke:#595959,color:#222222
-    style EnrichmentState fill:#D8F8F1,stroke:#595959,color:#222222
+    WatchlistStore --> Settings : settings
+    ClickHouseClient --> Settings : settings
+    AppViewClient --> Settings : settings
+    HashtagStore ..> HashtagSnapshot : returns
+    TopicStore ..> TopicSnapshot : returns
+    WatchlistStore ..> WatchlistSnapshot : returns
+    style Settings fill:#D8F8F1,stroke:#595959,color:#222222
+    style ProcessingRun fill:#FBE7C1,stroke:#595959,color:#222222
+    style HashtagStore fill:#D8F8F1,stroke:#595959,color:#222222
+    style TopicStore fill:#D8F8F1,stroke:#595959,color:#222222
+    style WatchlistStore fill:#D8F8F1,stroke:#595959,color:#222222
+    style HashtagSnapshot fill:#FBE7C1,stroke:#595959,color:#222222
+    style TopicSnapshot fill:#FBE7C1,stroke:#595959,color:#222222
+    style WatchlistSnapshot fill:#FBE7C1,stroke:#595959,color:#222222
+    style EnrichmentRuntime fill:#D8F8F1,stroke:#595959,color:#222222
+    style EnrichmentBuffer fill:#D8F8F1,stroke:#595959,color:#222222
+    style MetadataCache fill:#D8F8F1,stroke:#595959,color:#222222
+    style InteractionPublisher fill:#FBE7C1,stroke:#595959,color:#222222
     style AppViewClient fill:#D8F8F1,stroke:#595959,color:#222222
     style ClickHouseClient fill:#D8F8F1,stroke:#595959,color:#222222
-    style TopicStore fill:#D8F8F1,stroke:#595959,color:#222222
 ```
 
 </div>
 
-Configuration và Integration là nhóm trình bày trong sơ đồ, không khẳng định package Python mới. `enrich_once` là hàm điều phối dùng các đối tượng này; các class không sở hữu vòng đời của nhau. Quan hệ với Settings là tham chiếu cấu hình, vì vậy dùng association thay vì composition.
-
-Nguồn đối chiếu triển khai: [module processing](../processing/src/bluesky_processing/), [schema normalized](../clickhouse/migrations/001_normalized_tables.sql), [migration rollup](../clickhouse/migrations/), [query phục vụ](../clickhouse/queries/) và [schema cấu hình](../backend/db/).
+Nguồn triển khai: [processing](../processing/src/bluesky_processing/), [schema cấu hình](../backend/db/), [DDL/query CH](../clickhouse/). UI và tính năng phục hồi nâng cao được bàn giao sau. Chưa benchmark RAM/throughput. Các sơ đồ được đối chiếu nội dung với code; chưa preview/export bằng giao diện VS Code trong lần rà soát tài liệu này.

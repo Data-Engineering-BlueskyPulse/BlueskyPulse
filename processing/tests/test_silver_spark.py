@@ -70,7 +70,7 @@ def test_parse_post_like_repost_retains_distinct_clocks(spark):
 
 def test_post_route_preserves_business_fields_and_raw_reference(spark):
     events = parse_envelopes(bronze_records(spark, ["app.bsky.feed.post", "app.bsky.feed.like"]))
-    bounds = HashtagSnapshot("2026-10-31T00:00:00Z", (("spark", "2026-10-01T00:00:00Z", None),)).bounds()
+    bounds = HashtagSnapshot("2026-10-31T00:00:00Z", ("spark",)).labels()
     posts = to_post_changes(events, bounds).collect()
     assert len(posts) == 1
     post = posts[0]
@@ -101,12 +101,9 @@ def test_reply_and_quote_remain_posts_with_the_source_creation_time(spark, relat
 def test_silver_filters_tags_without_dropping_posts_or_mutating_raw(spark):
     bronze = bronze_records(spark, ["app.bsky.feed.post"], {"tags": ["SPARK", "Kafka", "random"]})
     events = parse_envelopes(bronze)
-    snapshot = HashtagSnapshot("2026-10-31T00:00:00Z", (
-        ("kafka", "2026-10-01T00:00:00Z", None),
-        ("spark", "2026-10-31T00:00:00Z", None),
-    ))
-    post = to_post_changes(events, snapshot.bounds()).first()
-    assert post.hashtags == ["kafka"]
+    snapshot = HashtagSnapshot("2026-10-31T00:00:00Z", ("kafka", "spark"))
+    post = to_post_changes(events, snapshot.labels()).first()
+    assert post.hashtags == ["kafka", "spark"]
     assert post.text_match == "học spark"
     assert json.loads(events.first().record_json)["tags"] == ["SPARK", "Kafka", "random"]
     assert to_post_changes(events, {}).count() == 1
@@ -180,20 +177,9 @@ def test_canonical_l4_metadata_is_reused_when_source_post_arrives_later(spark):
 @pytest.mark.parametrize("host_timezone", ["UTC", "Asia/Ho_Chi_Minh", "America/New_York"])
 @pytest.mark.parametrize("created_at", ["2026-11-02T03:00:00.123456Z", "2026-11-02T10:00:00.123456+07:00"])
 def test_staged_interactions_keep_utc_across_driver_timezones(spark, tmp_path, monkeypatch, host_timezone, created_at):
-    from bluesky_processing.enrichment import enrich_once, stage_interactions
-    from bluesky_processing.enrichment_state import EnrichmentState
-    from bluesky_processing.interactions import post_metadata
-
-    settings = Settings(_env_file=None, data_dir=tmp_path / "data")
-    state = EnrichmentState(settings)
+    from bluesky_processing.enrichment import stage_interactions
+    buffer = Mock()
     targets = [f"at://did:plc:target/app.bsky.feed.post/{key}" for key in ("old", "parent", "quoted")]
-    for uri in targets:
-        state.remember([post_metadata(uri, "did:plc:target", {
-            "text": "Target", "createdAt": "2020-01-01T00:00:00Z", "tags": ["spark", "later"]}, [])])
-    bounds = HashtagSnapshot("2026-11-02T00:00:00Z", (
-        ("spark", "2026-11-02T03:00:00.123456Z", "2026-11-02T03:00:00.123457Z"),
-        ("later", "2026-11-02T10:00:00Z", None),
-    )).bounds()
     with monkeypatch.context() as patch:
         patch.setenv("TZ", host_timezone)
         time.tzset()
@@ -207,18 +193,12 @@ def test_staged_interactions_keep_utc_across_driver_timezones(spark, tmp_path, m
             ], {"createdAt": created_at,
                 "reply": {"parent": {"uri": targets[1]}},
                 "embed": {"$type": "app.bsky.embed.record", "record": {"uri": targets[2]}}}))
-            assert stage_interactions(events, state, bounds, "timezone-run", 0) == 4
-            pending = state.pending_rows(targets, 10)
+            assert stage_interactions(events, buffer, frozenset({"spark"}), []) == 4
+            submitted = buffer.add.call_args.args[0]
             expected_time = "2026-11-02T03:00:00.123456+00:00"
-            assert {row["event_time"] for _, row, _ in pending} == {expected_time}
-            client = Mock()
-            appview = Mock()
-            report = enrich_once(settings, state=state, client=client, appview=appview)
-            submitted = client.insert_interaction_rows.call_args.args[0]
-            assert report["submitted_interactions"] == 4 and report["pending_interactions"] == 0
+            assert len(submitted) == 4
             assert {row["interaction_type"] for row in submitted} == {"like", "repost", "reply", "quote"}
-            assert all(row["event_time"] == expected_time and row["subject_hashtags"] == ["spark"] for row in submitted)
-            appview.get_posts.assert_not_called()
+            assert all(row["event_time"] == expected_time for row in submitted)
         finally:
             patch.undo()
             time.tzset()

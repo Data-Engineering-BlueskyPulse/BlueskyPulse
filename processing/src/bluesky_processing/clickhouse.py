@@ -59,7 +59,7 @@ class ClickHouseClient:
         self.execute(f"SELECT {', '.join(INTERACTION_COLUMNS)} FROM interaction_changes LIMIT 0")
 
     def insert_interaction_rows(self, rows: list[dict], token: str) -> None:
-        # Old persisted outboxes can still carry Kafka metadata. Keep their token.
+        # Only business fields belong in the normalized interaction table.
         payload = "\n".join(json.dumps({name: row[name] for name in INTERACTION_COLUMNS},
                                       ensure_ascii=False) for row in rows) + "\n"
         self.execute(
