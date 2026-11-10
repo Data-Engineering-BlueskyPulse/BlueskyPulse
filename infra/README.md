@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Chạy Collector và Processing bằng Docker Compose
 
-**Phiên bản:** 2.0.1
+**Phiên bản:** 2.0.2
 
 **Ngày cập nhật:** 2026-11-10
 
@@ -19,6 +19,7 @@
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 2.0.2 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast là hạ tầng dùng chung, khởi động mặc định cùng Compose và không phụ thuộc profile processing. |
 | 2.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Bổ sung init-postgres và lệnh sink trong hướng dẫn chạy; sửa mô tả topic initializer và phạm vi kiểm chứng. |
 | 2.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast LRU và topic interaction, hai Spark stream riêng, cấu hình retry producer native. |
 | 1.2.0 | 2026-10-31 | Nhóm BlueskyPulse | Thống nhất .env root cho nội suy Compose và cấu hình host; Kafka/ClickHouse dùng chung tên biến. |
@@ -56,8 +57,8 @@ Collector giữ nguyên code, giá trị mặc định và cách đọc `.env` �
 
 ```powershell
 docker compose --env-file .env -f infra/docker-compose.yml build collector processing
-docker compose --env-file .env -f infra/docker-compose.yml up -d postgres kafka kafka-init clickhouse
-docker compose --env-file .env -f infra/docker-compose.yml --profile collector --profile processing up -d collector processing hazelcast
+docker compose --env-file .env -f infra/docker-compose.yml up -d postgres kafka kafka-init clickhouse hazelcast
+docker compose --env-file .env -f infra/docker-compose.yml --profile collector --profile processing up -d collector processing
 docker compose --env-file .env -f infra/docker-compose.yml exec collector bluesky-collector db migrate
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing prepare-kafka
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-postgres
@@ -149,7 +150,7 @@ Image processing đã build và suite integration ngày 2026-11-10 đã kiểm c
 
 ## E. Hazelcast và Kafka interaction
 
-Profile processing thêm Hazelcast 5.6.0 một member, config [hazelcast.yaml](hazelcast.yaml). Map default LRU/10.000 entry theo member, không TTL, không backup trong demo. Health endpoint chỉ phục vụ healthcheck; cổng host bind loopback. `PROCESSING_HAZELCAST_MEMBERS` trên host là `["localhost:5701"]`, container dùng `["hazelcast:5701"]`.
+Hazelcast 5.6.0 là hạ tầng dùng chung, không có profile; lệnh `docker compose --env-file .env -f infra/docker-compose.yml up -d` khởi động Hazelcast cùng các service hạ tầng mặc định. Khi chỉ định danh sách service cho `up`, thêm `hazelcast` như ở B; processing cũng khai báo phụ thuộc Hazelcast. Cấu hình một member tại [hazelcast.yaml](hazelcast.yaml). Map default LRU/10.000 entry theo member, không TTL, không backup trong demo. Health endpoint chỉ phục vụ healthcheck; cổng host bind loopback. `PROCESSING_HAZELCAST_MEMBERS` trên host là `["localhost:5701"]`, container dùng `["hazelcast:5701"]`.
 
 kafka-init tạo thêm topic `${PROCESSING_KAFKA_INTERACTION_TOPIC}` (mặc định bsky.enriched.interactions), sáu partition và retention bảy ngày như các topic raw. Mỗi message là một interaction, không phải một chunk 1.000.
 
