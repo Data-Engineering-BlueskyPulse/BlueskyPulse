@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,6 +11,19 @@ import {
   savePreferences,
 } from '../features/preferences/lib/preferences-storage';
 beforeEach(() => {
+  // jsdom has no <dialog> API; the account dialog relies on showModal/close.
+  Object.defineProperty(HTMLDialogElement.prototype, 'showModal', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.setAttribute('open', '');
+    },
+  });
+  Object.defineProperty(HTMLDialogElement.prototype, 'close', {
+    configurable: true,
+    value(this: HTMLDialogElement) {
+      this.removeAttribute('open');
+    },
+  });
   localStorage.clear();
   savePreferences('user', 'ws', defaultPreferences());
 });
@@ -464,4 +477,53 @@ it('renders the protected Overview panels instead of the root placeholder', asyn
   await screen.findByRole('heading', { name: 'Topic activity' });
   await screen.findByRole('heading', { name: 'Authors' });
   expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
+});
+
+it('starts the content scroller at the top after navigating to another page', async () => {
+  mockFetch(vi.fn().mockResolvedValue(response()));
+  renderApp('/');
+  await screen.findByRole('heading', { name: 'Topic activity' });
+  const main = screen.getByRole('main');
+  main.scrollTop = 600;
+  await userEvent.click(screen.getByRole('link', { name: /^Watchlist$/ }));
+  await waitFor(() => expect(main.scrollTop).toBe(0));
+});
+
+it('opens the account dialog from the header and saves a new display name only', async () => {
+  const calls: { method?: string; url: string; body?: string }[] = [];
+  mockFetch((url) =>
+    Promise.resolve(
+      String(url).endsWith('/auth/csrf')
+        ? new Response(
+            JSON.stringify({ token: 't', header_name: 'X-CSRF-TOKEN' }),
+          )
+        : response(),
+    ),
+  );
+  const stubbed = globalThis.fetch;
+  vi.stubGlobal('fetch', (url: string, options?: RequestInit) => {
+    calls.push({ method: options?.method, url, body: options?.body as string });
+    return stubbed(url, options);
+  });
+  renderApp('/topics');
+  await userEvent.click(
+    await screen.findByRole('button', { name: /user@example.com/ }),
+  );
+  const dialog = await screen.findByRole('dialog', { name: 'Your account' });
+  expect(within(dialog).getByLabelText('Email')).toHaveAttribute('readonly');
+  const name = within(dialog).getByLabelText('Display name');
+  expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+  await userEvent.clear(name);
+  await userEvent.type(name, 'Renamed');
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(
+      calls.find(
+        (call) => call.method === 'PUT' && call.url.endsWith('/auth/me'),
+      ),
+    ).toMatchObject({ body: JSON.stringify({ display_name: 'Renamed' }) }),
+  );
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: 'Your account' })).toBeNull(),
+  );
 });

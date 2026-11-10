@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HorizontalBarChart } from '../../../components/charts/HorizontalBarChart';
+import { Select } from '../../../components/shared/Select';
 import {
   comparisonMetrics,
   formatLanguageMetric,
@@ -8,6 +9,10 @@ import {
   type LanguageCatalogue,
   type LanguageRow,
 } from '../types/language-analytics.types';
+const metricOptions = Object.entries(comparisonMetrics).map(([key, label]) => ({
+  value: key,
+  label,
+}));
 export function LanguageComparisonChart({
   rows,
   languages,
@@ -29,19 +34,12 @@ export function LanguageComparisonChart({
       <h2>Compare languages</h2>
       <label>
         Comparison metric
-        <select
+        <Select
           name="comparison_metric"
           value={metric}
-          onChange={(event) =>
-            setMetric(event.target.value as ComparisonMetric)
-          }
-        >
-          {Object.entries(comparisonMetrics).map(([key, label]) => (
-            <option key={key} value={key}>
-              {label}
-            </option>
-          ))}
-        </select>
+          onChange={(next) => setMetric(next as ComparisonMetric)}
+          options={metricOptions}
+        />
       </label>
       <HorizontalBarChart
         label={`${comparisonMetrics[metric]} by language`}

@@ -13,6 +13,7 @@ export type AuthContextValue = {
   create: (name: string) => Promise<void>;
   acceptInvitation: (id: string, code: string) => Promise<void>;
   update: (name: string, description: string) => Promise<void>;
+  updateProfile: (displayName: string) => Promise<void>;
 };
 export const AuthContext = createContext<AuthContextValue | null>(null);
 export function useAuth() {

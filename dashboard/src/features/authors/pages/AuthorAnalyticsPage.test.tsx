@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '../../../test/select';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import {
@@ -17,6 +18,7 @@ const auth: AuthContextValue = {
   create: action,
   update: action,
   acceptInvitation: action,
+  updateProfile: async () => {},
 };
 const defaults = {
   topic_id: 'tech',
@@ -163,11 +165,13 @@ it('keeps metric and Top N draft until Apply, and clears old ranking on topic se
   const requests = mockSource();
   show();
   await screen.findByRole('table', { name: 'Author rankings' });
-  await userEvent.selectOptions(
+  await chooseOption(
+    userEvent,
     screen.getByRole('combobox', { name: 'Ranking metric' }),
-    'new_post_count',
+    'New posts',
   );
-  await userEvent.selectOptions(
+  await chooseOption(
+    userEvent,
     screen.getByRole('combobox', { name: 'Top N' }),
     '20',
   );
@@ -180,9 +184,10 @@ it('keeps metric and Top N draft until Apply, and clears old ranking on topic se
     screen.getByLabelText('From (UTC)'),
     '2026-11-01T00:30:00Z',
   );
-  await userEvent.selectOptions(
+  await chooseOption(
+    userEvent,
     screen.getByRole('combobox', { name: 'Topic' }),
-    'news',
+    'News',
   );
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
   expect(screen.getByLabelText('From (UTC)')).toHaveValue(

@@ -1,5 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '../../../test/select';
 import { MemoryRouter } from 'react-router';
 import { expect, it } from 'vitest';
 import { OverviewPage } from './OverviewPage';
@@ -29,6 +30,8 @@ function show(
         workspace: {
           id: 'ws',
           role: 'USER',
+          role_id: 'role',
+          role_name: 'User',
           effective_permissions: permissions,
         },
       },
@@ -41,6 +44,7 @@ function show(
     create: noop,
     update: noop,
     acceptInvitation: noop,
+    updateProfile: async () => {},
   };
   return render(
     <AuthContext.Provider value={auth}>
@@ -119,7 +123,7 @@ it('keeps active topic edits draft until Apply, then queries all panels using on
   show(undefined, '/?topics=tech&topics=news');
   await screen.findByRole('table', { name: 'Overview authors' });
   const count = fetch.mock.calls.length;
-  await userEvent.selectOptions(screen.getByLabelText('Active topic'), 'news');
+  await chooseOption(userEvent, screen.getByLabelText('Active topic'), 'News');
   expect(fetch).toHaveBeenCalledTimes(count);
   await userEvent.click(
     screen.getByRole('button', { name: 'Apply overview filters' }),
@@ -155,7 +159,7 @@ it('keeps applied topic scope visible while a different active topic is only a d
   expect(
     within(applied).getByText('Active topic: Technology (tech).'),
   ).toBeInTheDocument();
-  await userEvent.selectOptions(screen.getByLabelText('Active topic'), 'news');
+  await chooseOption(userEvent, screen.getByLabelText('Active topic'), 'News');
   expect(
     within(applied).getByText('Active topic: Technology (tech).'),
   ).toBeInTheDocument();

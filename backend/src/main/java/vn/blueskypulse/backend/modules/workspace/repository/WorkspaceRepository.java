@@ -3,15 +3,18 @@ package vn.blueskypulse.backend.modules.workspace.repository;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import vn.blueskypulse.backend.modules.role.repository.RoleRepository;
 
 @Repository
 public class WorkspaceRepository {
   public record Details(UUID id, String name, String description, UUID pipelineId, String status) {}
 
   private final JdbcClient jdbc;
+  private final RoleRepository roles;
 
-  public WorkspaceRepository(JdbcClient jdbc) {
+  public WorkspaceRepository(JdbcClient jdbc, RoleRepository roles) {
     this.jdbc = jdbc;
+    this.roles = roles;
   }
 
   public Details details(UUID workspace) {
@@ -33,14 +36,16 @@ public class WorkspaceRepository {
         .param("name", name)
         .param("user", user)
         .update();
+    UUID adminRole = roles.seedBuiltInRoles(workspace);
     jdbc.sql(
             """
-                INSERT INTO app.workspace_membership(id,user_id,workspace_id,role)
-                VALUES(:id,:user,:workspace,'ADMIN')
+                INSERT INTO app.workspace_membership(id,user_id,workspace_id,role_id)
+                VALUES(:id,:user,:workspace,:role)
                 """)
         .param("id", UUID.randomUUID())
         .param("user", user)
         .param("workspace", workspace)
+        .param("role", adminRole)
         .update();
     jdbc.sql("INSERT INTO app.pipeline_binding(id,workspace_id) VALUES(:id,:workspace)")
         .param("id", UUID.randomUUID())

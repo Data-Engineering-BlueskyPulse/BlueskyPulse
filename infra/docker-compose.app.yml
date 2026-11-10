@@ -1,4 +1,4 @@
-name: bluesky
+name: blueskyapp
 x-logging: &logging
   driver: json-file
   options:
@@ -13,9 +13,10 @@ services:
     init: true
     ports:
       - "127.0.0.1:${DASHBOARD_PORT:-3000}:80"
-    depends_on:
-      backend:
-        condition: service_healthy
+    environment:
+      API_UPSTREAM: ${API_UPSTREAM:-backend:8080}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     mem_limit: 128m
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/healthz"]
@@ -32,14 +33,17 @@ services:
     stop_grace_period: 30s
     environment:
       JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70.0
-      APP_DB_URL: jdbc:postgresql://db:5432/bluesky?currentSchema=app
-      APP_DB_USERNAME: bluesky
-      APP_DB_PASSWORD: ${APP_POSTGRES_PASSWORD:-bluesky}
+      SERVER_PORT: 8080
+      APP_DB_URL: ${APP_DB_DOCKER_URL:-jdbc:postgresql://postgres:5432/bluesky?currentSchema=app}
+      APP_DB_USERNAME: ${APP_DB_USERNAME:-bluesky}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-bluesky}
       APP_ANALYTICS_MODE: ${APP_ANALYTICS_MODE:-fixture}
       APP_SESSION_COOKIE_SECURE: ${APP_SESSION_COOKIE_SECURE:-false}
-    depends_on:
-      db:
-        condition: service_healthy
+    ports:
+      - "127.0.0.1:${APP_BACKEND_PORT:-8081}:8080"
+    networks:
+      - default
+      - infra
     mem_limit: 768m
     cpus: 1.5
     healthcheck:
@@ -48,21 +52,7 @@ services:
       timeout: 6s
       retries: 20
     logging: *logging
-  db:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: bluesky
-      POSTGRES_USER: bluesky
-      POSTGRES_PASSWORD: ${APP_POSTGRES_PASSWORD:-bluesky}
-    volumes:
-      - app-postgres:/var/lib/postgresql/data
-    mem_limit: 256m
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U bluesky -d bluesky"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-    logging: *logging
-volumes:
-  app-postgres:
+networks:
+  infra:
+    external: true
+    name: ${APP_INFRA_NETWORK:-infra_default}

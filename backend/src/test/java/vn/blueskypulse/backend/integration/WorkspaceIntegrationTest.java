@@ -41,30 +41,18 @@ class WorkspaceIntegrationTest extends ApiTestSupport {
                     true)
                 .statusCode())
         .isEqualTo(400);
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE workspace_id=:id")
-        .param("id", UUID.fromString(id))
-        .update();
-    UUID membership =
-        jdbc.sql("SELECT id FROM app.workspace_membership WHERE workspace_id=:id")
-            .param("id", UUID.fromString(id))
-            .query(UUID.class)
-            .single();
+    UUID membership = membershipOfWorkspace(UUID.fromString(id));
+    makeUser(membership);
     assertThat(
             a.call("PUT", "/workspace", Map.of("name", "Denied", "description", ""), true)
                 .statusCode())
         .isEqualTo(403);
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) VALUES(:id,'workspace.update','ALLOW')")
-        .param("id", membership)
-        .update();
+    allow(membership, "workspace.update");
     assertThat(
             a.call("PUT", "/workspace", Map.of("name", "Allowed", "description", ""), true)
                 .statusCode())
         .isEqualTo(200);
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) VALUES(:id,'workspace.read','DENY')")
-        .param("id", membership)
-        .update();
+    deny(membership, "workspace.read");
     assertThat(a.call("GET", "/workspace", null, false).statusCode()).isEqualTo(403);
     assertThat(
             a.call("PUT", "/workspace", Map.of("name", "Denied", "description", ""), true)

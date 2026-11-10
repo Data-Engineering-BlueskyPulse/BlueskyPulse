@@ -2,19 +2,21 @@ package vn.blueskypulse.backend.modules.invitation.dto;
 
 import java.time.OffsetDateTime;
 import java.util.UUID;
-import vn.blueskypulse.backend.modules.permission.service.PermissionPolicy.Role;
+import vn.blueskypulse.backend.modules.permission.service.RoleKind;
 
 public final class InvitationDtos {
   private InvitationDtos() {}
 
-  public record Create(String email, String role) {}
+  public record Create(String email, String role_id) {}
 
   public record Accept(String code) {}
 
   public record InvitationDto(
       UUID id,
       String email,
-      Role role,
+      RoleKind role,
+      UUID role_id,
+      String role_name,
       String invited_by_name,
       OffsetDateTime created_at,
       OffsetDateTime expires_at) {}
@@ -26,6 +28,7 @@ public final class InvitationDtos {
       UUID id,
       String workspace_name,
       String invited_by_name,
-      Role role,
+      RoleKind role,
+      String role_name,
       OffsetDateTime expires_at) {}
 }

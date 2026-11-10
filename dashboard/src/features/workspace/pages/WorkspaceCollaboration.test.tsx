@@ -1,13 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '../../../test/select';
 import { MemoryRouter } from 'react-router';
 import { beforeAll, expect, it, vi } from 'vitest';
 import App from '../../../app/App';
-import {
-  adminPermissions,
-  fakeCollaborationApi,
-  matrixFor,
-} from '../testing/fake-collaboration-api';
+import { fakeCollaborationApi } from '../testing/fake-collaboration-api';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -46,35 +43,21 @@ function show(path: string) {
   );
 }
 
-it('lists members and confirms a role change before saving it', async () => {
-  const { calls } = fakeCollaborationApi({
-    handlers: {
-      'PUT /workspace/members/m-user/role': () => json({ ok: true }),
-    },
-  });
+it('lists members with their role as text and a remove button for others', async () => {
+  const { calls } = fakeCollaborationApi();
   show('/workspace/settings');
   const table = await screen.findByRole('table', { name: 'Workspace members' });
   expect(within(table).getByText('You')).toBeVisible();
-  expect(within(table).getByText('Customised')).toBeVisible();
-  await userEvent.selectOptions(
-    screen.getByLabelText('Role for user@example.com'),
-    'ADMIN',
-  );
-  const dialog = await screen.findByRole('dialog');
-  expect(dialog).toHaveTextContent(
-    'Any custom permissions for this member are cleared',
-  );
+  const reviewer = within(table).getByRole('row', { name: /rev@example.com/ });
+  expect(within(reviewer).getByText('Reviewer')).toBeVisible();
+  expect(within(table).queryByRole('combobox')).toBeNull();
+  expect(
+    within(table).getByRole('button', { name: 'Remove user@example.com' }),
+  ).toBeVisible();
+  expect(
+    within(table).queryByRole('button', { name: /^Remove admin@example.com/ }),
+  ).toBeNull();
   expect(calls.some((c) => c.method === 'PUT')).toBe(false);
-  await userEvent.click(
-    within(dialog).getByRole('button', { name: 'Make Admin' }),
-  );
-  await vi.waitFor(() =>
-    expect(calls).toContainEqual({
-      method: 'PUT',
-      path: '/workspace/members/m-user/role',
-      body: { role: 'ADMIN' },
-    }),
-  );
 });
 
 it('keeps the confirmation open and shows the reason when a removal fails', async () => {
@@ -106,10 +89,15 @@ it('keeps the confirmation open and shows the reason when a removal fails', asyn
   ).toBeNull();
 });
 
-it('hides member management without member permissions but keeps the roles reference', async () => {
+it('hides member management and the roles tab without those permissions', async () => {
   fakeCollaborationApi({ permissions: ['analytics.read', 'workspace.read'] });
   show('/workspace/settings');
-  expect(await screen.findByRole('heading', { name: 'Roles' })).toBeVisible();
+  expect(
+    await screen.findByRole('heading', { name: 'Basic information' }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole('link', { name: /Roles & permissions/ }),
+  ).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Members' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Invite user' })).toBeNull();
 });
@@ -123,7 +111,9 @@ it('creates an invitation from the header and shows the one-time code', async ()
             invitation: {
               id: 'i1',
               email: 'new@example.com',
-              role: 'USER',
+              role: 'CUSTOM',
+              role_id: 'r-reviewer',
+              role_name: 'Reviewer',
               invited_by_name: 'Admin Person',
               created_at: '2026-11-09T00:00:00Z',
               expires_at: '2026-11-16T00:00:00Z',
@@ -143,6 +133,16 @@ it('creates an invitation from the header and shows the one-time code', async ()
     within(dialog).getByLabelText('Email'),
     'new@example.com',
   );
+  await vi.waitFor(() =>
+    expect(
+      within(dialog).getByRole('button', { name: 'Create invitation' }),
+    ).toBeEnabled(),
+  );
+  await chooseOption(
+    userEvent,
+    within(dialog).getByLabelText('Role'),
+    'Reviewer',
+  );
   await userEvent.click(
     within(dialog).getByRole('button', { name: 'Create invitation' }),
   );
@@ -153,7 +153,7 @@ it('creates an invitation from the header and shows the one-time code', async ()
   expect(calls).toContainEqual({
     method: 'POST',
     path: '/workspace/invitations',
-    body: { email: 'new@example.com', role: 'USER' },
+    body: { email: 'new@example.com', role_id: 'r-reviewer' },
   });
 });
 
@@ -185,78 +185,4 @@ it('shows server field errors for a duplicate invitation inside the dialog', asy
   expect(await within(dialog).findByRole('alert')).toHaveTextContent(
     'already has a pending invitation',
   );
-});
-
-it('edits member permissions with manage→read coupling, then saves and resets', async () => {
-  const { calls } = fakeCollaborationApi({
-    handlers: {
-      'PUT /workspace/members/m-user/permissions': (body) =>
-        json(
-          matrixFor(
-            'USER',
-            (body as { overrides: Record<string, string> }).overrides,
-          ),
-        ),
-    },
-  });
-  show('/workspace/members/m-user/permissions');
-  const row = async (name: string) =>
-    (await screen.findByText(name)).closest('.permission-row') as HTMLElement;
-  expect(await screen.findAllByText('Feature not available yet')).toHaveLength(
-    3,
-  );
-  expect(screen.getAllByText('Admin only').length).toBeGreaterThan(0);
-  const save = await screen.findByRole('button', { name: 'Save permissions' });
-  expect(save).toBeDisabled();
-
-  await userEvent.click(
-    within(await row('Edit workspace name and description')).getByRole(
-      'button',
-      { name: 'Allow' },
-    ),
-  );
-  await userEvent.click(
-    within(await row('View workspace details')).getByRole('button', {
-      name: 'Deny',
-    }),
-  );
-  expect(
-    within(await row('Edit workspace name and description')).getByRole(
-      'button',
-      { name: 'Deny' },
-    ),
-  ).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getByText('You have unsaved changes.')).toBeVisible();
-
-  await userEvent.click(save);
-  expect(await screen.findByText('Permissions saved.')).toBeVisible();
-  const saved = calls.find((c) => c.method === 'PUT');
-  expect(saved?.body).toMatchObject({
-    overrides: { 'workspace.read': 'DENY', 'workspace.update': 'DENY' },
-  });
-
-  await userEvent.click(
-    screen.getByRole('button', { name: 'Reset to role defaults' }),
-  );
-  expect(
-    within(await row('View workspace details')).getByRole('button', {
-      name: 'Inherit',
-    }),
-  ).toHaveAttribute('aria-pressed', 'true');
-});
-
-it('locks every action for an Admin target', async () => {
-  fakeCollaborationApi({
-    handlers: {
-      'GET /workspace/members/m-user/permissions': () =>
-        json(matrixFor('ADMIN')),
-    },
-  });
-  show('/workspace/members/m-user/permissions');
-  expect(
-    await screen.findByText(/Admins always have every permission/),
-  ).toBeVisible();
-  expect(screen.queryByRole('button', { name: 'Save permissions' })).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
-  expect(adminPermissions).toHaveLength(16);
 });

@@ -1,5 +1,6 @@
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '../../../test/select';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi, beforeEach } from 'vitest';
 import {
@@ -24,6 +25,7 @@ const auth: AuthContextValue = {
   create: noop,
   update: noop,
   acceptInvitation: noop,
+  updateProfile: async () => {},
 };
 function show(path = '/hours', timezone = 'UTC') {
   return render(
@@ -87,14 +89,15 @@ it('shows coverage and raw tables, holds metric edits until Apply and keeps scop
   await screen.findByRole('table', { name: 'Activity cells' });
   expect(screen.getByText(/667 complete hours/)).toBeInTheDocument();
   expect(api.getActivityHeatmap).toHaveBeenCalledTimes(1);
-  await user.selectOptions(
+  await chooseOption(
+    user,
     screen.getByLabelText('Activity metric'),
-    'interaction_count',
+    'Interactions',
   );
   expect(api.getActivityHeatmap).toHaveBeenCalledTimes(1);
   await user.click(screen.getByRole('button', { name: 'Apply filters' }));
   await waitFor(() => expect(api.getActivityHeatmap).toHaveBeenCalledTimes(2));
-  await user.selectOptions(screen.getByLabelText('Scope'), 'topic');
+  await chooseOption(user, screen.getByLabelText('Scope'), 'Topic');
   await waitFor(() =>
     expect(
       screen.queryByRole('table', { name: 'Activity cells' }),

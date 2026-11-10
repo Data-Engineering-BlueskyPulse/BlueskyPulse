@@ -39,4 +39,11 @@ public class AccountRepository {
         .param("name", account.displayName())
         .update();
   }
+
+  public void updateDisplayName(UUID id, String displayName) {
+    jdbc.sql("UPDATE app.user_account SET display_name=:name WHERE id=:id")
+        .param("id", id)
+        .param("name", displayName)
+        .update();
+  }
 }

@@ -41,6 +41,13 @@ public class AccountService {
             .orElseThrow(() -> new ApiException(401, "UNAUTHENTICATED", "Please sign in.")));
   }
 
+  /** Email is the sign-in identity and stays fixed; only the display name can change. */
+  public UserDto updateDisplayName(UUID id, String name) {
+    String normalizedName = Input.text("display_name", name, 2, 80);
+    accounts.updateDisplayName(id, normalizedName);
+    return getUser(id);
+  }
+
   private UserDto toUserDto(AccountRepository.Account account) {
     return new UserDto(account.id(), account.email(), account.displayName());
   }

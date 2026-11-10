@@ -54,6 +54,11 @@ const errors = [];
 const requests = [];
 page.on('pageerror', (error) => errors.push(error.message));
 page.on('request', (request) => requests.push(request.url()));
+// Shared custom Select: open the trigger, then pick the option by its visible label.
+async function chooseOption(page, locator, label) {
+  await locator.click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
 async function ready() {
   for (const name of ['Overview topic totals', 'Overview languages'])
     await page.getByRole('table', { name, exact: true }).waitFor();
@@ -137,13 +142,13 @@ try {
     fullPage: true,
   });
   // Shared scope remains applied until the user explicitly submits draft edits.
-  await page.getByLabel('Active topic').selectOption('news');
+  await chooseOption(page, page.getByLabel('Active topic'), 'News');
   assert(
     (await applied.textContent()).includes('Active topic: Technology (tech).'),
   );
   await apply();
   assert((await applied.textContent()).includes('Active topic: News (news).'));
-  await page.getByLabel('Active topic').selectOption('tech');
+  await chooseOption(page, page.getByLabel('Active topic'), 'Technology');
   await apply();
   await page.setViewportSize({ width: 375, height: 900 });
   await noOverflow();
@@ -473,17 +478,20 @@ async function verifySelectionAndIsolation() {
   }
   await loadOverview('topics=tech');
   await page.getByRole('checkbox', { name: 'News', exact: true }).check();
-  await page.getByLabel('Active topic').selectOption('news');
+  await chooseOption(page, page.getByLabel('Active topic'), 'News');
   await apply();
   await page.goBack();
   await ready();
-  assert.equal(await page.getByLabel('Active topic').inputValue(), 'tech');
+  assert.equal(
+    await page.getByLabel('Active topic').textContent(),
+    'Technology',
+  );
   await page.goForward();
   await ready();
-  assert.equal(await page.getByLabel('Active topic').inputValue(), 'news');
+  assert.equal(await page.getByLabel('Active topic').textContent(), 'News');
   await page.reload();
   await ready();
-  assert.equal(await page.getByLabel('Active topic').inputValue(), 'news');
+  assert.equal(await page.getByLabel('Active topic').textContent(), 'News');
 
   // A slow source does not hold up sources that already have a valid context.
   let releaseSource;
@@ -530,7 +538,7 @@ async function verifySelectionAndIsolation() {
     .getByRole('button', { name: 'Apply overview filters', exact: true })
     .click();
   await waitUntil(() => releaseData);
-  await page.getByLabel('Active topic').selectOption('news');
+  await chooseOption(page, page.getByLabel('Active topic'), 'News');
   await apply();
   const newsPosts = await page
     .getByRole('list', { name: 'Overview posts', exact: true })
@@ -923,7 +931,7 @@ async function verifySyntheticRefresh() {
   const releaseObsoleteAuthors = releaseAuthors;
   holdAuthors = false;
   await page.getByRole('checkbox', { name: 'News', exact: true }).check();
-  await page.getByLabel('Active topic').selectOption('news');
+  await chooseOption(page, page.getByLabel('Active topic'), 'News');
   await apply();
   const appliedAuthors = await page
     .getByRole('table', { name: 'Overview authors', exact: true })

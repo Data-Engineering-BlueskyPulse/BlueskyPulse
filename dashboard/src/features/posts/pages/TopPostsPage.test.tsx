@@ -1,5 +1,6 @@
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '../../../test/select';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import {
@@ -17,6 +18,7 @@ const auth: AuthContextValue = {
   create: action,
   update: action,
   acceptInvitation: action,
+  updateProfile: async () => {},
 };
 const defaults = {
   from: '2026-11-01T00:00:00Z',
@@ -182,7 +184,7 @@ it('clears old results after scope selection and waits for Apply', async () => {
   const requests = mockSource();
   show();
   await screen.findByRole('table');
-  await userEvent.selectOptions(screen.getByLabelText('Scope'), 'topic');
+  await chooseOption(userEvent, screen.getByLabelText('Scope'), 'One topic');
   await waitFor(() =>
     expect(screen.queryByRole('table')).not.toBeInTheDocument(),
   );
@@ -235,8 +237,8 @@ it('lets an invalid URL recover by explicitly choosing All posts and applying', 
   const requests = mockSource();
   show('/posts?scope=unknown');
   await screen.findByRole('alert');
-  expect(screen.getByLabelText('Scope')).toHaveValue('');
-  await userEvent.selectOptions(screen.getByLabelText('Scope'), 'all');
+  expect(screen.getByLabelText('Scope')).toHaveTextContent('Select a scope');
+  await chooseOption(userEvent, screen.getByLabelText('Scope'), 'All posts');
   await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
   await screen.findByRole('table');
   expect(requests.filter((url) => url.includes('/ranking?'))).toHaveLength(1);

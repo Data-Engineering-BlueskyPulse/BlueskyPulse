@@ -137,4 +137,29 @@ class AuthFlowTest extends ApiTestSupport {
       assertThat(List.of(one.get(), two.get())).containsExactlyInAnyOrder(201, 409);
     }
   }
+
+  @Test
+  void displayNameCanBeChangedButEmailStaysFixed() throws Exception {
+    var b = new Browser();
+    String email = b.register();
+    b.login(email);
+    var renamed = b.call("PUT", "/auth/me", Map.of("display_name", "  New Name  "), true);
+    assertThat(renamed.statusCode()).isEqualTo(200);
+    assertThat(b.json(renamed).get("user").get("display_name").asText()).isEqualTo("New Name");
+    assertThat(b.json(renamed).get("user").get("email").asText()).isEqualTo(email);
+    assertThat(
+            b.json(b.call("GET", "/auth/me", null, false)).get("user").get("display_name").asText())
+        .isEqualTo("New Name");
+    var tooShort = b.call("PUT", "/auth/me", Map.of("display_name", "x"), true);
+    assertThat(tooShort.statusCode()).isEqualTo(400);
+    assertThat(b.json(tooShort).get("field_errors").has("display_name")).isTrue();
+    var unknown = b.call("PUT", "/auth/me", Map.of("email", "other@example.com"), true);
+    assertThat(unknown.statusCode()).isEqualTo(400);
+    assertThat(b.call("PUT", "/auth/me", Map.of("display_name", "No token"), false).statusCode())
+        .isEqualTo(403);
+    var anonymous = new Browser();
+    anonymous.csrf();
+    assertThat(anonymous.call("PUT", "/auth/me", Map.of("display_name", "Anon"), true).statusCode())
+        .isEqualTo(401);
+  }
 }

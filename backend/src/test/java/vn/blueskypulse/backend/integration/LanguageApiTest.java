@@ -132,22 +132,14 @@ class LanguageApiTest extends ApiTestSupport {
     browser.account();
     var workspace = browser.create();
     UUID id = UUID.fromString(workspace.get("id").asText());
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'evidence.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
+    makeUser(membershipOfWorkspace(id));
+    deny(membershipOfWorkspace(id), "evidence.read");
     assertThat(
             browser
                 .call("GET", "/analytics/languages/comparison" + WINDOW + LANGS, null, false)
                 .statusCode())
         .isEqualTo(200);
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'analytics.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
+    deny(membershipOfWorkspace(id), "analytics.read");
     for (String path :
         new String[] {
           "meta",

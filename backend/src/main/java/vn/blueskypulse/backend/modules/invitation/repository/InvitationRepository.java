@@ -8,12 +8,11 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import vn.blueskypulse.backend.modules.invitation.dto.InvitationDtos.InvitationDto;
 import vn.blueskypulse.backend.modules.invitation.dto.InvitationDtos.ReceivedInvitation;
-import vn.blueskypulse.backend.modules.permission.service.PermissionPolicy.Role;
 
 @Repository
 public class InvitationRepository {
   public record PendingInvitation(
-      UUID id, UUID workspaceId, Role role, String codeHash, int failedAttempts) {}
+      UUID id, UUID workspaceId, UUID roleId, String codeHash, int failedAttempts) {}
 
   private static final String OPEN = "status='PENDING' AND expires_at > CURRENT_TIMESTAMP";
 
@@ -47,7 +46,7 @@ public class InvitationRepository {
   public UUID insert(
       UUID workspace,
       String email,
-      Role role,
+      UUID roleId,
       String codeHash,
       UUID invitedBy,
       OffsetDateTime expiresAt) {
@@ -55,13 +54,13 @@ public class InvitationRepository {
     jdbc.sql(
             """
             INSERT INTO app.workspace_invitation
-              (id,workspace_id,email,role,code_hash,status,invited_by,expires_at)
+              (id,workspace_id,email,role_id,code_hash,status,invited_by,expires_at)
             VALUES(:id,:workspace,:email,:role,:hash,'PENDING',:invitedBy,:expiresAt)
             """)
         .param("id", id)
         .param("workspace", workspace)
         .param("email", email)
-        .param("role", role.name())
+        .param("role", roleId)
         .param("hash", codeHash)
         .param("invitedBy", invitedBy)
         .param("expiresAt", expiresAt)
@@ -72,8 +71,13 @@ public class InvitationRepository {
   public List<InvitationDto> openInvitationsOf(UUID workspace) {
     return jdbc.sql(
             """
-            SELECT i.id, i.email, i.role, u.display_name invited_by_name, i.created_at, i.expires_at
-            FROM app.workspace_invitation i JOIN app.user_account u ON u.id=i.invited_by
+            SELECT i.id, i.email,
+                   CASE WHEN r.builtin_code IS NULL THEN 'CUSTOM' ELSE r.builtin_code END role,
+                   r.id role_id, r.name role_name,
+                   u.display_name invited_by_name, i.created_at, i.expires_at
+            FROM app.workspace_invitation i
+            JOIN app.user_account u ON u.id=i.invited_by
+            JOIN app.workspace_role r ON r.id=i.role_id
             WHERE i.workspace_id=:workspace AND i.status='PENDING'
               AND i.expires_at > CURRENT_TIMESTAMP
             ORDER BY i.created_at DESC
@@ -102,9 +106,12 @@ public class InvitationRepository {
   public List<ReceivedInvitation> openInvitationsFor(String email) {
     return jdbc.sql(
             """
-            SELECT i.id, w.name workspace_name, u.display_name invited_by_name, i.role, i.expires_at
+            SELECT i.id, w.name workspace_name, u.display_name invited_by_name,
+                   CASE WHEN r.builtin_code IS NULL THEN 'CUSTOM' ELSE r.builtin_code END role,
+                   r.name role_name, i.expires_at
             FROM app.workspace_invitation i
             JOIN app.workspace w ON w.id=i.workspace_id
+            JOIN app.workspace_role r ON r.id=i.role_id
             JOIN app.user_account u ON u.id=i.invited_by
             WHERE i.email=:email AND i.status='PENDING' AND i.expires_at > CURRENT_TIMESTAMP
             ORDER BY i.created_at DESC
@@ -117,7 +124,7 @@ public class InvitationRepository {
   /** Locks an open invitation addressed to this email until the transaction ends. */
   public Optional<PendingInvitation> lockOpenInvitation(UUID id, String email) {
     return jdbc.sql(
-            "SELECT id, workspace_id, role, code_hash, failed_attempts"
+            "SELECT id, workspace_id, role_id, code_hash, failed_attempts"
                 + " FROM app.workspace_invitation WHERE id=:id AND email=:email AND "
                 + OPEN
                 + " FOR UPDATE")
@@ -128,7 +135,7 @@ public class InvitationRepository {
                 new PendingInvitation(
                     rs.getObject(1, UUID.class),
                     rs.getObject(2, UUID.class),
-                    Role.valueOf(rs.getString(3)),
+                    rs.getObject(3, UUID.class),
                     rs.getString(4),
                     rs.getInt(5)))
         .optional();

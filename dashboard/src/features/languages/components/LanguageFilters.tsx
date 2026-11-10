@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ApiError } from '../../../lib/http';
+import { Select } from '../../../components/shared/Select';
 import type {
   LanguageCatalogue,
   LanguageQuery,
@@ -9,6 +10,17 @@ const textFields = {
   to: 'To (UTC, exclusive)',
   timezone: 'Display timezone',
 } as const;
+const scopeOptions = [
+  { value: '', label: 'Select a scope', disabled: true },
+  { value: 'all', label: 'All posts' },
+  { value: 'topic', label: 'One topic' },
+];
+const quickRanges = [
+  { value: '', label: 'Custom / quick select', disabled: true },
+  { value: '1', label: '1 hour' },
+  { value: '24', label: '24 hours' },
+  { value: '168', label: '7 days' },
+];
 
 export function LanguageFilters({
   value,
@@ -68,27 +80,22 @@ export function LanguageFilters({
         <div className="post-filter-field min-w-0">
           <label>
             Scope
-            <select
+            <Select
               name="scope"
               {...accessibility('scope')}
               value={isSelectionValid ? value.scope : ''}
-              onChange={(event) =>
+              onChange={(scope) =>
                 onSelection({
                   ...value,
-                  scope: event.target.value as LanguageQuery['scope'],
+                  scope: scope as LanguageQuery['scope'],
                   label:
-                    event.target.value === 'topic'
+                    scope === 'topic'
                       ? (catalogue.topics[0]?.id ?? null)
                       : null,
                 })
               }
-            >
-              <option value="" disabled>
-                Select a scope
-              </option>
-              <option value="all">All posts</option>
-              <option value="topic">One topic</option>
-            </select>
+              options={scopeOptions}
+            />
           </label>
           {feedback('scope')}
         </div>
@@ -96,23 +103,19 @@ export function LanguageFilters({
           <div className="post-filter-field min-w-0">
             <label>
               Topic
-              <select
+              <Select
                 name="label"
                 {...accessibility('label')}
                 value={value.label ?? ''}
-                onChange={(event) =>
-                  onSelection({ ...value, label: event.target.value })
-                }
-              >
-                <option value="" disabled>
-                  Select a topic
-                </option>
-                {catalogue.topics.map((topic) => (
-                  <option key={topic.id} value={topic.id}>
-                    {topic.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(label) => onSelection({ ...value, label })}
+                options={[
+                  { value: '', label: 'Select a topic', disabled: true },
+                  ...catalogue.topics.map((topic) => ({
+                    value: topic.id,
+                    label: topic.name,
+                  })),
+                ]}
+              />
             </label>
             {feedback('label')}
           </div>
@@ -120,26 +123,20 @@ export function LanguageFilters({
         <div className="post-filter-field min-w-0">
           <label>
             Time range
-            <select
+            <Select
               name="time_range"
               value=""
-              onChange={(event) =>
+              onChange={(hours) =>
                 onChange({
                   ...value,
                   to: end,
                   from: new Date(
-                    Date.parse(end) - Number(event.target.value) * 3600000,
+                    Date.parse(end) - Number(hours) * 3600000,
                   ).toISOString(),
                 })
               }
-            >
-              <option value="" disabled>
-                Custom / quick select
-              </option>
-              <option value="1">1 hour</option>
-              <option value="24">24 hours</option>
-              <option value="168">7 days</option>
-            </select>
+              options={quickRanges}
+            />
           </label>
         </div>
         {(['from', 'to', 'timezone'] as const).map((field) => (

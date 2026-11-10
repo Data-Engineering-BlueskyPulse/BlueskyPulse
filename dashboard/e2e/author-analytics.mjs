@@ -9,6 +9,11 @@ const oracleWindow =
   '?topic_id=tech&from=2026-11-01T00:00:00Z&to=2026-11-01T02:00:00Z';
 const rankingRoute = '**/api/v1/analytics/authors/ranking?*';
 const activityRoute = '**/api/v1/analytics/authors/series?*';
+// Shared custom Select: open the trigger, then pick the option by its visible label.
+async function chooseOption(page, locator, label) {
+  await locator.click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
 async function phase(action, user) {
   fs.writeFileSync(`${output}/phase.tmp`, JSON.stringify({ action, user }));
   fs.renameSync(`${output}/phase.tmp`, `${output}/phase.json`);
@@ -368,9 +373,11 @@ async function verifyLongDidLayout(page) {
   });
   await page.reload();
   await page.getByRole('table', { name: 'Author rankings' }).waitFor();
-  await page
-    .getByRole('combobox', { name: 'Top N', exact: true })
-    .selectOption('20');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: 'Top N', exact: true }),
+    '20',
+  );
   await applyFilters(page);
   assert.equal(
     await page
@@ -683,9 +690,11 @@ try {
     'rgb(19, 28, 45)',
   );
   assert.match(await dialog.locator('dl').textContent(), /Distinct engagers1/);
-  await dialog
-    .getByRole('combobox', { name: 'Activity metric' })
-    .selectOption('interaction_count');
+  await chooseOption(
+    page,
+    dialog.getByRole('combobox', { name: 'Activity metric' }),
+    'Interactions received',
+  );
   await page.screenshot({
     path: `${output}/authors-activity-desktop.png`,
     fullPage: false,
@@ -694,9 +703,11 @@ try {
   assert.equal(await dialog.count(), 0);
   assert(await open.evaluate((element) => element === document.activeElement));
   // Ranking metric is a server-side draft until Apply.
-  await page
-    .getByRole('combobox', { name: 'Ranking metric' })
-    .selectOption('new_post_count');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: 'Ranking metric' }),
+    'New posts',
+  );
   assert.deepEqual(await authors(), ['did:plc:d', 'did:plc:a', 'did:plc:b']);
   await page
     .getByRole('button', { name: 'Apply filters', exact: true })
@@ -735,9 +746,11 @@ try {
     fullPage: false,
   });
   await page.keyboard.press('Escape');
-  await page
-    .getByRole('combobox', { name: 'Topic', exact: true })
-    .selectOption('quiet');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: 'Topic', exact: true }),
+    'Quiet topic',
+  );
   assert.equal(await table.count(), 0);
   await page
     .getByRole('button', { name: 'Apply filters', exact: true })

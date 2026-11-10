@@ -25,7 +25,7 @@ public class InvitationController {
   @PostMapping("/workspace/invitations")
   @ResponseStatus(HttpStatus.CREATED)
   public Created create(@AuthenticationPrincipal SessionPrincipal user, @RequestBody Create body) {
-    return service.create(user.id(), body.email(), body.role());
+    return service.create(user.id(), body.email(), body.role_id());
   }
 
   @DeleteMapping("/workspace/invitations/{invitationId}")

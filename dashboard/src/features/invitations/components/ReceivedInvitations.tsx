@@ -93,9 +93,8 @@ function InvitationCard({
   return (
     <form className="invitation-card" onSubmit={accept} aria-busy={isBusy}>
       <p>
-        <b>{invitation.workspace_name}</b> invited you as{' '}
-        {invitation.role === 'ADMIN' ? 'Admin' : 'User'}. Invited by{' '}
-        {invitation.invited_by_name}; expires{' '}
+        <b>{invitation.workspace_name}</b> invited you as {invitation.role_name}
+        . Invited by {invitation.invited_by_name}; expires{' '}
         {displayTime(
           invitation.expires_at,
           Intl.DateTimeFormat().resolvedOptions().timeZone,

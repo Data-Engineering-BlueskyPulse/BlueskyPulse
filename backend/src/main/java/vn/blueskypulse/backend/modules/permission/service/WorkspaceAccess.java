@@ -24,8 +24,10 @@ public class WorkspaceAccess {
             m ->
                 new MembershipDto(
                     m.workspaceId(),
-                    m.role(),
-                    policy.effective(m.role(), memberships.overrides(m.id())).stream()
+                    m.kind(),
+                    m.roleId(),
+                    m.roleName(),
+                    policy.effective(m.kind(), memberships.rolePermissions(m.roleId())).stream()
                         .map(Permission::code)
                         .toList()));
   }

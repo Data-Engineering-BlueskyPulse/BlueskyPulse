@@ -19,6 +19,7 @@ const auth: AuthContextValue = {
   create: action,
   update: action,
   acceptInvitation: action,
+  updateProfile: async () => {},
 };
 
 afterEach(() => {
@@ -174,9 +175,9 @@ it('resets visible fields and subsequent saved preferences to defaults', async (
   await userEvent.click(
     screen.getByRole('button', { name: 'Reset to defaults' }),
   );
-  expect(screen.getByRole('combobox', { name: /Viewing goal/ })).toHaveValue(
-    'general',
-  );
+  expect(
+    screen.getByRole('combobox', { name: /Viewing goal/ }),
+  ).toHaveTextContent('General exploration');
   expect(screen.getByLabelText('Display timezone')).toHaveValue(
     'Asia/Ho_Chi_Minh',
   );

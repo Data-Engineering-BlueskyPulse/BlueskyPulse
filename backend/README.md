@@ -85,3 +85,12 @@ Account lookup/conversion and topic fixture/service variables now use descriptiv
 ## Top posts source — Feature06 (implementation)
 
 `modules/posts` adds read-only `/api/v1/analytics/posts/{meta,catalogue,ranking,detail}` and an additive global top_posts capability. Ranking uses received interaction events in the window, retaining self-engagement and older target posts; checked integer weights are applied to every candidate before Top N with URI tie order. Preview is redacted without evidence.read; detail checks that action separately. Fixture and live-unavailable modes preserve source truth. No migration, pipeline write or ClickHouse adapter is included. Current implementation checks are in docs/features/06-top-posts/4-implementation-checks.md; full acceptance and deployment remain separate gates.
+
+
+## Current application team guide
+
+See the [English application runbook and verification guide](../docs/app/README.md) for the current split Docker runtime, test commands and milestone limitations. Earlier sections remain historical context.
+
+## Native macOS backend and shared PostgreSQL — 2026-11-10
+
+See the [macOS Java/Maven setup and debugging guide](../docs/app/macos-development.md). Run `./app.sh be-local` from the root for foreground Spring Boot logs, or add `--debug` to attach an IDE at loopback5005. Host API defaults to8081 and the application schema lives in infra PostgreSQL. `./app.sh be-docker` remains available independently. No separate persistent app DB is started.

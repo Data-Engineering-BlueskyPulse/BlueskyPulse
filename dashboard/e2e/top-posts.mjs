@@ -7,6 +7,11 @@ const baseUrl = 'http://frontend';
 const out = '/evidence';
 
 const oracleWindow = '?from=2026-11-01T00:00:00Z&to=2026-11-01T02:00:00Z';
+// Shared custom Select: open the trigger, then pick the option by its visible label.
+async function chooseOption(page, locator, label) {
+  await locator.click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
 async function phase(action, user) {
   fs.writeFileSync(`${out}/phase.tmp`, JSON.stringify({ action, user }));
   fs.renameSync(`${out}/phase.tmp`, `${out}/phase.json`);
@@ -310,11 +315,19 @@ try {
     ).includes('p0'),
   );
   // A scope change clears stale results and waits for an explicit Apply.
-  await page.getByRole('combobox', { name: /^Scope/ }).selectOption('topic');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: /^Scope/ }),
+    'One topic',
+  );
   assert.equal(await page.locator('.top-posts-page table').count(), 0);
   await apply(page);
   assert.deepEqual(await scores(page), [9, 4]);
-  await page.getByRole('combobox', { name: /^Scope/ }).selectOption('all');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: /^Scope/ }),
+    'All posts',
+  );
   await apply(page);
   await page
     .getByRole('button', { name: 'View engagement', exact: true })
@@ -429,7 +442,11 @@ try {
   });
   await page.reload();
   await page.getByRole('table').waitFor();
-  await page.getByRole('combobox', { name: /^Top N/ }).selectOption('20');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: /^Top N/ }),
+    '20',
+  );
   await apply(page);
   assert.equal(await page.locator('.post-volume-table tbody tr').count(), 20);
   await page.setViewportSize({ width: 375, height: 812 });

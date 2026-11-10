@@ -74,10 +74,10 @@ export function canAccessPage(path: string, permissions: string[]) {
 const extraTitles: Record<string, string> = {
   '/preferences': 'Viewing preferences',
   '/workspace/settings': 'Workspace settings',
+  '/workspace/roles': 'Roles & permissions',
 };
 
 export function pageTitle(pathname: string) {
-  if (pathname.startsWith('/workspace/members/')) return 'Member permissions';
   return (
     navigationPages.find((page) => page.path === pathname)?.label ??
     extraTitles[pathname] ??

@@ -49,6 +49,15 @@ public class AuthController {
     return session(principal, response);
   }
 
+  @PutMapping("/me")
+  public SessionDto updateMe(
+      @AuthenticationPrincipal SessionPrincipal principal,
+      @RequestBody UpdateProfile body,
+      HttpServletResponse response) {
+    accounts.updateDisplayName(principal.id(), body.display_name());
+    return session(principal, response);
+  }
+
   @PostMapping("/logout")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void logout(HttpServletRequest request, HttpServletResponse response) {

@@ -18,11 +18,11 @@ import vn.blueskypulse.backend.modules.invitation.dto.InvitationDtos.ReceivedInv
 import vn.blueskypulse.backend.modules.invitation.repository.InvitationRepository;
 import vn.blueskypulse.backend.modules.member.repository.MemberRepository;
 import vn.blueskypulse.backend.modules.member.service.ResourceIds;
-import vn.blueskypulse.backend.modules.member.service.RoleInput;
+import vn.blueskypulse.backend.modules.member.service.RoleReference;
 import vn.blueskypulse.backend.modules.member.service.WorkspaceLock;
 import vn.blueskypulse.backend.modules.permission.service.Permission;
-import vn.blueskypulse.backend.modules.permission.service.PermissionPolicy.Role;
 import vn.blueskypulse.backend.modules.permission.service.WorkspaceAccess;
+import vn.blueskypulse.backend.modules.role.repository.RoleRepository;
 
 @Service
 public class InvitationService {
@@ -37,6 +37,7 @@ public class InvitationService {
 
   private final InvitationRepository invitations;
   private final MemberRepository members;
+  private final RoleRepository roles;
   private final WorkspaceAccess access;
   private final WorkspaceLock lock;
   private final InviteCodes codes;
@@ -47,6 +48,7 @@ public class InvitationService {
   public InvitationService(
       InvitationRepository invitations,
       MemberRepository members,
+      RoleRepository roles,
       WorkspaceAccess access,
       WorkspaceLock lock,
       InviteCodes codes,
@@ -55,6 +57,7 @@ public class InvitationService {
       TransactionTemplate transaction) {
     this.invitations = invitations;
     this.members = members;
+    this.roles = roles;
     this.access = access;
     this.lock = lock;
     this.codes = codes;
@@ -63,9 +66,8 @@ public class InvitationService {
     this.transaction = transaction;
   }
 
-  public Created create(UUID actor, String email, String role) {
+  public Created create(UUID actor, String email, String roleId) {
     String invitee = input.email(email);
-    Role invitedRole = RoleInput.parse(role);
     String code = codes.generate();
     // Hash before taking the workspace lock: the hash is deliberately slow.
     String codeHash = encoder.encode(codes.canonical(code));
@@ -74,6 +76,7 @@ public class InvitationService {
         transaction.execute(
             status -> {
               UUID workspace = lock.lockWorkspaceOf(actor, Permission.MEMBERS_INVITE);
+              UUID invitedRole = RoleReference.require(roles, workspace, roleId, "role_id").id();
               if (members.isMemberEmail(workspace, invitee))
                 throw conflict("ALREADY_MEMBER", "This person is already a member.");
               if (invitations.hasOpenInvitation(workspace, invitee))
@@ -127,7 +130,7 @@ public class InvitationService {
                   return AcceptOutcome.WRONG_CODE;
                 }
                 if (access.membership(user).isPresent()) throw workspaceExists();
-                members.addMember(user, invitation.workspaceId(), invitation.role());
+                members.addMember(user, invitation.workspaceId(), invitation.roleId());
                 invitations.close(id, "ACCEPTED");
                 return AcceptOutcome.ACCEPTED;
               });

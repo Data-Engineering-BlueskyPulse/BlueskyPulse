@@ -32,13 +32,8 @@ class AuthorUnavailableTest extends ApiTestSupport {
       assertThat(browser.call("GET", "/analytics/authors/" + endpoint, null, false).statusCode())
           .isEqualTo(409);
     var id = UUID.fromString(workspace.get("id").asText());
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'analytics.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
+    makeUser(membershipOfWorkspace(id));
+    deny(membershipOfWorkspace(id), "analytics.read");
     for (String endpoint :
         new String[] {"meta", "catalogue", "ranking?invalid=yes", "series?author_did=bad"})
       assertThat(browser.call("GET", "/analytics/authors/" + endpoint, null, false).statusCode())

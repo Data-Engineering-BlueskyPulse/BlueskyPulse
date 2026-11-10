@@ -62,24 +62,16 @@ class OverviewSourceContractTest extends ApiTestSupport {
     browser.account();
     var workspace = browser.create();
     var id = UUID.fromString(workspace.get("id").asText());
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
+    var membership = membershipOfWorkspace(id);
+    makeUser(membership);
     for (String permission : List.of("workspace.read", "evidence.read"))
-      jdbc.sql(
-              "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,:permission,'DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-          .param("id", id)
-          .param("permission", permission)
-          .update();
+      deny(membership, permission);
     for (String endpoint : OVERVIEW_DATA_ENDPOINTS)
       assertThat(browser.call("GET", endpoint, null, false).statusCode()).isEqualTo(200);
     var posts = browser.json(browser.call("GET", OVERVIEW_DATA_ENDPOINTS.get(1), null, false));
     assertThat(posts.at("/data/items/0/preview_status").asText()).isEqualTo("restricted");
     assertThat(posts.at("/data/items/0/preview").isNull()).isTrue();
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'analytics.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
+    deny(membership, "analytics.read");
     for (String endpoint : OVERVIEW_DATA_ENDPOINTS)
       assertThat(browser.call("GET", endpoint, null, false).statusCode()).isEqualTo(403);
   }

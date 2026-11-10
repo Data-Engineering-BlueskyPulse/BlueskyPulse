@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ApiError } from '../../../lib/http';
+import { Select } from '../../../components/shared/Select';
 import {
   authorMetrics,
   type AuthorCatalogue,
@@ -11,6 +12,20 @@ const labels = {
   to: 'To (UTC, exclusive)',
   timezone: 'Display timezone',
 };
+const metricOptions = Object.entries(authorMetrics).map(([key, label]) => ({
+  value: key,
+  label,
+}));
+const topNOptions = [5, 10, 20].map((size) => ({
+  value: String(size),
+  label: String(size),
+}));
+const quickRanges = [
+  { value: '', label: 'Custom / quick select', disabled: true },
+  { value: '1', label: '1 hour' },
+  { value: '24', label: '24 hours' },
+  { value: '168', label: '7 days' },
+];
 export function AuthorFilters({
   value,
   catalogue,
@@ -69,88 +84,67 @@ export function AuthorFilters({
         <div className="post-filter-field min-w-0">
           <label>
             Topic
-            <select
+            <Select
               name="topic_id"
               {...fieldAccessibility('topic_id')}
               value={isSelectionValid ? value.topic_id : ''}
-              onChange={(event) => onTopic(event.target.value)}
-            >
-              <option value="" disabled>
-                Select a topic
-              </option>
-              {catalogue.topics.map((topic) => (
-                <option key={topic.id} value={topic.id}>
-                  {topic.name}
-                </option>
-              ))}
-            </select>
+              onChange={onTopic}
+              options={[
+                { value: '', label: 'Select a topic', disabled: true },
+                ...catalogue.topics.map((topic) => ({
+                  value: topic.id,
+                  label: topic.name,
+                })),
+              ]}
+            />
           </label>
           {renderFieldError('topic_id')}
         </div>
         <div className="post-filter-field min-w-0">
           <label>
             Ranking metric
-            <select
+            <Select
               name="metric"
               {...fieldAccessibility('metric')}
               value={value.metric}
-              onChange={(event) =>
-                onChange({
-                  ...value,
-                  metric: event.target.value as AuthorMetric,
-                })
+              onChange={(metric) =>
+                onChange({ ...value, metric: metric as AuthorMetric })
               }
-            >
-              {Object.entries(authorMetrics).map(([key, label]) => (
-                <option key={key} value={key}>
-                  {label}
-                </option>
-              ))}
-            </select>
+              options={metricOptions}
+            />
           </label>
           {renderFieldError('metric')}
         </div>
         <div className="post-filter-field min-w-0">
           <label>
             Top N
-            <select
+            <Select
               name="top_n"
               {...fieldAccessibility('top_n')}
-              value={value.top_n}
-              onChange={(event) =>
-                onChange({ ...value, top_n: Number(event.target.value) })
-              }
-            >
-              {[5, 10, 20].map((size) => (
-                <option key={size}>{size}</option>
-              ))}
-            </select>
+              value={String(value.top_n)}
+              onChange={(size) => onChange({ ...value, top_n: Number(size) })}
+              options={topNOptions}
+            />
           </label>
           {renderFieldError('top_n')}
         </div>
         <div className="post-filter-field min-w-0">
           <label>
             Time range
-            <select
+            <Select
               name="time_range"
               value=""
-              onChange={(event) =>
+              onChange={(hours) =>
                 onChange({
                   ...value,
                   to: end,
                   from: new Date(
-                    Date.parse(end) - Number(event.target.value) * 3600000,
+                    Date.parse(end) - Number(hours) * 3600000,
                   ).toISOString(),
                 })
               }
-            >
-              <option value="" disabled>
-                Custom / quick select
-              </option>
-              <option value="1">1 hour</option>
-              <option value="24">24 hours</option>
-              <option value="168">7 days</option>
-            </select>
+              options={quickRanges}
+            />
           </label>
         </div>
         {(['from', 'to', 'timezone'] as const).map((field) => (

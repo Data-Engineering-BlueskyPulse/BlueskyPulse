@@ -1,9 +1,14 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ModalDialog } from '../../../components/shared/ModalDialog';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
+import { Select } from '../../../components/shared/Select';
 import { displayTime } from '../../../lib/display-time';
 import { createInvitation } from '../api/members.api';
-import type { CreatedInvitation, Role } from '../types/collaboration.types';
+import { getRoleCatalogue } from '../api/roles.api';
+import type {
+  CreatedInvitation,
+  RoleSummary,
+} from '../types/collaboration.types';
 
 const browserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -17,6 +22,25 @@ export function InviteUserDialog({
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [created, setCreated] = useState<CreatedInvitation | null>(null);
+  const [roles, setRoles] = useState<RoleSummary[] | null>(null);
+  const [roleId, setRoleId] = useState('');
+  const [rolesError, setRolesError] = useState<unknown>();
+  useEffect(() => {
+    const controller = new AbortController();
+    getRoleCatalogue(controller.signal)
+      .then((catalogue) => {
+        setRoles(catalogue.roles);
+        setRoleId(
+          catalogue.roles.find((r) => r.kind === 'USER')?.id ??
+            catalogue.roles[0]?.id ??
+            '',
+        );
+      })
+      .catch((failure: unknown) => {
+        if (!controller.signal.aborted) setRolesError(failure);
+      });
+    return () => controller.abort();
+  }, []);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,7 +52,7 @@ export function InviteUserDialog({
       setCreated(
         await createInvitation(
           String(form.get('email')),
-          String(form.get('role')) as Role,
+          String(form.get('role_id')),
         ),
       );
       onInvited?.();
@@ -61,21 +85,25 @@ export function InviteUserDialog({
             </label>
             <label>
               Role
-              <select
-                name="role"
-                defaultValue="USER"
-                aria-describedby="error-role"
-              >
-                <option value="USER">User</option>
-                <option value="ADMIN">Admin</option>
-              </select>
+              <Select
+                name="role_id"
+                disabled={!roles}
+                value={roleId}
+                onChange={setRoleId}
+                aria-describedby="error-role_id"
+                options={(roles ?? []).map((role) => ({
+                  value: role.id,
+                  label: role.name,
+                }))}
+              />
             </label>
+            <FormFeedback error={rolesError} />
             <p className="note">
               The person must sign in with this email and enter a one-time code
               that you share with them.
             </p>
             <FormFeedback error={error} />
-            <button className="btn" type="submit">
+            <button className="btn" type="submit" disabled={!roles}>
               {isBusy ? 'Creating…' : 'Create invitation'}
             </button>
           </fieldset>
@@ -102,7 +130,7 @@ function InvitationCode({ created }: { created: CreatedInvitation }) {
     <div className="invite-result flex flex-col gap-[12px] items-start">
       <p role="status">
         Invitation created for <b>{invitation.email}</b> as{' '}
-        {invitation.role === 'ADMIN' ? 'Admin' : 'User'}.
+        {invitation.role_name}.
       </p>
       <p className="invite-code num" aria-label="Invitation code">
         {code}

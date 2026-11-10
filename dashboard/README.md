@@ -126,6 +126,11 @@ Topic activity now uses intent-revealing loading/action/callback names (`isLoadi
 
 `features/posts` now owns /posts, typed source/query/ranking state, score chart/table and post engagement detail. Draft filters require Apply; scope changes clear old results. Missing/invalid URL selection is explicit and recoverable. Raw interactions and weighted contributions have separate units; only allowed previews/details are displayed. HorizontalBarChart is presentation-only with a scroll viewport on narrow screens, and display time uses shared lib/display-time.ts. IMPLEMENT preview and87 unit checks passed; simplify/full acceptance and main runtime deployment still require their respective approvals.
 
+
+## Current application team guide
+
+See the [English application runbook and verification guide](../docs/app/README.md) for the current split Docker runtime, test commands and milestone limitations. Earlier sections remain historical context.
+
 ## Local development and Tailwind — 2026-11-09
 
 This section supersedes earlier statements that the Vite dev server has no API proxy or that the dashboard uses system fonts only.
@@ -159,3 +164,7 @@ npm run build
 Output is `dist/`; production hosting still needs SPA route fallback and an `/api` reverse proxy, as provided by `nginx.conf`.
 
 Styling uses Tailwind CSS 4 with `@tailwindcss/vite`. Edit isolated layout utilities in JSX and shared form/table/state recipes (`@apply`) in `src/styles/globals.css`. Semantic color/font tokens stay centralized there. Tailwind Preflight is intentionally omitted to preserve the existing native element baseline. Font faces are in `src/styles/fonts.css`; WOFF2 subsets and original licenses live in `public/fonts/`. No Google Fonts request is needed at runtime. All analytics and collaboration overlays use the shared native `ModalDialog`, with feature-specific dimensions and content.
+
+## Independent native frontend — 2026-11-10
+
+See the [macOS development guide](../docs/app/macos-development.md). `./app.sh fe-local` starts Vite with foreground logs and a direct API proxy to backend host port8081; the frontend Docker container is not required. This supersedes the earlier proxy default3000. `./app.sh fe-docker` remains available, including `--backend local` when Spring Boot runs on macOS. PostgreSQL is shared through infra; all same-origin session/CSRF behavior remains in place.

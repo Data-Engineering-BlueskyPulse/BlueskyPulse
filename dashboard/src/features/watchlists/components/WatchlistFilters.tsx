@@ -1,7 +1,18 @@
+import { Select } from '../../../components/shared/Select';
 import type {
   Watchlist,
   WatchlistQuery,
 } from '../types/watchlist-analytics.types';
+const quickRanges = [
+  { value: '', label: 'Custom / quick select', disabled: true },
+  { value: '1', label: '1 hour' },
+  { value: '24', label: '24 hours' },
+  { value: '168', label: '7 days' },
+];
+const bucketOptions = [
+  { value: 'hour', label: '1 hour' },
+  { value: 'minute', label: '1 minute' },
+];
 
 export function WatchlistFilters({
   value,
@@ -35,41 +46,33 @@ export function WatchlistFilters({
       <fieldset>
         <label>
           Watchlist
-          <select
+          <Select
             value={value.watchlistId}
-            onChange={(event) => onSelect(event.target.value)}
-          >
-            <option value="" disabled>
-              Select watchlist
-            </option>
-            {catalogue.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
+            onChange={onSelect}
+            options={[
+              { value: '', label: 'Select watchlist', disabled: true },
+              ...catalogue.map((item) => ({
+                value: item.id,
+                label: item.name,
+              })),
+            ]}
+          />
         </label>
         <label>
           Time range
-          <select
+          <Select
             value=""
-            onChange={(event) =>
+            onChange={(hours) =>
               onChange({
                 ...value,
                 to: end,
                 from: new Date(
-                  Date.parse(end) - Number(event.target.value) * 3600000,
+                  Date.parse(end) - Number(hours) * 3600000,
                 ).toISOString(),
               })
             }
-          >
-            <option value="" disabled>
-              Custom / quick select
-            </option>
-            <option value="1">1 hour</option>
-            <option value="24">24 hours</option>
-            <option value="168">7 days</option>
-          </select>
+            options={quickRanges}
+          />
         </label>
         <label>
           From (UTC)
@@ -91,18 +94,13 @@ export function WatchlistFilters({
         </label>
         <label>
           Bucket
-          <select
+          <Select
             value={value.bucket}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                bucket: event.target.value as WatchlistQuery['bucket'],
-              })
+            onChange={(bucket) =>
+              onChange({ ...value, bucket: bucket as WatchlistQuery['bucket'] })
             }
-          >
-            <option value="hour">1 hour</option>
-            <option value="minute">1 minute</option>
-          </select>
+            options={bucketOptions}
+          />
         </label>
         <label>
           Display timezone

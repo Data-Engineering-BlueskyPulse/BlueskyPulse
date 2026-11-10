@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useAuth } from '../../auth/hooks/auth-context';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { MembersSection } from '../components/MembersSection';
-import { RolesSection } from '../components/RolesSection';
-export function WorkspaceSettingsPage() {
+import { SettingsPageLayout } from '../components/SettingsPageLayout';
+export function WorkspaceSettingsPage({ footer }: { footer?: ReactNode }) {
   const auth = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -32,15 +32,15 @@ export function WorkspaceSettingsPage() {
     }
   }
   return (
-    <div className="settings-page flex flex-col gap-[20px] max-w-[980px]">
-      <header className="page-heading">
-        <h1>Workspace settings</h1>
-        <p>
-          Your role:{' '}
-          <strong>{workspace.role === 'ADMIN' ? 'Admin' : 'User'}</strong>. No
-          data source is connected.
-        </p>
-      </header>
+    <SettingsPageLayout
+      permissions={permissions}
+      description={
+        <>
+          Your role: <strong>{workspace.role_name}</strong>. No data source is
+          connected.
+        </>
+      }
+    >
       <section
         className="card settings-section"
         aria-labelledby="basic-information-title"
@@ -85,7 +85,7 @@ export function WorkspaceSettingsPage() {
       {permissions.includes('members.read') && (
         <MembersSection permissions={permissions} />
       )}
-      <RolesSection />
-    </div>
+      {footer}
+    </SettingsPageLayout>
   );
 }

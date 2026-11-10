@@ -1,44 +1,30 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
-import { useAuth } from '../../auth/hooks/auth-context';
 import { ConfirmDialog } from '../../../components/shared/ConfirmDialog';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { displayTime } from '../../../lib/display-time';
-import {
-  changeMemberRole,
-  removeMember,
-  revokeInvitation,
-} from '../api/members.api';
+import { removeMember, revokeInvitation } from '../api/members.api';
+import { TrashIcon } from '../../../components/shared/icons';
 import { useWorkspaceMembers } from '../hooks/useWorkspaceMembers';
-import { roleLabel } from '../lib/action-labels';
 import type {
-  Role,
   WorkspaceInvitation,
   WorkspaceMember,
 } from '../types/collaboration.types';
 
+// Roles are changed on the Roles & permissions page; this table only shows them.
 type PendingAction =
-  | { kind: 'role'; member: WorkspaceMember; role: Role }
   | { kind: 'remove'; member: WorkspaceMember }
   | { kind: 'revoke'; invitation: WorkspaceInvitation };
 
 const browserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function MembersSection({ permissions }: { permissions: string[] }) {
-  const { refresh } = useAuth();
   const { state, reload } = useWorkspaceMembers();
   const [pending, setPending] = useState<PendingAction | null>(null);
-  const canAssignRole = permissions.includes('members.assign_role');
   const canRemove = permissions.includes('members.remove');
   const canInvite = permissions.includes('members.invite');
-  const canReadPermissions = permissions.includes('permissions.read');
 
   async function runPendingAction(action: PendingAction) {
-    if (action.kind === 'role') {
-      await changeMemberRole(action.member.membership_id, action.role);
-      // Your own role decides what this page may show next.
-      if (action.member.is_self) await refresh();
-    } else if (action.kind === 'remove')
+    if (action.kind === 'remove')
       await removeMember(action.member.membership_id);
     else await revokeInvitation(action.invitation.id);
     reload();
@@ -87,50 +73,20 @@ export function MembersSection({ permissions }: { permissions: string[] }) {
                       {member.is_self && <span className="pill">You</span>}
                     </th>
                     <td>{member.display_name}</td>
-                    <td>
-                      {canAssignRole ? (
-                        <select
-                          aria-label={`Role for ${member.email}`}
-                          value={member.role}
-                          onChange={(event) =>
-                            setPending({
-                              kind: 'role',
-                              member,
-                              role: event.target.value as Role,
-                            })
-                          }
-                        >
-                          <option value="ADMIN">Admin</option>
-                          <option value="USER">User</option>
-                        </select>
-                      ) : (
-                        roleLabel(member.role)
-                      )}
-                      {member.has_overrides && (
-                        <span className="pill prop">Customised</span>
-                      )}
-                    </td>
+                    <td>{member.role_name}</td>
                     <td>
                       <div className="row-actions flex gap-[4px] justify-end flex-wrap">
-                        {canReadPermissions && member.role === 'USER' && (
-                          <Link
-                            className="btn-ghost sm"
-                            to={`/workspace/members/${encodeURIComponent(member.membership_id)}/permissions`}
-                          >
-                            Permissions
-                            <span className="sr-only"> for {member.email}</span>
-                          </Link>
-                        )}
                         {canRemove && !member.is_self && (
                           <button
                             type="button"
-                            className="btn-ghost sm danger"
+                            className="icon-btn danger"
+                            aria-label={`Remove ${member.email}`}
+                            title="Remove member"
                             onClick={() =>
                               setPending({ kind: 'remove', member })
                             }
                           >
-                            Remove
-                            <span className="sr-only"> {member.email}</span>
+                            <TrashIcon />
                           </button>
                         )}
                       </div>
@@ -180,8 +136,8 @@ function PendingInvitationsList({
           {invitations.map((invitation) => (
             <li key={invitation.id}>
               <span>
-                <b>{invitation.email}</b> · {roleLabel(invitation.role)} ·
-                expires {displayTime(invitation.expires_at, browserTimezone())}
+                <b>{invitation.email}</b> · {invitation.role_name} · expires{' '}
+                {displayTime(invitation.expires_at, browserTimezone())}
               </span>
               {canRevoke && (
                 <button
@@ -205,19 +161,15 @@ function PendingInvitationsList({
 }
 
 function confirmTitle(action: PendingAction) {
-  if (action.kind === 'role') return 'Change role';
   return action.kind === 'remove' ? 'Remove member' : 'Revoke invitation';
 }
 
 function confirmLabel(action: PendingAction) {
-  if (action.kind === 'role') return `Make ${roleLabel(action.role)}`;
   return action.kind === 'remove' ? 'Remove member' : 'Revoke invitation';
 }
 
 function confirmMessage(action: PendingAction) {
-  if (action.kind === 'role')
-    return `${action.member.email} becomes ${roleLabel(action.role)}. Any custom permissions for this member are cleared.`;
   if (action.kind === 'remove')
-    return `${action.member.email} loses access to this workspace and its custom permissions. They can be invited again later.`;
+    return `${action.member.email} loses access to this workspace. They can be invited again later.`;
   return `The invitation for ${action.invitation.email} stops working. The code cannot be used again.`;
 }

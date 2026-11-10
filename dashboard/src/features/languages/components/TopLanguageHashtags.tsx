@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Meta } from '../../../types/analytics.types';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
+import { Select } from '../../../components/shared/Select';
 import { matchesAppliedLanguageContext } from '../lib/language-context';
 import { getLanguageHashtags } from '../api/language-analytics.api';
 import {
@@ -9,6 +10,10 @@ import {
   type LanguageHashtags,
   type LanguageQuery,
 } from '../types/language-analytics.types';
+const countOptions = [5, 10, 20].map((size) => ({
+  value: String(size),
+  label: String(size),
+}));
 export function TopLanguageHashtags({
   query,
   languages,
@@ -77,36 +82,33 @@ export function TopLanguageHashtags({
           <div className="language-panel-controls flex flex-wrap gap-[1rem]">
             <label>
               Hashtag language
-              <select
+              <Select
                 name="hashtag_language"
                 value={lang}
-                onChange={(event) => {
+                onChange={(code) => {
                   setResult(null);
-                  setLang(event.target.value);
+                  setLang(code);
                 }}
-              >
-                <option value="">Select a language</option>
-                {query.langs.map((code) => (
-                  <option key={code} value={code}>
-                    {languageName(code, languages)}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'Select a language' },
+                  ...query.langs.map((code) => ({
+                    value: code,
+                    label: languageName(code, languages),
+                  })),
+                ]}
+              />
             </label>
             <label>
               Top hashtags count
-              <select
+              <Select
                 name="hashtag_top_n"
-                value={topN}
-                onChange={(event) => {
+                value={String(topN)}
+                onChange={(count) => {
                   setResult(null);
-                  setTopN(Number(event.target.value));
+                  setTopN(Number(count));
                 }}
-              >
-                {[5, 10, 20].map((count) => (
-                  <option key={count}>{count}</option>
-                ))}
-              </select>
+                options={countOptions}
+              />
             </label>
             {!!lang && (
               <button

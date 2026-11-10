@@ -1,5 +1,6 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '../../../test/select';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
 import {
@@ -17,6 +18,7 @@ const auth: AuthContextValue = {
   create: action,
   update: action,
   acceptInvitation: action,
+  updateProfile: async () => {},
 };
 const defaults = {
   from: '2026-11-01T00:00:00Z',
@@ -426,9 +428,10 @@ it('rejects a hashtag response for a different applied language', async () => {
   );
   show();
   await screen.findByRole('table', { name: 'Language metrics' });
-  await userEvent.selectOptions(
+  await chooseOption(
+    userEvent,
     screen.getByRole('combobox', { name: 'Hashtag language' }),
-    'en',
+    'English',
   );
   await waitFor(() =>
     expect(screen.getAllByRole('alert')[0]).toHaveTextContent(
@@ -452,9 +455,10 @@ it('discards a delayed hashtag response after changing the applied window', asyn
   });
   show();
   await screen.findByRole('table', { name: 'Language metrics' });
-  await userEvent.selectOptions(
+  await chooseOption(
+    userEvent,
     screen.getByRole('combobox', { name: 'Hashtag language' }),
-    'en',
+    'English',
   );
   await waitFor(() => expect(resolveOld).toBeDefined());
   await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));

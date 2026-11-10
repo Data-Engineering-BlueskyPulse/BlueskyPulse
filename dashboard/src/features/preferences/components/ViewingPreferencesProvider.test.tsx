@@ -22,6 +22,8 @@ const auth: AuthContextValue = {
       workspace: {
         id: 'w',
         role: 'ADMIN',
+        role_id: 'role',
+        role_name: 'Admin',
         effective_permissions: ['analytics.read'],
       },
     },
@@ -34,6 +36,7 @@ const auth: AuthContextValue = {
   create: action,
   update: action,
   acceptInvitation: action,
+  updateProfile: async () => {},
 };
 afterEach(() => {
   localStorage.clear();

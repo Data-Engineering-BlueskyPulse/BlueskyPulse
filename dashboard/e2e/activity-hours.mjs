@@ -52,6 +52,11 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
+// Shared custom Select: open the trigger, then pick the option by its visible label.
+async function chooseOption(page, locator, label) {
+  await locator.click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
 async function apply() {
   await page
     .getByRole('button', { name: 'Apply filters', exact: true })
@@ -312,7 +317,7 @@ async function loadTech() {
   await page
     .getByRole('table', { name: 'Top observed slots', exact: true })
     .waitFor();
-  await page.getByLabel('Display timezone').selectOption('UTC');
+  await chooseOption(page, page.getByLabel('Display timezone'), 'UTC');
   await apply();
 }
 async function waitForRelease(getRelease) {
@@ -426,7 +431,7 @@ async function verifyAsyncAndRetry() {
 }
 async function verifyRouteAndLayout() {
   await page.getByLabel('From (UTC)').fill('2026-10-12T00:00:00Z');
-  await page.getByLabel('Scope value').selectOption('quiet');
+  await chooseOption(page, page.getByLabel('Scope value'), 'Quiet topic');
   assert.equal(await page.getByRole('table').count(), 0);
   assert.equal(
     await page.getByLabel('From (UTC)').inputValue(),
@@ -434,7 +439,7 @@ async function verifyRouteAndLayout() {
   );
   await apply();
   await page.goBack();
-  await page.getByLabel('Scope value').selectOption('tech');
+  await chooseOption(page, page.getByLabel('Scope value'), 'Technology');
   assert.equal(
     await page.getByLabel('From (UTC)').inputValue(),
     '2026-10-12T00:00:00Z',
@@ -495,7 +500,11 @@ async function verifyRouteAndLayout() {
   await page.unroute('**/api/v1/analytics/activity-hours/catalogue');
   await page.setViewportSize({ width: 1440, height: 1000 });
   await loadTech();
-  await page.getByLabel('Display timezone').selectOption('America/New_York');
+  await chooseOption(
+    page,
+    page.getByLabel('Display timezone'),
+    'America/New_York',
+  );
   await apply();
   await page.getByRole('button', { name: /^Sunday 01:00:/ }).click();
   const dialog = page.getByRole('dialog');
@@ -644,7 +653,7 @@ try {
     .getByRole('table', { name: 'Top observed slots', exact: true })
     .waitFor();
   await page.getByText(/667 complete hours of 672/).waitFor();
-  await page.getByLabel('Display timezone').selectOption('UTC');
+  await chooseOption(page, page.getByLabel('Display timezone'), 'UTC');
   await apply();
   await noOverflow();
   await page.screenshot({
@@ -682,7 +691,7 @@ try {
     .getByText('Inspect all 168 activity cells', { exact: true })
     .click();
   // Draft metric changes do not relabel applied results until Apply.
-  await page.getByLabel('Activity metric').selectOption('interaction_count');
+  await chooseOption(page, page.getByLabel('Activity metric'), 'Interactions');
   assert(
     (await page.locator('.hours-summary').innerText()).includes(
       'New posts per complete occurrence',
@@ -703,7 +712,7 @@ try {
     .getByRole('button', { name: 'Close occurrences', exact: true })
     .click();
   // Unobserved coverage is distinct from covered inactivity.
-  await page.getByLabel('Scope value').selectOption('unobserved');
+  await chooseOption(page, page.getByLabel('Scope value'), 'Unobserved topic');
   assert.equal(
     await page
       .getByRole('table', { name: 'Top observed slots', exact: true })

@@ -1,7 +1,26 @@
+import { Select } from '../../../components/shared/Select';
 import type {
   TopicActivityQuery,
   TopicLabel,
 } from '../types/topic-activity.types';
+const kindOptions = [
+  { value: 'topic', label: 'Topic' },
+  { value: 'hashtag', label: 'Hashtag' },
+];
+const quickRanges = [
+  { value: '', label: 'Custom / quick select', disabled: true },
+  { value: '1', label: '1 hour' },
+  { value: '24', label: '24 hours' },
+  { value: '168', label: '7 days' },
+];
+const bucketOptions = [
+  { value: 'hour', label: '1 hour' },
+  { value: 'minute', label: '1 minute' },
+];
+const topNOptions = [5, 10, 20].map((size) => ({
+  value: String(size),
+  label: String(size),
+}));
 export function PostVolumeFilters({
   value,
   labels,
@@ -30,36 +49,29 @@ export function PostVolumeFilters({
       <fieldset disabled={isLoading}>
         <label>
           Label type
-          <select
+          <Select
             value={value.kind}
-            onChange={(event) =>
-              onChangeKind(event.target.value as TopicActivityQuery['kind'])
+            onChange={(kind) =>
+              onChangeKind(kind as TopicActivityQuery['kind'])
             }
-          >
-            <option value="topic">Topic</option>
-            <option value="hashtag">Hashtag</option>
-          </select>
+            options={kindOptions}
+          />
         </label>
         <label>
           Time range
-          <select
+          <Select
             value=""
-            onChange={(event) => {
-              const hours = Number(event.target.value);
+            onChange={(hours) =>
               onChange({
                 ...value,
                 to: end,
-                from: new Date(Date.parse(end) - hours * 3600000).toISOString(),
-              });
-            }}
-          >
-            <option value="" disabled>
-              Custom / quick select
-            </option>
-            <option value="1">1 hour</option>
-            <option value="24">24 hours</option>
-            <option value="168">7 days</option>
-          </select>
+                from: new Date(
+                  Date.parse(end) - Number(hours) * 3600000,
+                ).toISOString(),
+              })
+            }
+            options={quickRanges}
+          />
         </label>
         <label>
           From (UTC)
@@ -81,18 +93,16 @@ export function PostVolumeFilters({
         </label>
         <label>
           Bucket
-          <select
+          <Select
             value={value.bucket}
-            onChange={(event) =>
+            onChange={(bucket) =>
               onChange({
                 ...value,
-                bucket: event.target.value as TopicActivityQuery['bucket'],
+                bucket: bucket as TopicActivityQuery['bucket'],
               })
             }
-          >
-            <option value="hour">1 hour</option>
-            <option value="minute">1 minute</option>
-          </select>
+            options={bucketOptions}
+          />
         </label>
         <label>
           Display timezone
@@ -106,16 +116,11 @@ export function PostVolumeFilters({
         </label>
         <label>
           Top N
-          <select
-            value={value.top_n}
-            onChange={(event) =>
-              onChange({ ...value, top_n: Number(event.target.value) })
-            }
-          >
-            {[5, 10, 20].map((size) => (
-              <option key={size}>{size}</option>
-            ))}
-          </select>
+          <Select
+            value={String(value.top_n)}
+            onChange={(size) => onChange({ ...value, top_n: Number(size) })}
+            options={topNOptions}
+          />
         </label>
         <div
           className="topic-label-options col-span-full flex flex-wrap gap-[1rem]"

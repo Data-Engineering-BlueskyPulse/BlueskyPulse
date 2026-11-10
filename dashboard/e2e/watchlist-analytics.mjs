@@ -10,6 +10,11 @@ const oracleWindow =
   '?from=2026-11-01T00:00:00Z&to=2026-11-01T02:00:00Z&bucket=hour&timezone=UTC';
 
 // Only the coordinator may change test containers or stored permissions.
+// Shared custom Select: open the trigger, then pick the option by its visible label.
+async function chooseOption(page, locator, label) {
+  await locator.click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
 async function phase(action, user) {
   fs.writeFileSync(`${out}/phase.tmp`, JSON.stringify({ action, user }));
   fs.renameSync(`${out}/phase.tmp`, `${out}/phase.json`);
@@ -208,7 +213,11 @@ try {
     .waitFor();
   await page.keyboard.press('Escape');
 
-  await page.getByRole('combobox', { name: /Watchlist/ }).selectOption('data');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: /Watchlist/ }),
+    'Data platforms',
+  );
   await page.locator('.watchlist-metrics strong').waitFor();
   assert.equal(
     await page.locator('.watchlist-metrics strong').innerText(),
@@ -223,7 +232,11 @@ try {
     .getByText('Post content is unavailable.', { exact: true })
     .waitFor();
   await page.keyboard.press('Escape');
-  await page.getByRole('combobox', { name: /Watchlist/ }).selectOption('quiet');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: /Watchlist/ }),
+    'Quiet watchlist',
+  );
   await page.locator('.watchlist-metrics strong').waitFor();
   assert.equal(
     await page.locator('.watchlist-metrics strong').innerText(),

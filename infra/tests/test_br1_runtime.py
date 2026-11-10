@@ -9,6 +9,8 @@ import uuid
 import urllib.request
 import urllib.error
 
+from runtime_support import member_role_sql
+
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = 'blueskypulse-app-test'
 IMAGE = 'mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a'
@@ -68,7 +70,7 @@ def main():
                     if action in ['live', 'fixture']:
                         mode(action)
                     elif action == 'deny-evidence':
-                        sql = f"UPDATE app.workspace_membership SET role='USER' WHERE user_id='{user}'; INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'evidence.read','DENY' FROM app.workspace_membership WHERE user_id='{user}'"
+                        sql = member_role_sql(user, denied=('evidence.read',))
                         subprocess.run(docker + ['exec', PROJECT + '-postgres-1', 'psql', '-X', '-v', 'ON_ERROR_STOP=1', '-U', 'app_test', '-d', 'blueskypulse_app_test', '-c', sql], check=True, stdout=subprocess.DEVNULL)
                     else:
                         raise AssertionError('Unknown phase')

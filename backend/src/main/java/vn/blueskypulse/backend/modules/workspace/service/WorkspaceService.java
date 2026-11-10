@@ -49,6 +49,8 @@ public class WorkspaceService {
         details.name(),
         details.description(),
         membership.role(),
+        membership.role_id(),
+        membership.role_name(),
         membership.effective_permissions(),
         new Pipeline(details.pipelineId(), details.status()));
   }

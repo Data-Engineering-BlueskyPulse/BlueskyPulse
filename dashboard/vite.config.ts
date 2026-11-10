@@ -8,7 +8,7 @@ export default defineConfig({
     host: '127.0.0.1',
     proxy: {
       '/api': {
-        target: process.env.APP_API_PROXY_TARGET ?? 'http://127.0.0.1:3000',
+        target: process.env.APP_API_PROXY_TARGET ?? 'http://127.0.0.1:8081',
       },
     },
   },

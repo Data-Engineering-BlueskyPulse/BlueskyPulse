@@ -81,18 +81,10 @@ class ActivityHourApiTest extends ApiTestSupport {
     assertThat(b.call("GET", BASE + "meta", null, false).statusCode()).isEqualTo(404);
     var workspace = b.create();
     var id = UUID.fromString(workspace.get("id").asText());
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'evidence.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
+    makeUser(membershipOfWorkspace(id));
+    deny(membershipOfWorkspace(id), "evidence.read");
     assertThat(b.call("GET", BASE + "heatmap" + WINDOW, null, false).statusCode()).isEqualTo(200);
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'analytics.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
+    deny(membershipOfWorkspace(id), "analytics.read");
     for (String endpoint :
         new String[] {"meta?bad=1", "catalogue", "heatmap?bad=1", "occurrences?bad=1"})
       assertThat(b.call("GET", BASE + endpoint, null, false).statusCode()).isEqualTo(403);

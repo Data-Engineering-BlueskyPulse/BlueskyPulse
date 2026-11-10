@@ -1,11 +1,28 @@
 import { useEffect, useRef } from 'react';
 import { ApiError } from '../../../lib/http';
+import { Select } from '../../../components/shared/Select';
 import {
   interactionTypes,
   type PostCatalogue,
   type PostScope,
   type TopPostsQuery,
 } from '../types/top-posts.types';
+const scopeOptions = [
+  { value: '', label: 'Select a scope', disabled: true },
+  { value: 'all', label: 'All posts' },
+  { value: 'topic', label: 'One topic' },
+  { value: 'hashtag', label: 'One hashtag' },
+];
+const quickRanges = [
+  { value: '', label: 'Custom / quick select', disabled: true },
+  { value: '1', label: '1 hour' },
+  { value: '24', label: '24 hours' },
+  { value: '168', label: '7 days' },
+];
+const topNOptions = [5, 10, 20].map((size) => ({
+  value: String(size),
+  label: String(size),
+}));
 export function TopPostsFilters({
   value,
   error,
@@ -63,21 +80,13 @@ export function TopPostsFilters({
         <div className="post-filter-field min-w-0">
           <label>
             Scope
-            <select
+            <Select
               {...fieldAccessibility('scope')}
               name="scope"
               value={isSelectionValid ? value.scope : ''}
-              onChange={(event) =>
-                onSelectScope(event.target.value as PostScope)
-              }
-            >
-              <option value="" disabled>
-                Select a scope
-              </option>
-              <option value="all">All posts</option>
-              <option value="topic">One topic</option>
-              <option value="hashtag">One hashtag</option>
-            </select>
+              onChange={(scope) => onSelectScope(scope as PostScope)}
+              options={scopeOptions}
+            />
           </label>
           <PostFilterError field={'scope'} errors={fieldErrors} />
         </div>
@@ -85,21 +94,19 @@ export function TopPostsFilters({
           <div className="post-filter-field min-w-0">
             <label>
               Label
-              <select
+              <Select
                 {...fieldAccessibility('label')}
                 name="label"
                 value={value.label ?? ''}
-                onChange={(event) => onSelectLabel(event.target.value)}
-              >
-                <option value="" disabled>
-                  Select a label
-                </option>
-                {labels.map((label) => (
-                  <option value={label.id} key={label.id}>
-                    {label.name}
-                  </option>
-                ))}
-              </select>
+                onChange={onSelectLabel}
+                options={[
+                  { value: '', label: 'Select a label', disabled: true },
+                  ...labels.map((label) => ({
+                    value: label.id,
+                    label: label.name,
+                  })),
+                ]}
+              />
             </label>
             <PostFilterError field={'label'} errors={fieldErrors} />
           </div>
@@ -107,27 +114,21 @@ export function TopPostsFilters({
         <div className="post-filter-field min-w-0">
           <label>
             Time range
-            <select
+            <Select
               {...fieldAccessibility('time_range')}
               name="time_range"
               value=""
-              onChange={(event) =>
+              onChange={(hours) =>
                 onChange({
                   ...value,
                   to: end,
                   from: new Date(
-                    Date.parse(end) - Number(event.target.value) * 3600000,
+                    Date.parse(end) - Number(hours) * 3600000,
                   ).toISOString(),
                 })
               }
-            >
-              <option value="" disabled>
-                Custom / quick select
-              </option>
-              <option value="1">1 hour</option>
-              <option value="24">24 hours</option>
-              <option value="168">7 days</option>
-            </select>
+              options={quickRanges}
+            />
           </label>
           <PostFilterError field={'time_range'} errors={fieldErrors} />
         </div>
@@ -179,18 +180,13 @@ export function TopPostsFilters({
         <div className="post-filter-field min-w-0">
           <label>
             Top N
-            <select
+            <Select
               {...fieldAccessibility('top_n')}
               name="top_n"
-              value={value.top_n}
-              onChange={(event) =>
-                onChange({ ...value, top_n: Number(event.target.value) })
-              }
-            >
-              {[5, 10, 20].map((size) => (
-                <option key={size}>{size}</option>
-              ))}
-            </select>
+              value={String(value.top_n)}
+              onChange={(size) => onChange({ ...value, top_n: Number(size) })}
+              options={topNOptions}
+            />
           </label>
           <PostFilterError field={'top_n'} errors={fieldErrors} />
         </div>

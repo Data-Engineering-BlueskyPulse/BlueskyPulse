@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ApiError } from '../../../lib/http';
+import { Select } from '../../../components/shared/Select';
 import type { OverviewSelection, TopicOptions } from '../types/overview.types';
 export function OverviewFilters({
   value,
@@ -84,44 +85,37 @@ export function OverviewFilters({
       <div className="overview-filter-grid">
         <label>
           Active topic
-          <select
+          <Select
             name="active_topic"
             value={value.activeTopic}
             {...field('active_topic')}
-            onChange={(event) =>
-              onChange({ ...value, activeTopic: event.target.value })
-            }
-          >
-            <option value="" disabled>
-              Select a topic
-            </option>
-            {options.labels
-              .filter((label) => value.topics.includes(label.id))
-              .map((label) => (
-                <option key={label.id} value={label.id}>
-                  {label.name}
-                </option>
-              ))}
-          </select>
+            onChange={(activeTopic) => onChange({ ...value, activeTopic })}
+            options={[
+              { value: '', label: 'Select a topic', disabled: true },
+              ...options.labels
+                .filter((label) => value.topics.includes(label.id))
+                .map((label) => ({ value: label.id, label: label.name })),
+            ]}
+          />
         </label>
         <label>
           Time range
-          <select
+          <Select
             name="range"
             value={value.range}
             {...field('range')}
-            onChange={(event) =>
-              onChange({
-                ...value,
-                range: event.target.value as OverviewSelection['range'],
-              })
+            onChange={(range) =>
+              onChange({ ...value, range: range as OverviewSelection['range'] })
             }
-          >
-            <option value="custom">Fixed / custom window</option>
-            <option value="last24h" disabled={!canUseCurrent}>
-              Current 24 hours (live)
-            </option>
-          </select>
+            options={[
+              { value: 'custom', label: 'Fixed / custom window' },
+              {
+                value: 'last24h',
+                label: 'Current 24 hours (live)',
+                disabled: !canUseCurrent,
+              },
+            ]}
+          />
         </label>
         <label>
           Display timezone

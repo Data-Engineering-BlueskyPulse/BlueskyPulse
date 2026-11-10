@@ -1,11 +1,11 @@
 import { vi } from 'vitest';
 import { clearCsrf } from '../../../lib/http';
 import type {
-  MemberPermissions,
-  OverrideState,
+  ActionInfo,
+  RoleDetail,
+  RoleSummary,
+  WorkspaceMember,
 } from '../types/collaboration.types';
-
-type Calls = { method: string; path: string; body?: unknown }[];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
@@ -29,15 +29,39 @@ export const adminPermissions = [
   'members.assign_role',
 ];
 
-export const members = [
+export const userDefaults = [
+  'analytics.read',
+  'evidence.read',
+  'workspace.read',
+  'topics.read',
+  'hashtags.read',
+  'watchlists.read',
+];
+
+const requires: Record<string, string> = {
+  'workspace.update': 'workspace.read',
+  'topics.manage': 'topics.read',
+  'hashtags.manage': 'hashtags.read',
+  'watchlists.manage': 'watchlists.read',
+};
+
+export const actions: ActionInfo[] = adminPermissions.map((code) => ({
+  code,
+  assignable: !/^(members|permissions)\./.test(code),
+  requires: requires[code] ?? null,
+  available: !/^(topics|hashtags|watchlists)\.manage$/.test(code),
+}));
+
+export const members: WorkspaceMember[] = [
   {
     membership_id: 'm-admin',
     user_id: 'u-admin',
     email: 'admin@example.com',
     display_name: 'Admin Person',
     role: 'ADMIN',
+    role_id: 'r-admin',
+    role_name: 'Admin',
     is_self: true,
-    has_overrides: false,
   },
   {
     membership_id: 'm-user',
@@ -45,50 +69,85 @@ export const members = [
     email: 'user@example.com',
     display_name: 'User Person',
     role: 'USER',
+    role_id: 'r-user',
+    role_name: 'User',
     is_self: false,
-    has_overrides: true,
+  },
+  {
+    membership_id: 'm-rev',
+    user_id: 'u-rev',
+    email: 'rev@example.com',
+    display_name: 'Rev Person',
+    role: 'CUSTOM',
+    role_id: 'r-reviewer',
+    role_name: 'Reviewer',
+    is_self: false,
   },
 ];
 
-export function matrixFor(
-  role: 'ADMIN' | 'USER',
-  overrides: Record<string, string> = {},
-): MemberPermissions {
-  const userDefaults = [
-    'analytics.read',
-    'evidence.read',
-    'workspace.read',
-    'topics.read',
-    'hashtags.read',
-    'watchlists.read',
-  ];
-  const requires: Record<string, string> = {
-    'workspace.update': 'workspace.read',
-    'topics.manage': 'topics.read',
-    'hashtags.manage': 'hashtags.read',
-    'watchlists.manage': 'watchlists.read',
-  };
-  return {
-    membership_id: 'm-user',
-    email: 'user@example.com',
-    role,
-    actions: adminPermissions.map((code) => {
-      const adminOnly = /^(members|permissions)\./.test(code);
-      const override = (overrides[code] ?? 'INHERIT') as OverrideState;
-      return {
-        code,
-        role_default: role === 'ADMIN' || userDefaults.includes(code),
-        override,
-        effective: role === 'ADMIN' || userDefaults.includes(code),
-        overridable: role === 'USER' && !adminOnly,
-        requires: requires[code] ?? null,
-        available: !/^(topics|hashtags|watchlists)\.manage$/.test(code),
-      };
-    }),
-  };
-}
+const assigned = (roleId: string) =>
+  members
+    .filter((m) => m.role_id === roleId)
+    .map(({ membership_id, user_id, email, display_name }) => ({
+      membership_id,
+      user_id,
+      email,
+      display_name,
+    }));
 
-/** Routes the collaboration endpoints; `handlers` may override any of them. */
+export const roleDetails: Record<string, RoleDetail> = {
+  'r-admin': {
+    id: 'r-admin',
+    kind: 'ADMIN',
+    name: 'Admin',
+    description: 'Full access, including members and roles.',
+    permissions: adminPermissions,
+    default_permissions: null,
+    assigned_users: assigned('r-admin'),
+    can_edit_details: false,
+    can_edit_permissions: false,
+    can_delete: false,
+  },
+  'r-user': {
+    id: 'r-user',
+    kind: 'USER',
+    name: 'User',
+    description: 'Read-only access to analytics and the posts behind them.',
+    permissions: userDefaults,
+    default_permissions: userDefaults,
+    assigned_users: assigned('r-user'),
+    can_edit_details: false,
+    can_edit_permissions: true,
+    can_delete: false,
+  },
+  'r-reviewer': {
+    id: 'r-reviewer',
+    kind: 'CUSTOM',
+    name: 'Reviewer',
+    description: 'Reads analytics only.',
+    permissions: ['analytics.read', 'workspace.read'],
+    default_permissions: null,
+    assigned_users: assigned('r-reviewer'),
+    can_edit_details: true,
+    can_edit_permissions: true,
+    can_delete: true,
+  },
+};
+
+export const roleSummaries: RoleSummary[] = Object.values(roleDetails).map(
+  (role) => ({
+    id: role.id,
+    kind: role.kind,
+    name: role.name,
+    description: role.description,
+    member_count: role.assigned_users.length,
+    enabled_count: role.permissions.length,
+  }),
+);
+
+type Calls = { method: string; path: string; body?: unknown }[];
+
+/** Routes the collaboration endpoints; `handlers["METHOD /path"]` overrides any of them. */
 export function fakeCollaborationApi({
   permissions = adminPermissions,
   handlers = {},
@@ -103,6 +162,8 @@ export function fakeCollaborationApi({
     name: 'Research',
     description: '',
     role: 'ADMIN',
+    role_id: 'r-admin',
+    role_name: 'Admin',
     effective_permissions: permissions,
     pipeline: { id: 'p', status: 'pending' },
   };
@@ -127,19 +188,11 @@ export function fakeCollaborationApi({
       if (path === '/workspace/members') return json(members);
       if (path === '/workspace/invitations' && method === 'GET')
         return json([]);
-      if (path === '/workspace/roles')
-        return json({
-          actions: matrixFor('ADMIN').actions.map((a) => ({
-            code: a.code,
-            admin: true,
-            user: a.role_default && a.code !== 'members.read',
-            overridable: a.overridable,
-            requires: a.requires,
-            available: a.available,
-          })),
-        });
-      if (path === '/workspace/members/m-user/permissions' && method === 'GET')
-        return json(matrixFor('USER'));
+      if (path === '/workspace/roles' && method === 'GET')
+        return json({ roles: roleSummaries, actions });
+      const detail = path.match(/^\/workspace\/roles\/([^/]+)$/);
+      if (detail && method === 'GET' && roleDetails[detail[1]])
+        return json(roleDetails[detail[1]]);
       return json({ code: 'NOT_FOUND', message: 'Unhandled test route.' }, 404);
     }),
   );

@@ -22,6 +22,9 @@ it('redirects an anonymous visitor to login', async () => {
   );
   renderApp('/topics');
   expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
+  expect(
+    screen.getByText(/new posts per hour, last 24 hours · demo data/),
+  ).toBeInTheDocument();
 });
 it('shows unavailable with retry instead of falsely logging out', async () => {
   vi.stubGlobal(

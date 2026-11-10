@@ -65,3 +65,27 @@ Project **infra** contains Kafka, ClickHouse, pipeline PostgreSQL and optional c
 The dashboard currently shows marked BR1 fixture data. It does not yet read the shared live ClickHouse source. Data-source isolation/live integration remains the next data milestone.
 
 See [runtime/flow/log guide](infra/README.md), [latest split verification](docs/features/03b-split-runtime/verification.md), backend/ and dashboard/. Prior single-container/H2 documentation is superseded by this split runtime. Existing H2 backups/volumes and infra checkpoints are preserved.
+
+
+## Current application team guide
+
+See the [English application runbook and verification guide](docs/app/README.md) for the current split Docker runtime, test commands and milestone limitations. Earlier sections remain historical context.
+
+
+## Rebuild the app after code updates
+
+If the UI still shows an older version after updating the code, rebuild and recreate the frontend and backend containers. Run this from a terminal on the host machine, in the repository root, with Docker running and the app database already started:
+
+```sh
+docker compose --env-file .env \
+  -f infra/docker-compose.app.yml \
+  up -d --no-deps --build --wait backend frontend
+```
+
+This rebuilds the FE/BE images and updates their containers. The database container, database volumes and separate data infrastructure remain in place. A container restart alone reuses its existing image and does not build updated source code.
+
+After the command succeeds, reload <http://localhost:3000>. If the browser still displays the previous UI, perform a hard refresh. The command runs on the host, rather than in a container's Exec terminal: the runtime containers contain compiled assets and the application JAR, without the source/build tools needed to rebuild them.
+
+## macOS local development and shared PostgreSQL — 2026-11-10
+
+FE and BE can each run natively or in Docker. Start with the [macOS setup/debug guide](docs/app/macos-development.md). Use `./app.sh db-up`, then `./app.sh be-local` and `./app.sh fe-local` in separate terminals; or use `./app.sh be-docker` / `./app.sh fe-docker`. The one persistent PostgreSQL now belongs to infra; application tables stay in schema `app`. This supersedes the earlier separate app-DB topology. Old app storage is preserved for rollback; test databases remain isolated.

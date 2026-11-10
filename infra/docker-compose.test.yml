@@ -36,9 +36,20 @@ services:
       APP_DB_USERNAME: bluesky
       APP_DB_PASSWORD: test-only
       APP_ANALYTICS_MODE: fixture
+    ports: !reset []
+    networks: !override
+      - default
+    depends_on:
+      db:
+        condition: service_healthy
   frontend:
     profiles: ["runtime"]
     extends:
       file: docker-compose.app.yml
       service: frontend
     ports: !reset []
+    environment:
+      API_UPSTREAM: backend:8080
+    depends_on:
+      backend:
+        condition: service_healthy

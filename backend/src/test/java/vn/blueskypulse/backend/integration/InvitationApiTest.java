@@ -80,20 +80,24 @@ class InvitationApiTest extends CollaborationTestSupport {
         admin.call(
             "POST",
             "/workspace/invitations",
-            Map.of("email", member.email(), "role", "USER"),
+            Map.of("email", member.email(), "role_id", roleId(admin, "USER")),
             true);
     assertThat(admin.json(already).get("code").asText()).isEqualTo("ALREADY_MEMBER");
     String email = UUID.randomUUID() + "@example.com";
     invite(admin, email, "USER");
     var duplicate =
-        admin.call("POST", "/workspace/invitations", Map.of("email", email, "role", "ADMIN"), true);
+        admin.call(
+            "POST",
+            "/workspace/invitations",
+            Map.of("email", email, "role_id", roleId(admin, "ADMIN")),
+            true);
     assertThat(admin.json(duplicate).get("code").asText()).isEqualTo("INVITATION_EXISTS");
     for (int i = 0; i < 9; i++) invite(admin, UUID.randomUUID() + "@example.com", "USER");
     var limit =
         admin.call(
             "POST",
             "/workspace/invitations",
-            Map.of("email", UUID.randomUUID() + "@example.com", "role", "USER"),
+            Map.of("email", UUID.randomUUID() + "@example.com", "role_id", roleId(admin, "USER")),
             true);
     assertThat(admin.json(limit).get("code").asText()).isEqualTo("INVITATION_LIMIT");
     jdbc.sql(
@@ -103,7 +107,11 @@ class InvitationApiTest extends CollaborationTestSupport {
     assertThat(admin.json(admin.call("GET", "/workspace/invitations", null, false))).hasSize(9);
     invite(admin, email, "USER");
     var invalid =
-        admin.call("POST", "/workspace/invitations", Map.of("email", "nope", "role", "USER"), true);
+        admin.call(
+            "POST",
+            "/workspace/invitations",
+            Map.of("email", "nope", "role_id", roleId(admin, "USER")),
+            true);
     assertThat(admin.json(invalid).get("field_errors").has("email")).isTrue();
   }
 
@@ -175,6 +183,39 @@ class InvitationApiTest extends CollaborationTestSupport {
   }
 
   @Test
+  void invitingToACustomRoleGivesThatRoleAndRoleIdsStayInsideTheWorkspace() throws Exception {
+    var admin = admin();
+    var role = createRole(admin, "Reviewer", List.of("analytics.read"), List.of());
+    var invitee = signedInWithoutWorkspace();
+    var invite = inviteToRole(admin, invitee.email(), role.get("id").asText());
+    var listed = admin.json(admin.call("GET", "/workspace/invitations", null, false));
+    assertThat(listed.get(0).get("role").asText()).isEqualTo("CUSTOM");
+    assertThat(listed.get(0).get("role_name").asText()).isEqualTo("Reviewer");
+    assertThat(accept(invitee, invite)).isEqualTo(204);
+    var workspace = me(invitee.browser()).get("workspace");
+    assertThat(workspace.get("role").asText()).isEqualTo("CUSTOM");
+    assertThat(workspace.get("role_name").asText()).isEqualTo("Reviewer");
+    assertThat(workspace.get("effective_permissions")).hasSize(1);
+
+    var other = admin();
+    var foreign =
+        admin.call(
+            "POST",
+            "/workspace/invitations",
+            Map.of("email", UUID.randomUUID() + "@example.com", "role_id", roleId(other, "USER")),
+            true);
+    assertThat(foreign.statusCode()).isEqualTo(400);
+    assertThat(admin.json(foreign).get("field_errors").has("role_id")).isTrue();
+    var malformed =
+        admin.call(
+            "POST",
+            "/workspace/invitations",
+            Map.of("email", UUID.randomUUID() + "@example.com", "role_id", "nope"),
+            true);
+    assertThat(malformed.statusCode()).isEqualTo(400);
+  }
+
+  @Test
   void usersWithoutInvitePermissionCannotInvite() throws Exception {
     var admin = admin();
     var user = join(admin, "USER");
@@ -183,7 +224,7 @@ class InvitationApiTest extends CollaborationTestSupport {
                 .call(
                     "POST",
                     "/workspace/invitations",
-                    Map.of("email", "x@example.com", "role", "USER"),
+                    Map.of("email", "x@example.com", "role_id", roleId(admin, "USER")),
                     true)
                 .statusCode())
         .isEqualTo(403);

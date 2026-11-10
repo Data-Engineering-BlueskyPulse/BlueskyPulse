@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { ApiError } from '../../../lib/http';
+import { Select } from '../../../components/shared/Select';
 import { createScope, scopeLabels } from '../lib/activity-hours-route';
 import {
   hourMetrics,
@@ -9,6 +10,20 @@ import {
   type HourMetric,
   type HourCatalogue,
 } from '../types/activity-hours.types';
+const kindOptions = [
+  { value: 'all', label: 'All activity' },
+  { value: 'topic', label: 'Topic' },
+  { value: 'language', label: 'Language' },
+  { value: 'hashtag', label: 'Hashtag' },
+];
+const metricOptions = Object.entries(hourMetrics).map(([id, name]) => ({
+  value: id,
+  label: name,
+}));
+const topSlotOptions = [
+  { value: '5', label: '5' },
+  { value: '10', label: '10' },
+];
 export function ActivityHourFilters({
   value,
   catalogue,
@@ -63,44 +78,36 @@ export function ActivityHourFilters({
         <div className="post-filter-field min-w-0">
           <label>
             Scope
-            <select
+            <Select
               name="kind"
               value={value.kind}
-              onChange={(event) => {
-                const kind = event.target.value as ScopeKind;
+              onChange={(next) => {
+                const kind = next as ScopeKind;
                 onScope(
                   createScope(kind, scopeLabels(catalogue, kind)[0]?.id ?? ''),
                 );
               }}
-            >
-              <option value="all">All activity</option>
-              <option value="topic">Topic</option>
-              <option value="language">Language</option>
-              <option value="hashtag">Hashtag</option>
-            </select>
+              options={kindOptions}
+            />
           </label>
         </div>
         {value.kind !== 'all' && (
           <div className="post-filter-field min-w-0">
             <label>
               Scope value
-              <select
+              <Select
                 name="value"
                 value={valid ? value.value : ''}
                 {...access('value')}
-                onChange={(event) =>
-                  onScope(createScope(value.kind, event.target.value))
-                }
-              >
-                <option value="" disabled>
-                  Select a value
-                </option>
-                {scopeLabels(catalogue, value.kind).map((label) => (
-                  <option key={label.id} value={label.id}>
-                    {label.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(next) => onScope(createScope(value.kind, next))}
+                options={[
+                  { value: '', label: 'Select a value', disabled: true },
+                  ...scopeLabels(catalogue, value.kind).map((label) => ({
+                    value: label.id,
+                    label: label.name,
+                  })),
+                ]}
+              />
             </label>
             {feedback('value')}
           </div>
@@ -126,52 +133,38 @@ export function ActivityHourFilters({
         <div className="post-filter-field min-w-0">
           <label>
             Display timezone
-            <select
+            <Select
               name="timezone"
               value={value.timezone}
               {...access('timezone')}
-              onChange={(event) =>
-                onChange({ ...value, timezone: event.target.value })
-              }
-            >
-              {zones.map((zone) => (
-                <option key={zone}>{zone}</option>
-              ))}
-            </select>
+              onChange={(timezone) => onChange({ ...value, timezone })}
+              options={zones.map((zone) => ({ value: zone, label: zone }))}
+            />
           </label>
           {feedback('timezone')}
         </div>
         <div className="post-filter-field min-w-0">
           <label>
             Activity metric
-            <select
+            <Select
               name="metric"
               value={value.metric}
-              onChange={(event) =>
-                onChange({ ...value, metric: event.target.value as HourMetric })
+              onChange={(metric) =>
+                onChange({ ...value, metric: metric as HourMetric })
               }
-            >
-              {Object.entries(hourMetrics).map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
+              options={metricOptions}
+            />
           </label>
         </div>
         <div className="post-filter-field min-w-0">
           <label>
             Top slots
-            <select
+            <Select
               name="top_n"
-              value={value.top_n}
-              onChange={(event) =>
-                onChange({ ...value, top_n: Number(event.target.value) })
-              }
-            >
-              <option value="5">5</option>
-              <option value="10">10</option>
-            </select>
+              value={String(value.top_n)}
+              onChange={(size) => onChange({ ...value, top_n: Number(size) })}
+              options={topSlotOptions}
+            />
           </label>
         </div>
         <button

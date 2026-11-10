@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useAuth } from '../hooks/auth-context';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
+import { AuthPreviewChart } from '../components/AuthPreviewChart';
 export function AuthPage({ registration = false }: { registration?: boolean }) {
   const auth = useAuth();
   const navigate = useNavigate();
@@ -49,6 +50,7 @@ export function AuthPage({ registration = false }: { registration?: boolean }) {
           posts, languages, activity hours and authors, and each number links to
           the posts behind it.
         </p>
+        <AuthPreviewChart />
         <span className="auth-disclaimer">
           BlueskyPulse analyses public data collected from Bluesky. It is not an
           official Bluesky product. Internal development build.

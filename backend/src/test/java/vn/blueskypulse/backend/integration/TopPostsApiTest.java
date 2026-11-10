@@ -33,13 +33,10 @@ class TopPostsApiTest extends ApiTestSupport {
     var detail =
         browser.json(browser.call("GET", "/analytics/posts/detail" + WINDOW + post, null, false));
     assertThat(detail.at("/data/contributions/like").asLong()).isEqualTo(3);
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE workspace_id=:id")
-        .param("id", java.util.UUID.fromString(workspace.get("id").asText()))
-        .update();
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'evidence.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", java.util.UUID.fromString(workspace.get("id").asText()))
-        .update();
+    makeUser(membershipOfWorkspace(java.util.UUID.fromString(workspace.get("id").asText())));
+    deny(
+        membershipOfWorkspace(java.util.UUID.fromString(workspace.get("id").asText())),
+        "evidence.read");
     var restricted = browser.call("GET", "/analytics/posts/ranking" + WINDOW, null, false);
     assertThat(restricted.statusCode()).isEqualTo(200);
     assertThat(restricted.body())
@@ -51,10 +48,9 @@ class TopPostsApiTest extends ApiTestSupport {
                 .call("GET", "/analytics/posts/detail" + WINDOW + post, null, false)
                 .statusCode())
         .isEqualTo(403);
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'analytics.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", java.util.UUID.fromString(workspace.get("id").asText()))
-        .update();
+    deny(
+        membershipOfWorkspace(java.util.UUID.fromString(workspace.get("id").asText())),
+        "analytics.read");
     for (String path :
         new String[] {"meta", "catalogue", "ranking" + WINDOW, "detail" + WINDOW + post})
       assertThat(browser.call("GET", "/analytics/posts/" + path, null, false).statusCode())

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getMembers, getWorkspaceInvitations } from '../api/members.api';
+import { getRoleCatalogue } from '../api/roles.api';
 import { useInvitationsVersion } from './invitations-version';
 import type {
+  RoleSummary,
   WorkspaceInvitation,
   WorkspaceMember,
 } from '../types/collaboration.types';
@@ -13,6 +15,7 @@ type MembersState =
       status: 'ready';
       members: WorkspaceMember[];
       invitations: WorkspaceInvitation[];
+      roles: RoleSummary[];
     };
 
 export function useWorkspaceMembers() {
@@ -24,9 +27,15 @@ export function useWorkspaceMembers() {
     Promise.all([
       getMembers(controller.signal),
       getWorkspaceInvitations(controller.signal),
+      getRoleCatalogue(controller.signal),
     ])
-      .then(([members, invitations]) =>
-        setState({ status: 'ready', members, invitations }),
+      .then(([members, invitations, catalogue]) =>
+        setState({
+          status: 'ready',
+          members,
+          invitations,
+          roles: catalogue.roles,
+        }),
       )
       .catch((error: unknown) => {
         if (!controller.signal.aborted) setState({ status: 'failed', error });

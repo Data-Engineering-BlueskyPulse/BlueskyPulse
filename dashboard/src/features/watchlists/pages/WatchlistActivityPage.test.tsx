@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { expect, it, vi } from 'vitest';
+import { chooseOption } from '../../../test/select';
 import {
   AuthContext,
   type AuthContextValue,
@@ -16,6 +17,7 @@ const auth: AuthContextValue = {
   create: action,
   update: action,
   acceptInvitation: action,
+  updateProfile: async () => {},
 };
 
 function showPage(path = '/watchlist') {
@@ -134,9 +136,10 @@ it('discards a late response after changing the selected watchlist', async () =>
   );
   const view = showPage('/watchlist?watchlist=ai');
   await waitFor(() => expect(resolveOld).toBeDefined());
-  await userEvent.selectOptions(
+  await chooseOption(
+    userEvent,
     screen.getByRole('combobox', { name: /Watchlist/ }),
-    'data',
+    'Data platforms',
   );
   await waitFor(() =>
     expect(
@@ -198,9 +201,10 @@ it('keeps pending window edits separate when changing watchlists', async () => {
     screen.getByLabelText('From (UTC)'),
     '2026-11-01T00:30:00Z',
   );
-  await userEvent.selectOptions(
+  await chooseOption(
+    userEvent,
     screen.getByRole('combobox', { name: /Watchlist/ }),
-    'data',
+    'Data platforms',
   );
   const { waitFor } = await import('@testing-library/react');
   await waitFor(() =>

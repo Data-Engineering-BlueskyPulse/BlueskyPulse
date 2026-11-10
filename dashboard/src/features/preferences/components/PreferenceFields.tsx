@@ -1,3 +1,4 @@
+import { Select } from '../../../components/shared/Select';
 import { goalOptions } from '../lib/goals';
 import type { PreferencesFormValues } from '../types/preferences.types';
 
@@ -12,20 +13,16 @@ export function PreferenceFields({
     <div className="preference-fields grid gap-[14px] max-w-[600px]">
       <label>
         Viewing goal
-        <select
+        <Select
           value={value.goal}
-          onChange={(event) =>
-            onChange({
-              goal: event.target.value as PreferencesFormValues['goal'],
-            })
+          onChange={(goal) =>
+            onChange({ goal: goal as PreferencesFormValues['goal'] })
           }
-        >
-          {goalOptions.map((goal) => (
-            <option key={goal.id} value={goal.id}>
-              {goal.label}
-            </option>
-          ))}
-        </select>
+          options={goalOptions.map((goal) => ({
+            value: goal.id,
+            label: goal.label,
+          }))}
+        />
       </label>
       <label>
         Preferred content languages

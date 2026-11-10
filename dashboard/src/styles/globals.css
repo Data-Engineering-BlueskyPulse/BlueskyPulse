@@ -260,10 +260,10 @@ h1 {
 
 /* Account and workspace flows share the foundation palette. */
 .auth-layout {
-  @apply min-h-[100dvh] grid grid-cols-[minmax(0,_1.1fr)_minmax(0,_0.9fr)] items-center gap-[clamp(2rem,_8vw,_9rem)];
+  @apply min-h-[100dvh] grid grid-cols-[minmax(0,_1.1fr)_minmax(0,_0.9fr)] items-center gap-[clamp(1.5rem,_4vw,_4rem)];
 }
 .auth-intro {
-  @apply bg-transparent text-ink flex flex-col justify-center p-0 gap-[1.5rem] max-w-[650px];
+  @apply bg-transparent text-ink flex flex-col justify-center p-0 gap-[1.1rem] max-w-[560px];
 }
 .auth-intro p {
   @apply text-[#b9c6d8] leading-[1.7];
@@ -272,7 +272,7 @@ h1 {
   @apply text-white;
 }
 .auth-card {
-  @apply w-[min(100%,_480px)] p-[1.5rem] m-[2rem_auto] min-w-0;
+  @apply w-[min(100%,_480px)] p-[1.5rem] m-[1rem_auto] min-w-0;
 }
 .auth-card h1,
 .auth-card h2 {
@@ -350,6 +350,7 @@ button:disabled {
     @apply text-[1.8rem] m-[0.6rem_0];
   }
   .auth-intro > span,
+  .auth-intro > figure,
   .auth-intro > p {
     @apply hidden;
   }
@@ -910,22 +911,34 @@ label.lbl,
 
 /* Account and workspace screens: one black canvas, both columns centred. */
 .auth-layout {
-  @apply bg-[#05070c] max-w-none p-[clamp(1.5rem,_5vw,_4rem)_clamp(1.5rem,_6vw,_5rem)];
+  @apply bg-[#05070c] max-w-none p-[clamp(1rem,_3vw,_2.5rem)_clamp(1.5rem,_6vw,_5rem)];
 }
 .auth-intro h1 {
-  @apply font-display font-extrabold text-[clamp(34px,_4vw,_52px)] leading-[1.05] tracking-[-0.02em] max-w-[14ch];
+  @apply font-display font-extrabold text-[clamp(28px,_3vw,_42px)] leading-[1.05] tracking-[-0.02em] max-w-[14ch];
 }
 .auth-intro > p {
-  @apply text-[#a3afc2] max-w-[46ch];
+  @apply text-[#a3afc2] text-[15px] leading-[1.6] max-w-[46ch];
 }
 .auth-disclaimer {
   @apply text-[12px] text-[#a3afc2] max-w-[46ch];
+}
+.auth-preview {
+  @apply m-0 p-[12px] max-w-[360px] rounded-[12px] border-[1px] border-solid border-line;
+}
+.auth-preview figcaption {
+  @apply mt-[6px] text-[12px] text-[#a3afc2];
 }
 .auth-card {
   @apply max-w-[400px];
 }
 .auth-card h2 {
-  @apply font-display text-[28px] m-[0_0_4px];
+  @apply font-display text-[26px] m-[0_0_4px];
+}
+.auth-card fieldset {
+  @apply m-[1rem_0] gap-[0.9rem];
+}
+.auth-card input {
+  @apply p-[0.7rem_0.85rem];
 }
 .auth-tabs {
   @apply bg-[#0d1119];
@@ -1042,7 +1055,7 @@ label.lbl,
   @apply font-semibold flex justify-between gap-[8px] items-center;
 }
 .slotno {
-  @apply inline-grid place-items-center min-w-[24px] h-[24px] rounded-[6px];
+  @apply inline-grid place-items-center w-[24px] h-[24px] rounded-full flex-none;
   background: var(--slot, var(--accent));
   @apply text-[#0b1220] text-[12px] font-bold;
 }
@@ -1356,7 +1369,7 @@ select:disabled {
   @apply bg-surface-hover text-ink;
 }
 .tchip,
-.tcard .nm span {
+.tcard .nm span:not(.slotno) {
   @apply wrap-anywhere min-w-0 max-w-full;
 }
 /* The sticky setup footer must never cover the focused control. */
@@ -1488,4 +1501,326 @@ select:disabled {
 }
 .invitation-card p {
   @apply m-[0_0_8px] leading-[1.6] wrap-anywhere;
+}
+
+/* ---------------------------------------------------------------
+   Roles & permissions page
+   --------------------------------------------------------------- */
+.settings-tabs a {
+  @apply px-[14px] py-[9px] rounded-[8px] text-[14px] font-semibold text-muted no-underline border-[1px] border-solid border-transparent;
+}
+.settings-tabs a:hover {
+  @apply text-ink bg-surface-2;
+}
+.settings-tabs a[aria-current='page'] {
+  @apply text-accent bg-accent-soft;
+}
+.roles-layout {
+  @apply grid gap-[24px] items-start;
+  grid-template-columns: 260px minmax(0, 1fr);
+}
+@media (max-width: 900px) {
+  .roles-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.role-list-title {
+  @apply m-[0_0_10px] text-[15px] font-semibold;
+}
+.role-items {
+  @apply list-none m-[0_0_10px] p-0 flex flex-col gap-[4px];
+}
+.role-item {
+  @apply w-full flex justify-between items-center gap-[8px] text-left px-[14px] py-[10px] min-h-[44px] rounded-[10px] border-[1px] border-solid border-transparent bg-transparent text-ink text-[14px];
+}
+.role-item:hover {
+  @apply bg-surface-2;
+}
+.role-item[aria-current='true'] {
+  @apply bg-accent-soft border-accent text-ink font-semibold;
+}
+.role-item-count {
+  @apply text-[12px] text-muted font-normal;
+}
+.role-new {
+  @apply w-full flex items-center gap-[8px] px-[14px] py-[10px] min-h-[44px] rounded-[10px] border-[1px] border-dashed border-axis bg-transparent text-ink text-[14px] mb-[10px];
+}
+.role-new:hover,
+.role-new[aria-current='true'] {
+  @apply bg-surface-2 border-accent;
+}
+.role-form-header {
+  @apply flex items-center justify-between gap-[12px] flex-wrap;
+}
+.role-form-title {
+  @apply m-0 text-[20px] font-semibold;
+}
+.role-form-actions {
+  @apply flex items-center gap-[8px] flex-wrap;
+}
+.role-section-title {
+  @apply m-0 text-[15px] font-semibold;
+}
+.permission-group-card {
+  @apply border-[1px] border-solid border-line rounded-[12px] overflow-hidden bg-surface-2;
+}
+.permission-group-header {
+  @apply flex items-center gap-[12px] px-[14px] py-[6px];
+}
+.permission-group-toggle {
+  @apply flex-1 flex items-center gap-[12px] min-h-[44px] bg-transparent border-0 text-ink text-left;
+}
+.permission-group-name {
+  @apply flex-1 text-[15px] font-semibold;
+}
+.permission-group-count {
+  @apply text-[13px] text-muted;
+}
+.permission-group-chevron {
+  @apply w-[16px] text-center text-muted;
+}
+.permission-rows {
+  @apply list-none m-0 p-0;
+  border-top: 1px solid var(--line);
+}
+.permission-rows li + li {
+  border-top: 1px solid var(--line);
+}
+.permission-row-label {
+  @apply flex items-start gap-[12px] px-[14px] py-[12px] cursor-pointer font-normal text-[14px];
+}
+.permission-row-text {
+  @apply flex flex-col gap-[4px];
+}
+.permission-row-title {
+  @apply font-semibold;
+}
+.perm-checkbox {
+  @apply w-[18px] h-[18px] p-0 shrink-0 m-0 cursor-pointer;
+  accent-color: var(--accent);
+}
+.perm-checkbox:disabled {
+  @apply cursor-not-allowed;
+}
+.permission-row-label input:disabled ~ .permission-row-text {
+  @apply opacity-[0.8];
+}
+.combobox-field {
+  @apply flex flex-wrap items-center gap-[6px] min-h-[44px] px-[8px] py-[6px] border-[1px] border-solid border-line rounded-[8px] bg-input;
+}
+.combobox-field:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.combobox-input {
+  @apply flex-1 min-w-[140px] border-0 bg-transparent p-[4px_6px] outline-none;
+}
+.combobox-input:focus-visible {
+  outline: none;
+}
+.combobox-list {
+  @apply absolute left-0 right-0 z-[20] mt-[4px] p-[4px] list-none max-h-[260px] overflow-y-auto border-[1px] border-solid border-line rounded-[10px] bg-surface;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.combobox-list li {
+  @apply flex flex-wrap items-baseline gap-[8px] px-[10px] py-[8px] rounded-[6px] cursor-pointer text-[14px];
+}
+.combobox-list li.is-active {
+  @apply bg-accent-soft;
+}
+.combobox-detail,
+.combobox-hint {
+  @apply text-[12px] text-muted;
+}
+.combobox-hint {
+  @apply ml-auto;
+}
+.combobox-empty {
+  @apply text-muted cursor-default;
+}
+
+/* Viewport shell: headers stay in flow; only the remaining content owns scrolling. */
+html:has(.app-shell),
+body:has(.app-shell),
+#root:has(.app-shell) {
+  @apply h-full overflow-hidden;
+}
+.app-shell {
+  @apply h-dvh min-h-0 overflow-hidden grid-rows-[minmax(0,1fr)];
+}
+.app-shell > .sidebar {
+  @apply min-h-0 overflow-hidden;
+}
+.app-shell .navigation {
+  @apply min-h-0 overflow-y-auto overscroll-contain;
+}
+.app-shell .sidebar > .brand,
+.app-shell .sidebar-note,
+.app-shell .topbar {
+  @apply shrink-0;
+}
+.app-shell > .workspace {
+  @apply flex min-h-0 flex-col overflow-hidden;
+}
+.app-shell .app-main {
+  @apply relative min-h-0 w-full max-w-none flex-1 overflow-y-auto overscroll-contain m-0 p-0;
+  scrollbar-gutter: stable;
+}
+.app-content {
+  @apply max-w-[1400px] mx-auto min-w-0 p-[38px_36px_20px];
+}
+.app-shell .app-main-settings {
+  @apply overflow-hidden;
+}
+.app-main-settings > .app-content {
+  @apply h-full min-h-0 flex flex-col;
+}
+.settings-viewport {
+  @apply min-h-0 flex-1 flex flex-col gap-[20px] w-full max-w-[1180px] overflow-hidden;
+}
+.settings-viewport > .page-heading,
+.settings-viewport > .settings-tabs {
+  @apply shrink-0;
+}
+.settings-tabs {
+  @apply flex-wrap;
+}
+.settings-body {
+  @apply min-h-0 min-w-0 flex-1;
+}
+.settings-scroll {
+  @apply relative overflow-y-auto overscroll-contain flex flex-col gap-[20px] pr-[6px] pb-[6px];
+  scrollbar-gutter: stable;
+}
+.settings-roles-body {
+  @apply flex flex-col overflow-hidden;
+}
+.settings-roles-body > .roles-layout {
+  @apply min-h-0 flex-1 items-stretch overflow-hidden;
+}
+.role-list,
+.role-details {
+  @apply relative min-h-0 overflow-y-auto overscroll-contain;
+  scrollbar-gutter: stable;
+}
+.role-list {
+  @apply pr-[6px] pb-[6px];
+}
+.role-details {
+  @apply mb-[4px];
+}
+.role-list > *,
+.role-details > *,
+.settings-scroll > * {
+  @apply shrink-0;
+}
+@media (max-width: 900px) {
+  .app-content {
+    @apply p-[28px_24px_20px];
+  }
+  .settings-roles-body > .roles-layout {
+    @apply grid-rows-[minmax(0,0.35fr)_minmax(0,1fr)] gap-[16px];
+  }
+}
+@media (max-width: 640px) {
+  .app-shell {
+    @apply grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_minmax(0,1fr)];
+  }
+  .app-shell > .sidebar {
+    max-height: 40dvh;
+    @apply gap-[10px] p-[12px_16px];
+  }
+  .app-content {
+    @apply p-[20px_16px_16px];
+  }
+  .settings-viewport {
+    @apply gap-[12px];
+  }
+  .settings-viewport > .page-heading p {
+    @apply mt-[6px] leading-[1.4];
+  }
+}
+
+/* Header account chip opens the account dialog; icon buttons share the gear's footprint. */
+.account-chip {
+  border: 0;
+  @apply inline-flex items-center gap-[10px] bg-transparent text-left p-[4px_8px_4px_4px] rounded-[10px] min-w-0 cursor-pointer;
+  font: inherit;
+}
+.account-chip:hover {
+  @apply bg-surface-hover;
+}
+.account-chip:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.icon-btn {
+  border: 1px solid var(--line);
+  @apply inline-grid place-items-center w-[36px] h-[36px] rounded-[8px] bg-surface text-[#c2ccda] cursor-pointer;
+}
+.icon-btn:hover {
+  @apply bg-surface-hover text-ink;
+}
+.icon-btn.danger:hover {
+  color: var(--crit);
+  border-color: var(--crit);
+}
+.icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Shared Select: trigger mirrors the native select recipe; the popup reuses the combobox look. */
+.select {
+  @apply w-full min-w-0;
+}
+.select-trigger {
+  @apply flex items-center justify-between gap-[8px] w-full min-h-[44px] border-[1px] border-solid border-line rounded-[8px] bg-input p-[0_12px] text-ink text-left;
+  font: inherit;
+  @apply text-[14px] font-medium;
+}
+.select-trigger:hover:not(:disabled) {
+  @apply border-axis;
+}
+.select-trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.select-trigger:disabled {
+  @apply opacity-[0.5] cursor-not-allowed;
+}
+.select-trigger[aria-invalid='true'] {
+  @apply border-warning;
+}
+.select-value {
+  @apply flex-1 min-w-0 overflow-hidden text-ellipsis whitespace-nowrap;
+}
+.select-placeholder {
+  @apply text-muted;
+}
+.select-chevron {
+  @apply shrink-0 w-[12px] h-[8px];
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5 6 6.5l5-5' fill='none' stroke='%23a3afc2' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  transition: transform 120ms ease;
+}
+.select-trigger[aria-expanded='true'] .select-chevron {
+  transform: rotate(180deg);
+}
+.select-list {
+  @apply absolute left-0 right-0 z-[20] mt-[4px] p-[4px] m-0 list-none max-h-[260px] overflow-y-auto border-[1px] border-solid border-line rounded-[10px] bg-surface;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+.select-list li {
+  @apply px-[10px] py-[8px] rounded-[6px] cursor-pointer text-[14px] text-ink;
+}
+.select-list li.is-active {
+  @apply bg-surface-hover;
+}
+.select-list li.is-selected {
+  @apply bg-accent-soft text-accent;
+}
+.select-list li.is-disabled {
+  @apply text-muted cursor-default opacity-[0.6];
 }

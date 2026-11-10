@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 const { chromium } = createRequire('/tools/package.json')('playwright');
 const out = '/evidence';
+// Shared custom Select: open the trigger, then pick the option by its visible label.
+async function chooseOption(page, locator, label) {
+  await locator.click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
 async function phase(action, user) {
   fs.writeFileSync(`${out}/phase.json`, JSON.stringify({ action, user }));
   const deadline = Date.now() + 60000;
@@ -94,7 +99,7 @@ async function phase(action, user) {
     });
     await page.keyboard.press('Escape');
     assert.equal(await page.getByRole('dialog').count(), 0);
-    await page.getByLabel('Label type').selectOption('hashtag');
+    await chooseOption(page, page.getByLabel('Label type'), 'Hashtag');
     await page.getByLabel('#alpha', { exact: true }).waitFor();
     await page.getByLabel('#alpha', { exact: true }).uncheck();
     await page.getByLabel('#beta', { exact: true }).check();

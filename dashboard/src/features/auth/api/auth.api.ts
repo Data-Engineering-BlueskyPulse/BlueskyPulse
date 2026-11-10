@@ -17,3 +17,5 @@ export async function logout() {
   await request<void>('/auth/logout', 'POST');
   clearCsrf();
 }
+export const updateProfile = (display_name: string) =>
+  request<Session>('/auth/me', 'PUT', { display_name });

@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '../../../test/select';
 import { expect, it } from 'vitest';
 import { LanguageActivityChart } from './LanguageActivityChart';
 it('offers only additive counts and preserves clipped and unique UTC labels across DST', async () => {
@@ -43,7 +44,9 @@ it('offers only additive counts and preserves clipped and unique UTC labels acro
     ].at(-1),
   ).toHaveTextContent('01:00 EST');
   const selector = screen.getByRole('combobox', { name: 'Timeline metric' });
-  expect(selector.querySelectorAll('option')).toHaveLength(2);
+  await userEvent.click(selector);
+  expect(screen.getAllByRole('option')).toHaveLength(2);
+  await userEvent.keyboard('{Escape}');
   expect(
     screen.getByRole('table', { name: 'Hourly language activity' }),
   ).toHaveTextContent('2026-11-01T05:30:00Z');
@@ -56,7 +59,7 @@ it('offers only additive counts and preserves clipped and unique UTC labels acro
   expect(
     screen.getByRole('table', { name: 'Hourly language activity' }),
   ).toHaveTextContent('EST');
-  await userEvent.selectOptions(selector, 'interaction_count');
+  await chooseOption(userEvent, selector, 'Interactions');
   expect(
     screen.getByRole('img', { name: 'Interactions by hour' }),
   ).toBeVisible();

@@ -10,6 +10,8 @@ public final class AuthDtos {
 
   public record Login(String email, String password) {}
 
+  public record UpdateProfile(String display_name) {}
+
   public record SessionDto(UserDto user, MembershipDto workspace) {}
 
   public record CsrfDto(String token, String header_name) {}

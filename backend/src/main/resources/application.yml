@@ -2,7 +2,7 @@ spring:
   application:
     name: blueskypulse-backend
   datasource:
-    url: ${APP_DB_URL:jdbc:postgresql://db:5432/bluesky?currentSchema=app}
+    url: ${APP_DB_URL:jdbc:postgresql://127.0.0.1:5432/bluesky?currentSchema=app}
     username: ${APP_DB_USERNAME:bluesky}
     password: ${APP_DB_PASSWORD:bluesky}
     hikari:
@@ -26,7 +26,7 @@ spring:
   lifecycle:
     timeout-per-shutdown-phase: 20s
 server:
-  port: 8080
+  port: ${SERVER_PORT:8081}
   shutdown: graceful
   error:
     include-message: never

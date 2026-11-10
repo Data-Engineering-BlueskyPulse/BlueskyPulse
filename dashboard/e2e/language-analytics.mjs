@@ -11,6 +11,11 @@ const comparisonRoute = '**/api/v1/analytics/languages/comparison?*';
 const seriesRoute = '**/api/v1/analytics/languages/series?*';
 const hashtagRoute = '**/api/v1/analytics/languages/top-hashtags?*';
 
+// Shared custom Select: open the trigger, then pick the option by its visible label.
+async function chooseOption(page, locator, label) {
+  await locator.click();
+  await page.getByRole('option', { name: label, exact: true }).click();
+}
 async function phase(action, user) {
   fs.writeFileSync(`${output}/phase.tmp`, JSON.stringify({ action, user }));
   fs.renameSync(`${output}/phase.tmp`, `${output}/phase.json`);
@@ -334,9 +339,11 @@ async function verifyDelayedHashtags(page, cancelPanel) {
     });
     await route.fulfill({ response }).catch(() => {});
   });
-  await page
-    .getByRole('combobox', { name: 'Hashtag language' })
-    .selectOption('en');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: 'Hashtag language' }),
+    'English',
+  );
   await waitForRelease(() => releasePanel);
   await cancelPanel();
   releasePanel();
@@ -387,13 +394,9 @@ async function verifyRuntimeAcceptance(page, user, errors) {
   assert.match(await hourly.textContent(), /EDT/);
   assert.match(await hourly.textContent(), /EST/);
   assert.match(await hourly.textContent(), /Partial/);
-  assert.equal(
-    await page
-      .getByRole('combobox', { name: 'Timeline metric' })
-      .locator('option')
-      .count(),
-    2,
-  );
+  await page.getByRole('combobox', { name: 'Timeline metric' }).click();
+  assert.equal(await page.getByRole('option').count(), 2);
+  await page.keyboard.press('Escape');
   await page
     .getByRole('button', { name: 'Apply filters', exact: true })
     .focus();
@@ -411,7 +414,11 @@ async function verifyRuntimeAcceptance(page, user, errors) {
       topicHashtagRequests++;
   };
   page.on('request', countHashtags);
-  await page.getByRole('combobox', { name: /^Scope/ }).selectOption('topic');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: /^Scope/ }),
+    'One topic',
+  );
   assert.equal(
     await page.getByRole('table', { name: 'Language metrics' }).count(),
     0,
@@ -426,7 +433,11 @@ async function verifyRuntimeAcceptance(page, user, errors) {
     .waitFor();
   assert.equal(topicHashtagRequests, 0);
   page.off('request', countHashtags);
-  await page.getByRole('combobox', { name: /^Scope/ }).selectOption('all');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: /^Scope/ }),
+    'All posts',
+  );
   await applyFilters(page);
   await verifyUiFaults(page);
   // Database-backed USER overrides verify authorization independently of UI controls.
@@ -635,12 +646,16 @@ try {
   await table.waitFor();
   assert.match(await table.textContent(), /66.67%/);
   assert.match(await table.textContent(), /No activity/);
-  await page
-    .getByRole('combobox', { name: 'Comparison metric' })
-    .selectOption('response_rate');
-  await page
-    .getByRole('combobox', { name: 'Hashtag language' })
-    .selectOption('en');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: 'Comparison metric' }),
+    'Response rate',
+  );
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: 'Hashtag language' }),
+    'English',
+  );
   await page.getByRole('table', { name: 'Top language hashtags' }).waitFor();
   assert.match(
     await page
@@ -666,7 +681,11 @@ try {
     path: `${output}/languages-mobile.png`,
     fullPage: true,
   });
-  await page.getByRole('combobox', { name: /^Scope/ }).selectOption('topic');
+  await chooseOption(
+    page,
+    page.getByRole('combobox', { name: /^Scope/ }),
+    'One topic',
+  );
   assert.equal(await table.count(), 0);
   await page
     .getByRole('button', { name: 'Apply filters', exact: true })

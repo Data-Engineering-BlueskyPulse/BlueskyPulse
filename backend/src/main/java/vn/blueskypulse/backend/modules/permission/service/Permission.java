@@ -1,5 +1,7 @@
 package vn.blueskypulse.backend.modules.permission.service;
 
+import java.util.Optional;
+
 public enum Permission {
   ANALYTICS_READ("analytics.read"),
   EVIDENCE_READ("evidence.read"),
@@ -28,7 +30,11 @@ public enum Permission {
   }
 
   public static Permission fromCode(String code) {
-    for (var p : values()) if (p.code.equals(code)) return p;
-    throw new IllegalArgumentException("Unknown permission");
+    return find(code).orElseThrow(() -> new IllegalArgumentException("Unknown permission"));
+  }
+
+  public static Optional<Permission> find(String code) {
+    for (var p : values()) if (p.code.equals(code)) return Optional.of(p);
+    return Optional.empty();
   }
 }

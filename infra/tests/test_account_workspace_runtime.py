@@ -12,6 +12,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+from runtime_support import make_user_sql, member_role_sql
+
 PROJECT = 'blueskypulse-app-test'
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 BROWSER_IMAGE = 'mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a'
@@ -105,9 +107,9 @@ def main():
                     elif action == 'db-online':
                         sql('ALTER DATABASE blueskypulse_app_test ALLOW_CONNECTIONS true')
                     elif action == 'user-role':
-                        app_sql(f"UPDATE app.workspace_membership SET role='USER' WHERE user_id='{user}'")
+                        app_sql(make_user_sql(user))
                     elif action == 'grant-update':
-                        app_sql(f"INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'workspace.update','ALLOW' FROM app.workspace_membership WHERE user_id='{user}'")
+                        app_sql(member_role_sql(user, granted=('workspace.update',)))
                     elif action == 'expire':
                         app_sql(f"UPDATE app.spring_session SET expiry_time=0,last_access_time=0 WHERE principal_name='{user}'")
                     else:

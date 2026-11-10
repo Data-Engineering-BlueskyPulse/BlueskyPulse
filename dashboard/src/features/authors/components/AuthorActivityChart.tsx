@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { TimeSeriesChart } from '../../../components/charts/TimeSeriesChart';
+import { Select } from '../../../components/shared/Select';
 import { displayTime } from '../../../lib/display-time';
 import type { AuthorSeries } from '../types/author-analytics.types';
 export function AuthorActivityChart({
@@ -22,14 +23,15 @@ export function AuthorActivityChart({
     <>
       <label>
         Activity metric
-        <select
+        <Select
           name="activity_metric"
           value={metric}
-          onChange={(event) => setMetric(event.target.value as typeof metric)}
-        >
-          <option value="new_post_count">New posts</option>
-          <option value="interaction_count">Interactions received</option>
-        </select>
+          onChange={(next) => setMetric(next as typeof metric)}
+          options={[
+            { value: 'new_post_count', label: 'New posts' },
+            { value: 'interaction_count', label: 'Interactions received' },
+          ]}
+        />
       </label>
       <p>
         Hourly counts · {timezone}. Partial buckets are clipped to the applied

@@ -1,7 +1,7 @@
 package vn.blueskypulse.backend.modules.workspace.dto;
 
 import java.util.*;
-import vn.blueskypulse.backend.modules.permission.service.PermissionPolicy.Role;
+import vn.blueskypulse.backend.modules.permission.service.RoleKind;
 
 public final class WorkspaceDtos {
   private WorkspaceDtos() {}
@@ -16,7 +16,9 @@ public final class WorkspaceDtos {
       UUID id,
       String name,
       String description,
-      Role role,
+      RoleKind role,
+      UUID role_id,
+      String role_name,
       List<String> effective_permissions,
       Pipeline pipeline) {}
 }

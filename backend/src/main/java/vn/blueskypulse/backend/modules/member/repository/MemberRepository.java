@@ -1,14 +1,12 @@
 package vn.blueskypulse.backend.modules.member.repository;
 
+import java.util.Collection;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import vn.blueskypulse.backend.modules.permission.service.Permission;
-import vn.blueskypulse.backend.modules.permission.service.PermissionPolicy.OverrideEffect;
-import vn.blueskypulse.backend.modules.permission.service.PermissionPolicy.Role;
+import vn.blueskypulse.backend.modules.permission.service.RoleKind;
 
 @Repository
 public class MemberRepository {
@@ -17,15 +15,19 @@ public class MemberRepository {
       UUID userId,
       String email,
       String displayName,
-      Role role,
-      boolean hasOverrides) {}
+      UUID roleId,
+      String roleName,
+      RoleKind kind) {}
 
   private static final String MEMBER_COLUMNS =
       """
-      SELECT m.id, u.id, u.email, u.display_name, m.role,
-             EXISTS(SELECT 1 FROM app.permission_override o WHERE o.membership_id=m.id)
-      FROM app.workspace_membership m JOIN app.user_account u ON u.id=m.user_id
+      SELECT m.id, u.id, u.email, u.display_name, r.id, r.name, r.builtin_code
+      FROM app.workspace_membership m
+      JOIN app.user_account u ON u.id=m.user_id
+      JOIN app.workspace_role r ON r.id=m.role_id
       """;
+  private static final String ORDER_ADMINS_FIRST =
+      " ORDER BY CASE r.builtin_code WHEN 'ADMIN' THEN 0 WHEN 'USER' THEN 1 ELSE 2 END, u.email";
 
   private final JdbcClient jdbc;
 
@@ -33,7 +35,7 @@ public class MemberRepository {
     this.jdbc = jdbc;
   }
 
-  /** Serialises member and invitation changes of one workspace until the transaction ends. */
+  /** Serialises member, role and invitation changes of one workspace until the transaction ends. */
   public void lockWorkspace(UUID workspace) {
     jdbc.sql("SELECT id FROM app.workspace WHERE id=:id FOR UPDATE")
         .param("id", workspace)
@@ -42,8 +44,15 @@ public class MemberRepository {
   }
 
   public List<Member> membersOf(UUID workspace) {
-    return jdbc.sql(MEMBER_COLUMNS + " WHERE m.workspace_id=:workspace ORDER BY m.role, u.email")
+    return jdbc.sql(MEMBER_COLUMNS + " WHERE m.workspace_id=:workspace" + ORDER_ADMINS_FIRST)
         .param("workspace", workspace)
+        .query(MemberRepository::member)
+        .list();
+  }
+
+  public List<Member> membersOfRole(UUID role) {
+    return jdbc.sql(MEMBER_COLUMNS + " WHERE m.role_id=:role" + ORDER_ADMINS_FIRST)
+        .param("role", role)
         .query(MemberRepository::member)
         .list();
   }
@@ -56,13 +65,24 @@ public class MemberRepository {
         .optional();
   }
 
+  public long countMembersOf(UUID workspace, Collection<UUID> membershipIds) {
+    if (membershipIds.isEmpty()) return 0;
+    return jdbc.sql(
+            "SELECT COUNT(*) FROM app.workspace_membership WHERE workspace_id=:workspace"
+                + " AND id IN (:ids)")
+        .param("workspace", workspace)
+        .param("ids", membershipIds)
+        .query(Long.class)
+        .single();
+  }
+
   public boolean isMemberEmail(UUID workspace, String email) {
     return jdbc.sql(
                 """
-            SELECT COUNT(*) FROM app.workspace_membership m
-            JOIN app.user_account u ON u.id=m.user_id
-            WHERE m.workspace_id=:workspace AND u.email=:email
-            """)
+                SELECT COUNT(*) FROM app.workspace_membership m
+                JOIN app.user_account u ON u.id=m.user_id
+                WHERE m.workspace_id=:workspace AND u.email=:email
+                """)
             .param("workspace", workspace)
             .param("email", email)
             .query(Long.class)
@@ -72,58 +92,46 @@ public class MemberRepository {
 
   public long adminCount(UUID workspace) {
     return jdbc.sql(
-            "SELECT COUNT(*) FROM app.workspace_membership WHERE workspace_id=:workspace AND role='ADMIN'")
+            """
+            SELECT COUNT(*) FROM app.workspace_membership m
+            JOIN app.workspace_role r ON r.id=m.role_id
+            WHERE m.workspace_id=:workspace AND r.builtin_code='ADMIN'
+            """)
         .param("workspace", workspace)
         .query(Long.class)
         .single();
   }
 
-  public void addMember(UUID user, UUID workspace, Role role) {
+  public void addMember(UUID user, UUID workspace, UUID roleId) {
     jdbc.sql(
             """
-            INSERT INTO app.workspace_membership(id,user_id,workspace_id,role)
+            INSERT INTO app.workspace_membership(id,user_id,workspace_id,role_id)
             VALUES(:id,:user,:workspace,:role)
             """)
         .param("id", UUID.randomUUID())
         .param("user", user)
         .param("workspace", workspace)
-        .param("role", role.name())
+        .param("role", roleId)
         .update();
   }
 
-  public void updateRole(UUID membershipId, Role role) {
-    jdbc.sql("UPDATE app.workspace_membership SET role=:role WHERE id=:id")
-        .param("id", membershipId)
-        .param("role", role.name())
-        .update();
+  public void moveToRole(Collection<UUID> membershipIds, UUID roleId) {
+    membershipIds.forEach(
+        id ->
+            jdbc.sql("UPDATE app.workspace_membership SET role_id=:role WHERE id=:id")
+                .param("id", id)
+                .param("role", roleId)
+                .update());
   }
 
   public void deleteMember(UUID membershipId) {
-    deleteOverrides(membershipId);
-    jdbc.sql("DELETE FROM app.workspace_membership WHERE id=:id")
-        .param("id", membershipId)
-        .update();
-  }
-
-  public void deleteOverrides(UUID membershipId) {
+    // Override rows are no longer read, but their foreign key still points at the membership.
     jdbc.sql("DELETE FROM app.permission_override WHERE membership_id=:id")
         .param("id", membershipId)
         .update();
-  }
-
-  public void replaceOverrides(UUID membershipId, Map<Permission, OverrideEffect> overrides) {
-    deleteOverrides(membershipId);
-    overrides.forEach(
-        (permission, effect) ->
-            jdbc.sql(
-                    """
-                    INSERT INTO app.permission_override(membership_id,permission_code,effect)
-                    VALUES(:id,:code,:effect)
-                    """)
-                .param("id", membershipId)
-                .param("code", permission.code())
-                .param("effect", effect.name())
-                .update());
+    jdbc.sql("DELETE FROM app.workspace_membership WHERE id=:id")
+        .param("id", membershipId)
+        .update();
   }
 
   private static Member member(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
@@ -132,7 +140,8 @@ public class MemberRepository {
         rs.getObject(2, UUID.class),
         rs.getString(3),
         rs.getString(4),
-        Role.valueOf(rs.getString(5)),
-        rs.getBoolean(6));
+        rs.getObject(5, UUID.class),
+        rs.getString(6),
+        RoleKind.ofBuiltinCode(rs.getString(7)));
   }
 }

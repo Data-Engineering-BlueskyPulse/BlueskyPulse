@@ -1,6 +1,7 @@
 import { OverviewPage } from '../../features/overview/pages/OverviewPage';
+import type { ReactNode } from 'react';
 import { ActivityHoursPage } from '../../features/activity-hours/pages/ActivityHoursPage';
-import { Link, matchPath } from 'react-router';
+import { Link } from 'react-router';
 import { AuthorAnalyticsPage } from '../../features/authors/pages/AuthorAnalyticsPage';
 import { LanguageAnalyticsPage } from '../../features/languages/pages/LanguageAnalyticsPage';
 import { TopPostsPage } from '../../features/posts/pages/TopPostsPage';
@@ -8,7 +9,7 @@ import { ViewingPreferencesPage } from '../../features/preferences/pages/Viewing
 import { WatchlistActivityPage } from '../../features/watchlists/pages/WatchlistActivityPage';
 import { TopicActivityPage } from '../../features/topics/pages/TopicActivityPage';
 import { WorkspaceSettingsPage } from '../../features/workspace/pages/WorkspaceSettingsPage';
-import { MemberPermissionsPage } from '../../features/workspace/pages/MemberPermissionsPage';
+import { RolesPage } from '../../features/workspace/pages/RolesPage';
 import {
   canAccessPage,
   navigationPages,
@@ -18,23 +19,24 @@ import {
 export function AppContent({
   pathname,
   permissions,
+  footer,
 }: {
   pathname: string;
   permissions: string[];
+  footer?: ReactNode;
 }) {
   if (pathname === '/preferences')
     return <ViewingPreferencesPage permissions={permissions} />;
-  if (pathname === '/workspace/settings') return <WorkspaceSettingsPage />;
-  const memberPermissions = matchPath(
-    '/workspace/members/:membershipId/permissions',
-    pathname,
-  );
-  if (memberPermissions?.params.membershipId)
-    return (
-      <MemberPermissionsPage
-        key={memberPermissions.params.membershipId}
-        membershipId={memberPermissions.params.membershipId}
-      />
+  if (pathname === '/workspace/settings')
+    return <WorkspaceSettingsPage footer={footer} />;
+  if (pathname === '/workspace/roles')
+    return permissions.includes('permissions.read') ? (
+      <RolesPage permissions={permissions} footer={footer} />
+    ) : (
+      <section className="empty-state">
+        <h1>Access denied</h1>
+        <p>Contact your workspace admin for help.</p>
+      </section>
     );
 
   const page = navigationPages.find((item) => item.path === pathname);

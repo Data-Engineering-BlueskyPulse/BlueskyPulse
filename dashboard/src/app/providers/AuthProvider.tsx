@@ -85,6 +85,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           mutation(() => invitations.acceptInvitation(id, code)),
         update: (name, description) =>
           mutation(() => workspace.updateWorkspace(name, description)),
+        updateProfile: (displayName) =>
+          mutation(() => auth.updateProfile(displayName)),
       }}
     >
       {children}

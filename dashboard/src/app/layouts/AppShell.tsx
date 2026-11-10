@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, useLocation } from 'react-router';
 import { HealthStatus } from '../../features/health/components/HealthStatus';
 import { useAuth } from '../../features/auth/hooks/auth-context';
@@ -10,6 +10,7 @@ import { useViewingPreferences } from '../../features/preferences/hooks/preferen
 import { OnboardingPage } from '../../features/preferences/pages/OnboardingPage';
 import { pageTitle } from './navigation';
 import { InviteUserDialog } from '../../features/workspace/components/InviteUserDialog';
+import { AccountDialog } from '../../features/auth/components/AccountDialog';
 import { InvitationsVersionContext } from '../../features/workspace/hooks/invitations-version';
 
 export default function AppShell() {
@@ -36,11 +37,20 @@ function WorkspaceShell() {
   const [logoutError, setLogoutError] = useState<unknown>();
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [isInviteOpen, setIsInviteOpen] = useState(false);
+  const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [invitationsVersion, setInvitationsVersion] = useState(0);
+  const main = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (main.current) main.current.scrollTop = 0;
+  }, [location.pathname]);
   if (auth.state.status !== 'authenticated') return null;
   const { session } = auth.state;
   const permissions = session.workspace?.effective_permissions ?? [];
   const { pathname } = location;
+  const isSettingsPage =
+    pathname === '/workspace/settings' ||
+    (pathname === '/workspace/roles' &&
+      permissions.includes('permissions.read'));
   // First-time analytics readers start in setup; returning users open it on purpose.
   const needsSetup =
     preferences?.preferences === null &&
@@ -64,6 +74,14 @@ function WorkspaceShell() {
       .catch(setLogoutError)
       .finally(() => setIsSigningOut(false));
   }
+  const footer = (
+    <>
+      <HealthStatus />
+      <footer className="page-footer flex flex-wrap gap-[12px] justify-between text-muted text-[11px] p-[26px_0_0]">
+        BlueskyPulse<span>Bluesky activity analytics</span>
+      </footer>
+    </>
+  );
 
   return (
     <div className="app-shell">
@@ -104,15 +122,21 @@ function WorkspaceShell() {
                 <GearIcon />
               </NavLink>
             )}
-            <span className="avatar" aria-hidden="true">
-              {session.user.email.charAt(0).toUpperCase() || '?'}
-            </span>
-            <span className="account-name">
-              <span>{session.user.email}</span>
-              <small>
-                {session.workspace?.role === 'ADMIN' ? 'Admin' : 'User'}
-              </small>
-            </span>
+            <button
+              type="button"
+              className="account-chip"
+              onClick={() => setIsAccountOpen(true)}
+              aria-haspopup="dialog"
+              title="Your account"
+            >
+              <span className="avatar" aria-hidden="true">
+                {session.user.email.charAt(0).toUpperCase() || '?'}
+              </span>
+              <span className="account-name">
+                <span>{session.user.email}</span>
+                <small>{session.workspace?.role_name}</small>
+              </span>
+            </button>
             <button
               className="button"
               disabled={isSigningOut}
@@ -122,30 +146,42 @@ function WorkspaceShell() {
             </button>
           </div>
         </header>
-        <main id="main-content" tabIndex={-1}>
-          <FormFeedback error={logoutError} />
-          {preferences?.persistent === false && (
-            <p className="notice">
-              Browser storage is unavailable. Changes cannot be persisted across
-              page reloads.
-            </p>
-          )}
-          <InvitationsVersionContext.Provider value={invitationsVersion}>
-            <AppContent
-              pathname={location.pathname}
-              permissions={permissions}
-            />
-          </InvitationsVersionContext.Provider>
-          {isInviteOpen && (
-            <InviteUserDialog
-              onClose={() => setIsInviteOpen(false)}
-              onInvited={() => setInvitationsVersion((value) => value + 1)}
-            />
-          )}
-          <HealthStatus />
-          <footer className="page-footer flex flex-wrap gap-[12px] justify-between text-muted text-[11px] p-[26px_0_0]">
-            BlueskyPulse<span>Bluesky activity analytics</span>
-          </footer>
+        <main
+          ref={main}
+          id="main-content"
+          className={isSettingsPage ? 'app-main app-main-settings' : 'app-main'}
+          tabIndex={-1}
+        >
+          <div className="app-content">
+            <FormFeedback error={logoutError} />
+            {preferences?.persistent === false && (
+              <p className="notice">
+                Browser storage is unavailable. Changes cannot be persisted
+                across page reloads.
+              </p>
+            )}
+            <InvitationsVersionContext.Provider value={invitationsVersion}>
+              <AppContent
+                pathname={location.pathname}
+                permissions={permissions}
+                footer={isSettingsPage ? footer : undefined}
+              />
+            </InvitationsVersionContext.Provider>
+            {isInviteOpen && (
+              <InviteUserDialog
+                onClose={() => setIsInviteOpen(false)}
+                onInvited={() => setInvitationsVersion((value) => value + 1)}
+              />
+            )}
+            {isAccountOpen && (
+              <AccountDialog
+                user={session.user}
+                roleName={session.workspace?.role_name}
+                onClose={() => setIsAccountOpen(false)}
+              />
+            )}
+            {!isSettingsPage && footer}
+          </div>
         </main>
       </div>
     </div>

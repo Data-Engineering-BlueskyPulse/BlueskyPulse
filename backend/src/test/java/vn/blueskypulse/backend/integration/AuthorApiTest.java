@@ -58,13 +58,8 @@ class AuthorApiTest extends ApiTestSupport {
                 .asBoolean())
         .isTrue();
     UUID id = UUID.fromString(workspace.get("id").asText());
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'evidence.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
+    makeUser(membershipOfWorkspace(id));
+    deny(membershipOfWorkspace(id), "evidence.read");
     assertThat(
             browser
                 .call(
@@ -74,10 +69,7 @@ class AuthorApiTest extends ApiTestSupport {
                     false)
                 .statusCode())
         .isEqualTo(200);
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'analytics.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", id)
-        .update();
+    deny(membershipOfWorkspace(id), "analytics.read");
     for (String endpoint :
         new String[] {
           "meta?invalid=x", "catalogue", "ranking" + WINDOW, "series" + WINDOW + "&author_did=bad"

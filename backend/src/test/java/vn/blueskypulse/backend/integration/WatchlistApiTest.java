@@ -33,18 +33,15 @@ class WatchlistApiTest extends ApiTestSupport {
         browser.json(
             browser.call("GET", "/analytics/watchlists/ai/evidence" + WINDOW, null, false));
     assertThat(evidence.at("/data/total").asLong()).isEqualTo(2);
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE workspace_id=:id")
-        .param("id", java.util.UUID.fromString(workspace.get("id").asText()))
-        .update();
+    makeUser(membershipOfWorkspace(java.util.UUID.fromString(workspace.get("id").asText())));
     assertThat(
             browser
                 .call("GET", "/analytics/watchlists/ai/series" + WINDOW, null, false)
                 .statusCode())
         .isEqualTo(200);
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'watchlists.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", java.util.UUID.fromString(workspace.get("id").asText()))
-        .update();
+    deny(
+        membershipOfWorkspace(java.util.UUID.fromString(workspace.get("id").asText())),
+        "watchlists.read");
     assertThat(
             browser
                 .call("GET", "/analytics/watchlists/ai/series" + WINDOW, null, false)
@@ -76,13 +73,10 @@ class WatchlistApiTest extends ApiTestSupport {
                     false)
                 .statusCode())
         .isEqualTo(400);
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE workspace_id=:id")
-        .param("id", java.util.UUID.fromString(workspace.get("id").asText()))
-        .update();
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'evidence.read','DENY' FROM app.workspace_membership WHERE workspace_id=:id")
-        .param("id", java.util.UUID.fromString(workspace.get("id").asText()))
-        .update();
+    makeUser(membershipOfWorkspace(java.util.UUID.fromString(workspace.get("id").asText())));
+    deny(
+        membershipOfWorkspace(java.util.UUID.fromString(workspace.get("id").asText())),
+        "evidence.read");
     assertThat(
             browser
                 .call("GET", "/analytics/watchlists/ai/evidence" + WINDOW, null, false)

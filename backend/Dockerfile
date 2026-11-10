@@ -15,6 +15,7 @@ FROM source AS build
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -Daether.connector.connectTimeout=30000 -Daether.connector.requestTimeout=60000 -DskipTests package
 
 FROM eclipse-temurin:21-jre@sha256:0b99b3376fbb50dbf9c0af8535fdd5b8eb0d3fdfc8b1e4967f383b6919f6901a AS runtime
+ENV SERVER_PORT=8080
 RUN groupadd --gid 10001 app && useradd --uid 10001 --gid app --no-create-home app
 WORKDIR /app
 COPY --from=build --chown=app:app /build/target/blueskypulse-backend.jar ./app.jar

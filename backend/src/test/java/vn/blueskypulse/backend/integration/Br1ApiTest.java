@@ -41,13 +41,8 @@ class Br1ApiTest extends ApiTestSupport {
     b.account();
     b.create();
     var user = b.json(b.call("GET", "/auth/me", null, false)).at("/user/id").asText();
-    jdbc.sql("UPDATE app.workspace_membership SET role='USER' WHERE user_id=:id")
-        .param("id", java.util.UUID.fromString(user))
-        .update();
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'evidence.read','DENY' FROM app.workspace_membership WHERE user_id=:id")
-        .param("id", java.util.UUID.fromString(user))
-        .update();
+    makeUser(membershipOfUser(java.util.UUID.fromString(user)));
+    deny(membershipOfUser(java.util.UUID.fromString(user)), "evidence.read");
     assertThat(
             b.call("GET", "/analytics/br1/series" + query + "&labels=tech", null, false)
                 .statusCode())
@@ -56,10 +51,7 @@ class Br1ApiTest extends ApiTestSupport {
             b.call("GET", "/analytics/br1/evidence" + query + "&label=tech", null, false)
                 .statusCode())
         .isEqualTo(403);
-    jdbc.sql(
-            "INSERT INTO app.permission_override(membership_id,permission_code,effect) SELECT id,'analytics.read','DENY' FROM app.workspace_membership WHERE user_id=:id")
-        .param("id", java.util.UUID.fromString(user))
-        .update();
+    deny(membershipOfUser(java.util.UUID.fromString(user)), "analytics.read");
     assertThat(b.call("GET", "/analytics/meta", null, false).statusCode()).isEqualTo(403);
   }
 }

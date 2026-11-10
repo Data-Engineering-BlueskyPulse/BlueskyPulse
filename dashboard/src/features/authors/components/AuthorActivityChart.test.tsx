@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '../../../test/select';
 import { expect, it } from 'vitest';
 import { AuthorActivityChart } from './AuthorActivityChart';
 it('shows additive counts only with clipped UTC and repeated local-hour labels', async () => {
@@ -36,7 +37,9 @@ it('shows additive counts only with clipped UTC and repeated local-hour labels',
     />,
   );
   const selector = screen.getByRole('combobox', { name: 'Activity metric' });
-  expect(selector.querySelectorAll('option')).toHaveLength(2);
+  await userEvent.click(selector);
+  expect(screen.getAllByRole('option')).toHaveLength(2);
+  await userEvent.keyboard('{Escape}');
   const table = screen.getByRole('table', { name: 'Author hourly activity' });
   expect(table).toHaveTextContent('EDT');
   expect(table).toHaveTextContent('EST');
@@ -49,7 +52,7 @@ it('shows additive counts only with clipped UTC and repeated local-hour labels',
         .querySelectorAll('text'),
     ].at(-1),
   ).toHaveTextContent('01:00 EST');
-  await userEvent.selectOptions(selector, 'interaction_count');
+  await chooseOption(userEvent, selector, 'Interactions received');
   expect(
     screen.getByRole('img', { name: 'Interactions received by hour' }),
   ).toBeVisible();

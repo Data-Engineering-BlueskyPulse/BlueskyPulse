@@ -1,6 +1,8 @@
 export type Membership = {
   id: string;
-  role: 'ADMIN' | 'USER';
+  role: 'ADMIN' | 'USER' | 'CUSTOM';
+  role_id: string;
+  role_name: string;
   effective_permissions: string[];
 };
 export type User = { id: string; email: string; display_name: string };

@@ -11,10 +11,14 @@ class PermissionPolicyTest {
   final PermissionPolicy policy = new PermissionPolicy();
 
   @Test
-  void defaultsAndAdminOverrides() {
-    assertThat(policy.effective(Role.ADMIN, Map.of(WORKSPACE_READ, OverrideEffect.DENY)))
-        .hasSize(16);
-    assertThat(policy.effective(Role.USER, Map.of()))
+  void adminAlwaysHasEverythingWhateverIsStored() {
+    assertThat(policy.effective(RoleKind.ADMIN, Set.of())).hasSize(16);
+    assertThat(policy.effective(RoleKind.ADMIN, EnumSet.of(ANALYTICS_READ))).hasSize(16);
+  }
+
+  @Test
+  void userAndCustomRolesGetOnlyWhatTheyStore() {
+    assertThat(policy.effective(RoleKind.USER, USER_DEFAULTS))
         .containsExactlyInAnyOrder(
             ANALYTICS_READ,
             EVIDENCE_READ,
@@ -22,48 +26,48 @@ class PermissionPolicyTest {
             TOPICS_READ,
             HASHTAGS_READ,
             WATCHLISTS_READ);
+    assertThat(policy.effective(RoleKind.CUSTOM, EnumSet.of(EVIDENCE_READ)))
+        .containsExactly(EVIDENCE_READ);
+    assertThat(policy.effective(RoleKind.CUSTOM, Set.of())).isEmpty();
   }
 
   @Test
-  void userCannotGrantPrivilegeAndManageNeedsRead() {
-    var p =
-        policy.effective(
-            Role.USER,
-            Map.of(
-                PERMISSIONS_READ,
-                OverrideEffect.ALLOW,
-                PERMISSIONS_MANAGE,
-                OverrideEffect.ALLOW,
-                TOPICS_MANAGE,
-                OverrideEffect.ALLOW,
-                TOPICS_READ,
-                OverrideEffect.DENY,
-                WORKSPACE_UPDATE,
-                OverrideEffect.ALLOW));
-    assertThat(p)
-        .contains(WORKSPACE_UPDATE)
-        .doesNotContain(PERMISSIONS_READ, PERMISSIONS_MANAGE, TOPICS_MANAGE, TOPICS_READ);
+  void nonAdminRolesNeverHoldAdminOnlyActionsEvenIfStored() {
+    var everything = EnumSet.allOf(Permission.class);
+    assertThat(policy.effective(RoleKind.CUSTOM, everything))
+        .doesNotContainAnyElementsOf(ADMIN_ONLY)
+        .hasSize(10);
+    assertThat(policy.effective(RoleKind.USER, everything)).doesNotContainAnyElementsOf(ADMIN_ONLY);
   }
 
   @Test
-  void userNeverHoldsAdminOnlyActionsEvenWhenAllowed() {
-    var allowAll = new EnumMap<Permission, OverrideEffect>(Permission.class);
-    for (var permission : Permission.values()) allowAll.put(permission, OverrideEffect.ALLOW);
-    assertThat(policy.effective(Role.USER, allowAll)).doesNotContainAnyElementsOf(ADMIN_ONLY);
-    assertThat(policy.isOverridable(MEMBERS_INVITE)).isFalse();
-    assertThat(policy.isOverridable(EVIDENCE_READ)).isTrue();
-    assertThat(Arrays.stream(Permission.values()).filter(policy::isOverridable)).hasSize(10);
+  void assignableActionsAreExactlyTheNonAdminOnes() {
+    assertThat(Arrays.stream(Permission.values()).filter(policy::isAssignable)).hasSize(10);
+    assertThat(policy.isAssignable(MEMBERS_INVITE)).isFalse();
+    assertThat(policy.isAssignable(PERMISSIONS_MANAGE)).isFalse();
+    assertThat(policy.isAssignable(EVIDENCE_READ)).isTrue();
   }
 
   @Test
-  void everyDependentActionDropsWithoutItsRead() {
+  void everyManagementActionDropsWithoutItsReadAction() {
     REQUIRED_READ.forEach(
         (action, read) -> {
-          if (!policy.isOverridable(action)) return;
-          var effective =
-              policy.effective(
-                  Role.USER, Map.of(action, OverrideEffect.ALLOW, read, OverrideEffect.DENY));
-          assertThat(effective).as(action.code()).doesNotContain(action);
+          if (!policy.isAssignable(action)) return;
+          var stored = EnumSet.allOf(Permission.class);
+          stored.remove(read);
+          assertThat(policy.effective(RoleKind.CUSTOM, stored))
+              .as(action.code())
+              .doesNotContain(action);
+          assertThat(policy.effective(RoleKind.CUSTOM, EnumSet.of(read, action)))
+              .as(action.code())
+              .contains(action);
         });
+  }
+
+  @Test
+  void aWorkspaceNeverLosesTheRulesThatProtectItsOwnAdministration() {
+    assertThat(ACTIONS_WITHOUT_FEATURE)
+        .containsExactlyInAnyOrder(TOPICS_MANAGE, HASHTAGS_MANAGE, WATCHLISTS_MANAGE);
+    assertThat(USER_DEFAULTS).doesNotContainAnyElementsOf(ADMIN_ONLY);
   }
 }
