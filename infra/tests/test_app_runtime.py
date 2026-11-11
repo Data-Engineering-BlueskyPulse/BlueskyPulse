@@ -117,15 +117,21 @@ class LauncherTest(unittest.TestCase):
             self.assertEqual(env["PLAIN"], "value")
             self.assertFalse(marker.exists())
 
-    def test_local_defaults_and_legacy_url_mapping(self):
-        for configured in (None, "jdbc:postgresql://db:5432/bluesky?currentSchema=app"):
-            with self.subTest(configured=configured):
-                source = {} if configured is None else {"APP_DB_URL": configured}
-                env = self.runtime.local_backend_environment(source)
-                self.assertEqual(env["SERVER_PORT"], "8081")
-                self.assertEqual(env["SERVER_ADDRESS"], "127.0.0.1")
-                self.assertEqual(env["APP_ANALYTICS_MODE"], "fixture")
-                self.assertEqual(env["APP_DB_URL"], "jdbc:postgresql://localhost:5432/bluesky?currentSchema=app")
+    def test_local_defaults(self):
+        env = self.runtime.local_backend_environment({})
+        self.assertEqual(env["SERVER_PORT"], "8081")
+        self.assertEqual(env["SERVER_ADDRESS"], "127.0.0.1")
+        # The backend's own default (live) applies unless a mode is set.
+        self.assertNotIn("APP_ANALYTICS_MODE", env)
+        self.assertEqual(env["APP_DB_URL"], "jdbc:postgresql://localhost:5432/bluesky?currentSchema=app")
+
+    def test_legacy_docker_db_url_maps_to_localhost(self):
+        env = self.runtime.local_backend_environment({"APP_DB_URL": "jdbc:postgresql://db:5432/bluesky?currentSchema=app"})
+        self.assertEqual(env["APP_DB_URL"], "jdbc:postgresql://localhost:5432/bluesky?currentSchema=app")
+
+    def test_explicit_fixture_mode_is_preserved(self):
+        env = self.runtime.local_backend_environment({"APP_ANALYTICS_MODE": "fixture"})
+        self.assertEqual(env["APP_ANALYTICS_MODE"], "fixture")
 
     def test_custom_database_url_and_port_are_preserved(self):
         env = self.runtime.local_backend_environment({"APP_DB_URL": "jdbc:postgresql://custom/db", "APP_BACKEND_PORT": "9000"})

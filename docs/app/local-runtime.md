@@ -15,7 +15,7 @@ docker compose --env-file .env -f infra/docker-compose.app.yml ps
 
 Open <http://localhost:3000>. Register, sign in, create a workspace, then save or skip onboarding preferences. The creator has the workspace Admin role. New accounts get their own workspace; invitations (email + one-time code, shown once to the inviting Admin) and member administration are in Workspace settings; no email is sent.
 
-The helper starts shared infra PostgreSQL before the two app containers. The root `compose.yml` includes this app configuration under project `blueskyapp`; direct `docker compose up -d --build --wait` requires PostgreSQL and its network to be running first.
+The helper starts shared infra PostgreSQL before the two app containers. The root `compose.yml` only includes this app configuration under project `blueskyapp`; direct `docker compose up -d --build --wait` requires PostgreSQL and its network to be running first.
 
 | Service | Access | Purpose |
 | --- | --- | --- |
@@ -39,9 +39,11 @@ Frontend failures usually involve static delivery/proxying; backend logs show AP
 
 ## 4. Understand fixture and live mode
 
-`APP_ANALYTICS_MODE=fixture` serves labelled synthetic datasets. Fixed fixture windows do not follow the current date. Different pages/panels can have different fixture IDs and counts; do not sum them into a global total. The app Compose defaults to fixture mode unless overridden by root configuration.
+`APP_ANALYTICS_MODE=live` is the default. The Docker backend reads ClickHouse through `APP_CLICKHOUSE_DOCKER_URL` (native backend: `APP_CLICKHOUSE_URL`) with the read-only `APP_CLICKHOUSE_*` account; with no URL, analytics pages report the source as not connected. Live numbers only exist for what the pipeline has written; the app never starts collection or processing.
 
-`APP_ANALYTICS_MODE=live` currently reports unavailable analytics sources. It does not connect the app to ClickHouse or start data collection. After changing app configuration, recreate only the backend so it receives the new environment:
+`APP_ANALYTICS_MODE=fixture` serves labelled synthetic datasets, used by tests and browser suites. Fixed fixture windows do not follow the current date. Different pages/panels can have different fixture IDs and counts; do not sum them into a global total.
+
+After changing app configuration, recreate only the backend so it receives the new environment:
 
 ```sh
 docker compose --env-file .env -f infra/docker-compose.app.yml up -d --no-deps --build --wait backend
@@ -69,7 +71,7 @@ docker compose --env-file .env -f infra/docker-compose.yml ps
 docker compose --env-file .env -f infra/docker-compose.yml logs --tail 100 processing collector clickhouse
 ```
 
-These commands do not launch jobs. Container Up does not mean a collector, Spark stream or enrichment worker is executing. Data-source ownership, replay/backfill and coverage reconciliation remain separate work; do not infer that the dashboard is using those live tables.
+These commands do not launch jobs. Container Up does not mean a collector, Spark stream or enrichment worker is executing; live dashboard pages only reflect data those jobs have written to ClickHouse. Replay/backfill and coverage reconciliation remain separate work.
 
 ## 7. Independent native/Docker modes
 

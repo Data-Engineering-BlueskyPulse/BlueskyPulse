@@ -205,7 +205,7 @@ docker compose --env-file .env -f infra/docker-compose.app.yml ps
 
 Thông tin đăng nhập DB phải khớp PostgreSQL đang chạy; network dùng `APP_INFRA_NETWORK` (mặc định `infra_default`). App không yêu cầu Java/Node trên host khi chạy Docker.
 
-`APP_ANALYTICS_MODE=fixture` hiển thị dữ liệu mẫu có nhãn. Chế độ `live` hiện báo nguồn analytics chưa kết nối; chạy pipeline không tự nối dashboard với ClickHouse.
+`APP_ANALYTICS_MODE=live` (mặc định) cho backend đọc ClickHouse khi `APP_CLICKHOUSE_DOCKER_URL` (backend Docker) hoặc `APP_CLICKHOUSE_URL` (backend native) được đặt; nếu để trống, trang analytics báo nguồn chưa kết nối. Số liệu chỉ có khi pipeline đã ghi dữ liệu. `APP_ANALYTICS_MODE=fixture` hiển thị dữ liệu mẫu có nhãn, dùng cho test/e2e.
 
 ### Cập nhật, xem log và dừng app
 

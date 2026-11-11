@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
+# Older .env files point the native backend at the Docker host name.
 LEGACY_DB_URL = "jdbc:postgresql://db:5432/bluesky?currentSchema=app"
 LOCAL_DB_URL = "jdbc:postgresql://localhost:5432/bluesky?currentSchema=app"
 
@@ -61,7 +62,6 @@ def local_backend_environment(source):
         env["APP_DB_URL"] = LOCAL_DB_URL
     env["SERVER_PORT"] = env.get("APP_BACKEND_PORT", "8081")
     env["SERVER_ADDRESS"] = env.get("APP_SERVER_ADDRESS", "127.0.0.1")
-    env.setdefault("APP_ANALYTICS_MODE", "fixture")
     return env
 
 

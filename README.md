@@ -62,9 +62,9 @@ To start both app and the preserved data infrastructure in their own groups with
 
 Project **infra** contains Kafka, ClickHouse, pipeline PostgreSQL and optional collector/processing/Kafka UI tools. Kafka UI: http://localhost:8080; ClickHouse HTTP: http://localhost:8123. The tooling containers are shells (sleep infinity), not automatically active collectors/streams. No replay/backfill is performed by startup.
 
-The dashboard currently shows marked BR1 fixture data. It does not yet read the shared live ClickHouse source. Data-source isolation/live integration remains the next data milestone.
+In the default `live` mode the backend reads ClickHouse once `APP_CLICKHOUSE_URL` / `APP_CLICKHOUSE_DOCKER_URL` is set (see `.env.example`); `fixture` mode serves marked synthetic data for tests and demos.
 
-See [runtime/flow/log guide](infra/README.md), [latest split verification](docs/features/03b-split-runtime/verification.md), backend/ and dashboard/. Prior single-container/H2 documentation is superseded by this split runtime. Existing H2 backups/volumes and infra checkpoints are preserved.
+See [runtime/flow/log guide](infra/README.md), [app verification](docs/app/verification.md), backend/ and dashboard/. Prior single-container/H2 documentation is superseded by this split runtime. Existing H2 backups/volumes and infra checkpoints are preserved.
 
 
 ## Current application team guide

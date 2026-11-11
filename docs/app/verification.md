@@ -17,7 +17,7 @@ python3 infra/scripts/verify_app.py --suite browser
 
 `checks` runs Python tooling contracts, workflow lint, frontend format/lint/typecheck/tests/build, real-PostgreSQL backend formatting/tests and runtime image builds. `browser` builds runtime images and runs browser acceptance; app/tooling checks are explicitly skipped. Only `full` covers both. Current observed counts appear in reports; building a test target is not executing its tests.
 
-Full browser order is Preferences, Preferences failures, Top posts, Watchlist, Languages, Authors, Activity hours, Overview and Collaboration. Suites run serially because their coordinators change test-only permissions/source modes and perform restart/DB-outage checks. The standalone topic-activity and viewport-scroll scripts are not currently included in this runner; a full verifier PASS does not cover those scripts.
+Full browser order is Preferences, Preferences failures, Top posts, Watchlist, Languages, Authors, Activity hours, Overview and Collaboration. Suites run serially because their coordinators change test-only permissions/source modes and perform restart/DB-outage checks. Every script in `dashboard/e2e/` belongs to one of these suites. Browser suites run with `APP_ANALYTICS_MODE=fixture` set explicitly in the test Compose file.
 
 For an explicit local Docker socket/config and result path:
 

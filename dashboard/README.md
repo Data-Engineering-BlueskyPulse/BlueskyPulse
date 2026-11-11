@@ -53,7 +53,7 @@ docker buildx build --load --target test -t bluesky-frontend:test dashboard
 
 Source follows app/providers/router/layouts, feature modules, shared components and lib/http.ts. Navy-black tokens apply to auth, workspace and analytical views. BR1 fixture metrics/evidence are marked synthetic; other BR routes remain placeholders. Same-origin session cookies, memory-only CSRF and server authorization remain in place.
 
-Optional dev: Node22.12+, npm ci then npm run dev. The dev server alone does not include API/pipeline. Runtime/browser verification is infra/tests/test_split_runtime.py with dashboard/e2e/split-runtime.mjs.
+Optional dev: Node22.12+, npm ci then npm run dev. The dev server alone does not include API/pipeline. Runtime/browser verification is `python3 infra/scripts/verify_app.py` (see docs/app/verification.md).
 
 ## Bổ sung: format và kiểm tra code — 07/11/2026
 
@@ -106,7 +106,6 @@ Shared components accept presentation data and callbacks; they do not import fea
 
 Backend `/analytics/br1/...` URLs and the wire capability `br1` remain compatible at the HTTP adapter. The application-facing capability is `post_volume`. BR1–BR6 remain documentation/query-contract references; they are absent from user-facing navigation and component names. Do not create empty modules or generic chart frameworks for unimplemented screens. Future feature directories should use product concepts such as watchlists, posts, languages, activity and authors.
 
-The topic activity browser script is `dashboard/e2e/topic-activity.mjs`; historical reports and artifact paths remain preserved.
 
 ## Watchlist analytics source — Feature05 (implementation)
 

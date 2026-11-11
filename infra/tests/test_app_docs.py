@@ -37,9 +37,6 @@ class AppDocsTest(unittest.TestCase):
         self.assertIn("-f infra/docker-compose.app.yml", runtime)
         self.assertIn("localhost:3000", runtime)
         self.assertIn("python3 infra/scripts/verify_app.py --suite full", verification)
-        self.assertIn(
-            "not", (ROOT / "docs/app/milestone-1-status.md").read_text().lower()
-        )
 
 
 if __name__ == "__main__":

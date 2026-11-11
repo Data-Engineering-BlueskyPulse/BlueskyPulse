@@ -8,7 +8,7 @@ Run every command from the repository root. PostgreSQL always runs in the existi
 | `APP_FRONTEND_PORT` | `5173` | Native Vite port |
 | `DASHBOARD_PORT` | `3000` | Docker Nginx port |
 | `APP_DB_URL`, `APP_DB_DOCKER_URL`, `APP_DB_USERNAME`, `APP_DB_PASSWORD` | infra PostgreSQL | Native backend uses `APP_DB_URL` (127.0.0.1); Docker backend uses `APP_DB_DOCKER_URL` (`postgres` hostname) |
-| `APP_ANALYTICS_MODE` | `fixture` | Labelled synthetic data; `live` only reports unavailable sources |
+| `APP_ANALYTICS_MODE` | `live` | Reads ClickHouse via `APP_CLICKHOUSE_URL` (native) / `APP_CLICKHOUSE_DOCKER_URL` (Docker); empty URL reports the source as not connected. `fixture` serves labelled synthetic data |
 
 Start PostgreSQL once, in either setup:
 
@@ -42,11 +42,11 @@ Health checks and packaging:
 ```sh
 curl --fail http://127.0.0.1:8081/api/v1/health              # backend process is up
 curl --fail http://127.0.0.1:8081/actuator/health/readiness  # backend reaches PostgreSQL
-cd backend && env -u APP_DB_URL -u APP_DB_USERNAME -u APP_DB_PASSWORD mvn package   # tests on H2 + target/blueskypulse-backend.jar
+cd backend && mvn -DskipTests package                       # target/blueskypulse-backend.jar
 cd dashboard && npm run build                                # production bundle in dashboard/dist
 ```
 
-Clearing the three `APP_DB_*` variables keeps Maven tests on in-memory H2 instead of your running database. IDE run configuration for `vn.blueskypulse.backend.BlueskyPulseApplication`: `APP_DB_URL=jdbc:postgresql://127.0.0.1:5432/bluesky?currentSchema=app`, the infra DB credentials, `APP_ANALYTICS_MODE=fixture`, `SERVER_PORT=8081`, `SERVER_ADDRESS=127.0.0.1`, `APP_SESSION_COOKIE_SECURE=false`.
+Backend tests run on PostgreSQL; run them through the isolated verifier (`python3 infra/scripts/verify_app.py --suite checks`, see [verification.md](verification.md)) rather than against your development database. IDE run configuration for `vn.blueskypulse.backend.BlueskyPulseApplication`: `APP_DB_URL=jdbc:postgresql://127.0.0.1:5432/bluesky?currentSchema=app`, the infra DB credentials, `APP_ANALYTICS_MODE=live` with the `APP_CLICKHOUSE_*` values (or `fixture` for synthetic data), `SERVER_PORT=8081`, `SERVER_ADDRESS=127.0.0.1`, `APP_SESSION_COOKIE_SECURE=false`.
 
 ## 2. Docker backend and frontend (Compose project `blueskyapp`)
 

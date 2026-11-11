@@ -8,8 +8,8 @@ Source reference: collaboration committed at `2070a24`; the current working tree
 | Workspace | One workspace per user; creator is Admin; member administration and invitations | Multi-workspace membership remains future work. App analytics does not require a dedicated per-user collector. |
 | Roles | Admin/User labels, policy/storage and effective action enforcement | Member list, invitations (email + one-time code), role change and workspace roles are implemented (Features 13-14). Roles: built-in Admin (fixed, all 16 actions) and User (editable, Reset to Default) plus custom roles; custom roles cannot hold `members.*` or `permissions.*`. Audit history, email delivery and multi-workspace membership are not. |
 | Preferences | Onboarding, selected topics/languages/timezone and saved personal view | Viewing settings are not shared pipeline configuration. |
-| Topic/watchlist analytics | Fixture trends, raw counts and permission-gated evidence | Live adapters are unavailable; mentions are new matching post activity, not stock or keyword-hit totals. |
-| Top posts | Weighted received engagement ranking and detail | Self-engagement retained; evidence restrictions enforced. Live serving is future work. |
+| Topic/watchlist analytics | Trends, raw counts and permission-gated evidence from ClickHouse (live) or labelled fixtures | Mentions are new matching post activity, not stock or keyword-hit totals. |
+| Top posts | Weighted received engagement ranking and detail | Self-engagement retained; evidence restrictions enforced. |
 | Languages | Comparison, raw denominators and activity | Unknown/null/unsupported scope remain meaningful; no unsupported topic+hashtag filtering. |
 | Authors | Recipient ranking and selected-author activity | Self-engagement excluded, distinct actors over the window; no invented actor profile fetch. |
 | Activity hours | Coverage-aware heatmap, rankings and occurrences | Fixture coverage only. Real pending/observed coverage must come from milestone2. |
@@ -24,7 +24,7 @@ Each feature must pass the user's IMPLEMENT → SIMPLIFY → TEST → COMMIT app
 
 ## Milestone 2 and later
 
-Connect backend adapters to actual ClickHouse/query contracts, reconcile fixture-independent numbers against real data, provide real source freshness/coverage/pending/application signals, and adjust API/UI based on those observed contracts. Collector/processing/checkpoint changes require their own owners and scoped tests. Do not rebuild rollups, replay or backfill as part of application verification.
+Reconcile live ClickHouse numbers against real data, provide real source freshness/coverage/pending/application signals, and adjust API/UI based on those observed contracts. Collector/processing/checkpoint changes require their own owners and scoped tests. Do not rebuild rollups, replay or backfill as part of application verification.
 
 Additional configuration-management UI and extensions to collaboration require their own requirements and approval. This document does not mark every historical roadmap checkbox complete.
 

@@ -37,7 +37,7 @@ services:
       APP_DB_URL: ${APP_DB_DOCKER_URL:-jdbc:postgresql://postgres:5432/bluesky?currentSchema=app}
       APP_DB_USERNAME: ${APP_DB_USERNAME:-bluesky}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:-bluesky}
-      APP_ANALYTICS_MODE: ${APP_ANALYTICS_MODE:-fixture}
+      APP_ANALYTICS_MODE: ${APP_ANALYTICS_MODE:-live}
       APP_CLICKHOUSE_URL: ${APP_CLICKHOUSE_DOCKER_URL:-}
       APP_CLICKHOUSE_DB: ${APP_CLICKHOUSE_DB:-bluesky}
       APP_CLICKHOUSE_USER: ${APP_CLICKHOUSE_USER:-}

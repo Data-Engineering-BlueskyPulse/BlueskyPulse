@@ -6,3 +6,5 @@ dist
 coverage
 .cache
 *.log
+e2e
+*.md
