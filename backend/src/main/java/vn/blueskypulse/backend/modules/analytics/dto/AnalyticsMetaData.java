@@ -26,6 +26,4 @@ public record AnalyticsMetaData(
       boolean languages,
       boolean authors,
       boolean activity_hours) {}
-
-  public record Bounds(Instant from, Instant to) {}
 }

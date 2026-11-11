@@ -57,7 +57,6 @@ public class AnalyticsMetaService {
                 "Asia/Ho_Chi_Minh",
                 10)
             : null;
-    var bounds = available ? new Bounds(descriptor.from(), descriptor.to()) : null;
     var data =
         new AnalyticsMetaData(
             available,
@@ -74,7 +73,7 @@ public class AnalyticsMetaService {
                 authors.describe().available(),
                 activityHours.describe().available()),
             defaults,
-            bounds);
-    return new AnalyticsEnvelope<>(data, br1.meta(membership.id(), null));
+            descriptor.bounds());
+    return new AnalyticsEnvelope<>(data, br1.meta(membership.id()));
   }
 }

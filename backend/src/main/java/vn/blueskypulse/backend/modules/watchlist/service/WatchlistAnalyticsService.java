@@ -17,25 +17,18 @@ public class WatchlistAnalyticsService {
   private final WatchlistDataSource source;
   private final AnalyticsSettings settings;
   private final WorkspaceAccess access;
-  private final Clock clock;
 
   public WatchlistAnalyticsService(
-      AnalyticsSettings settings,
-      WorkspaceAccess access,
-      ObjectMapper mapper,
-      Clock clock,
-      LiveAnalytics live) {
+      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
-    this.clock = clock;
     source =
         settings.source(
             () -> new FixtureWatchlistDataSource(mapper),
-            () -> new ClickHouseWatchlistDataSource(live),
-            UnavailableWatchlistDataSource::new);
+            () -> new ClickHouseWatchlistDataSource(live));
   }
 
-  public Descriptor describe() {
+  public SourceDescriptor describe() {
     return source.describe();
   }
 
@@ -67,7 +60,7 @@ public class WatchlistAnalyticsService {
                         .effective_permissions()
                         .contains(Permission.EVIDENCE_READ.code())),
             defaults,
-            descriptor.available() ? new Bounds(descriptor.from(), descriptor.to()) : null);
+            descriptor.bounds());
     return new AnalyticsEnvelope<>(data, meta(membership.id(), null));
   }
 
@@ -95,20 +88,6 @@ public class WatchlistAnalyticsService {
   }
 
   private AnalyticsMeta meta(UUID workspace, AnalyticsWindow window) {
-    return new AnalyticsMeta(
-        workspace,
-        settings.mode(),
-        describe().fixture_id(),
-        window == null
-            ? null
-            : new AnalyticsMeta.Window(
-                window.from(), window.to(), window.timezone(), window.bucket()),
-        "post_mention",
-        clock.instant(),
-        new AnalyticsMeta.Coverage(settings.coverageOf(describe().available()), List.of()),
-        null,
-        null,
-        null,
-        null);
+    return settings.meta(workspace, describe(), window, "post_mention");
   }
 }

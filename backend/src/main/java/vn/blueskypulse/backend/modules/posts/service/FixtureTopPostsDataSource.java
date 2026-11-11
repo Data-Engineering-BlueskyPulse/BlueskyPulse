@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.*;
 import org.springframework.core.io.ClassPathResource;
 import vn.blueskypulse.backend.common.exception.ApiException;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.posts.dto.TopPostsDtos.*;
 
 public final class FixtureTopPostsDataSource implements TopPostsDataSource {
@@ -52,8 +53,8 @@ public final class FixtureTopPostsDataSource implements TopPostsDataSource {
     }
   }
 
-  public Descriptor describe() {
-    return new Descriptor(true, dataset.id(), dataset.from(), dataset.to());
+  public SourceDescriptor describe() {
+    return new SourceDescriptor(true, dataset.id(), dataset.from(), dataset.to());
   }
 
   public Catalogue catalogue() {

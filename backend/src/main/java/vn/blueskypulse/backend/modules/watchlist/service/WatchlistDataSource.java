@@ -1,10 +1,11 @@
 package vn.blueskypulse.backend.modules.watchlist.service;
 
 import java.util.List;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.watchlist.dto.WatchlistAnalyticsDtos.*;
 
 public interface WatchlistDataSource {
-  Descriptor describe();
+  SourceDescriptor describe();
 
   List<Watchlist> catalogue();
 

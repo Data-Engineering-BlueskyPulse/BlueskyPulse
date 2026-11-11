@@ -29,10 +29,6 @@ public enum Permission {
     return code;
   }
 
-  public static Permission fromCode(String code) {
-    return find(code).orElseThrow(() -> new IllegalArgumentException("Unknown permission"));
-  }
-
   public static Optional<Permission> find(String code) {
     for (var p : values()) if (p.code.equals(code)) return Optional.of(p);
     return Optional.empty();

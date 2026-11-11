@@ -26,8 +26,7 @@ public class AuthController {
   }
 
   @GetMapping("/csrf")
-  public CsrfDto csrf(CsrfToken token, HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+  public CsrfDto csrf(CsrfToken token) {
     return new CsrfDto(token.getToken(), token.getHeaderName());
   }
 
@@ -40,22 +39,19 @@ public class AuthController {
   @PostMapping("/login")
   public SessionDto login(
       @RequestBody Login body, HttpServletRequest request, HttpServletResponse response) {
-    return session(auth.login(body.email(), body.password(), request, response), response);
+    return session(auth.login(body.email(), body.password(), request, response));
   }
 
   @GetMapping("/me")
-  public SessionDto me(
-      @AuthenticationPrincipal SessionPrincipal principal, HttpServletResponse response) {
-    return session(principal, response);
+  public SessionDto me(@AuthenticationPrincipal SessionPrincipal principal) {
+    return session(principal);
   }
 
   @PutMapping("/me")
   public SessionDto updateMe(
-      @AuthenticationPrincipal SessionPrincipal principal,
-      @RequestBody UpdateProfile body,
-      HttpServletResponse response) {
+      @AuthenticationPrincipal SessionPrincipal principal, @RequestBody UpdateProfile body) {
     accounts.updateDisplayName(principal.id(), body.display_name());
-    return session(principal, response);
+    return session(principal);
   }
 
   @PostMapping("/logout")
@@ -64,8 +60,7 @@ public class AuthController {
     auth.logout(request, response);
   }
 
-  private SessionDto session(SessionPrincipal principal, HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+  private SessionDto session(SessionPrincipal principal) {
     return new SessionDto(
         accounts.getUser(principal.id()), access.membership(principal.id()).orElse(null));
   }

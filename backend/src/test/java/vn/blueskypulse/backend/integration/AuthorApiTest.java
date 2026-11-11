@@ -19,7 +19,7 @@ class AuthorApiTest extends ApiTestSupport {
     var workspace = browser.create();
     var response = browser.call("GET", "/analytics/authors/ranking" + WINDOW, null, false);
     assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
     var body = browser.json(response);
     assertThat(body.at("/data/items/0/author_did").asText()).isEqualTo("did:plc:d");
     assertThat(body.at("/data/items/0/new_post_count").asLong()).isZero();

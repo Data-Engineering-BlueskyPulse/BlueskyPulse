@@ -12,6 +12,7 @@ import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveLabels;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.SourceBounds;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.TimeBucket;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.watchlist.dto.WatchlistAnalyticsDtos.*;
 
 /** New mentions per watchlist from the watchlist rollups; mentions are counted, never retracted. */
@@ -27,11 +28,8 @@ public class ClickHouseWatchlistDataSource implements WatchlistDataSource {
   }
 
   @Override
-  public Descriptor describe() {
-    return bounds
-        .current()
-        .map(range -> new Descriptor(true, null, range.from(), range.to()))
-        .orElseGet(() -> new Descriptor(false, null, null, null));
+  public SourceDescriptor describe() {
+    return bounds.describe();
   }
 
   @Override

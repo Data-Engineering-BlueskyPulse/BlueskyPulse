@@ -2,13 +2,10 @@ package vn.blueskypulse.backend.modules.authors.dto;
 
 import java.time.Instant;
 import java.util.List;
+import vn.blueskypulse.backend.modules.analytics.dto.Bounds;
 
 public final class AuthorAnalyticsDtos {
   private AuthorAnalyticsDtos() {}
-
-  public record Descriptor(boolean available, String fixture_id, Instant from, Instant to) {}
-
-  public record Bounds(Instant from, Instant to) {}
 
   public record Defaults(
       String topic_id, Instant from, Instant to, String timezone, String metric, int top_n) {}

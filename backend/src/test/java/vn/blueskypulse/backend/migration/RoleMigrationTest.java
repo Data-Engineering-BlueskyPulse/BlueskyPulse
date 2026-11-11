@@ -7,22 +7,48 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
+import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** Runs V1+V2 with real-looking data, then V3, on a private in-memory database. */
+/**
+ * Runs V1+V2 with real-looking data, then V3, on a private database so the shared test schema is
+ * left alone.
+ */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class RoleMigrationTest {
-  private static final String URL =
-      "jdbc:h2:mem:role_migration;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;"
-          + "DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1";
+  private static final String MIGRATIONS = "classpath:db/migration/postgresql";
+
+  @Autowired DataSourceProperties testDatabase;
+  @Autowired JdbcClient admin;
+
+  private String database;
+  private DriverManagerDataSource dataSource;
+
+  @BeforeEach
+  void createPrivateDatabase() {
+    database = "role_migration_" + UUID.randomUUID().toString().replace("-", "");
+    admin.sql("CREATE DATABASE " + database).update();
+    String url = testDatabase.getUrl().replaceFirst("/[^/?]+(?=\\?|$)", "/" + database);
+    dataSource =
+        new DriverManagerDataSource(url, testDatabase.getUsername(), testDatabase.getPassword());
+  }
+
+  @AfterEach
+  void dropPrivateDatabase() {
+    admin.sql("DROP DATABASE IF EXISTS " + database + " WITH (FORCE)").update();
+  }
 
   @Test
   void backfillsBuiltInRolesAndMovesMembershipsAndInvitations() {
-    var dataSource = new DriverManagerDataSource(URL, "sa", "");
     Flyway.configure()
         .dataSource(dataSource)
-        .locations("classpath:db/migration/h2")
+        .locations(MIGRATIONS)
         .schemas("app")
         .defaultSchema("app")
         .target("2")
@@ -54,7 +80,7 @@ class RoleMigrationTest {
 
     Flyway.configure()
         .dataSource(dataSource)
-        .locations("classpath:db/migration/h2")
+        .locations(MIGRATIONS)
         .schemas("app")
         .defaultSchema("app")
         .load()

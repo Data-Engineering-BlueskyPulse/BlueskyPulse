@@ -16,29 +16,24 @@ import vn.blueskypulse.backend.modules.permission.service.*;
 
 @Service
 public class ActivityHourService {
+  private static final String UNIT = "activity_hours";
+
   private final ActivityHourDataSource source;
   private final AnalyticsSettings settings;
   private final WorkspaceAccess access;
-  private final Clock clock;
   private final ActivityHourCalculator calculator = new ActivityHourCalculator();
 
   public ActivityHourService(
-      AnalyticsSettings settings,
-      WorkspaceAccess access,
-      ObjectMapper mapper,
-      Clock clock,
-      LiveAnalytics live) {
+      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
-    this.clock = clock;
     source =
         settings.source(
             () -> new FixtureActivityHourDataSource(mapper),
-            () -> new ClickHouseActivityHourDataSource(live),
-            UnavailableActivityHourDataSource::new);
+            () -> new ClickHouseActivityHourDataSource(live));
   }
 
-  public Descriptor describe() {
+  public SourceDescriptor describe() {
     return source.describe();
   }
 
@@ -64,17 +59,17 @@ public class ActivityHourService {
             available ? null : "SOURCE_NOT_CONNECTED",
             new Capabilities(available, available),
             defaults,
-            available ? new Bounds(descriptor.from(), descriptor.to()) : null,
+            descriptor.bounds(),
             ActivityHourQuery.ZONES,
             new Limits(168, 1344, 168)),
-        meta(membership.id(), null, null));
+        meta(membership.id()));
   }
 
   public AnalyticsEnvelope<Catalogue> catalogue(
       UUID user, MultiValueMap<String, String> parameters) {
     var membership = access.require(user, Permission.ANALYTICS_READ);
     ActivityHourQuery.empty(parameters);
-    return new AnalyticsEnvelope<>(source.catalogue(), meta(membership.id(), null, null));
+    return new AnalyticsEnvelope<>(source.catalogue(), meta(membership.id()));
   }
 
   public AnalyticsEnvelope<Heatmap> heatmap(UUID user, MultiValueMap<String, String> parameters) {
@@ -103,34 +98,29 @@ public class ActivityHourService {
     }
   }
 
+  /** Coverage is only known once hours are loaded, so window-less reads report it unknown. */
+  private AnalyticsMeta meta(UUID workspace) {
+    return settings
+        .meta(workspace, describe(), null, UNIT)
+        .withCoverage(new AnalyticsMeta.Coverage("unknown", List.of()));
+  }
+
+  /** Activity is always read hourly, and coverage is measured from the loaded hours. */
   private AnalyticsMeta meta(
       UUID workspace, ActivityHourQuery query, ActivityHourSnapshot snapshot) {
-    var gaps =
-        snapshot == null
-            ? List.<Object>of()
-            : calculator.gaps(snapshot).stream().map(gap -> (Object) gap).toList();
+    var window = query.window();
+    var hourly = new AnalyticsWindow(window.from(), window.to(), "hour", window.timezone());
+    return settings.meta(workspace, describe(), hourly, UNIT).withCoverage(coverage(snapshot));
+  }
+
+  private AnalyticsMeta.Coverage coverage(ActivityHourSnapshot snapshot) {
+    var gaps = calculator.gaps(snapshot).stream().map(gap -> (Object) gap).toList();
     String status =
-        snapshot == null
-            ? "unknown"
-            : gaps.isEmpty()
-                ? "complete"
-                : snapshot.hours().stream().allMatch(row -> row.status().equals("unknown"))
-                    ? "unknown"
-                    : "partial";
-    return new AnalyticsMeta(
-        workspace,
-        settings.mode(),
-        describe().fixture_id(),
-        query == null
-            ? null
-            : new AnalyticsMeta.Window(
-                query.window().from(), query.window().to(), query.window().timezone(), "hour"),
-        "activity_hours",
-        clock.instant(),
-        new AnalyticsMeta.Coverage(status, gaps),
-        null,
-        null,
-        null,
-        null);
+        gaps.isEmpty()
+            ? "complete"
+            : snapshot.hours().stream().allMatch(row -> row.status().equals("unknown"))
+                ? "unknown"
+                : "partial";
+    return new AnalyticsMeta.Coverage(status, gaps);
   }
 }

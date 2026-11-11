@@ -11,6 +11,7 @@ import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveLabels;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.SourceBounds;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.TimeBucket;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.posts.dto.TopPostsDtos.*;
 
 /**
@@ -55,16 +56,15 @@ public class ClickHouseTopPostsDataSource implements TopPostsDataSource {
   }
 
   @Override
-  public Descriptor describe() {
-    return bounds
-        .current()
-        .map(range -> new Descriptor(true, null, range.from(), range.to()))
-        .orElseGet(() -> new Descriptor(false, null, null, null));
+  public SourceDescriptor describe() {
+    return bounds.describe();
   }
 
   @Override
   public Catalogue catalogue() {
-    return new Catalogue(labels(topicNames()), labels(hashtagNames()));
+    return new Catalogue(
+        LiveLabels.asLabels(topicNames(), Label::new),
+        LiveLabels.asLabels(hashtagNames(), Label::new));
   }
 
   @Override
@@ -193,11 +193,5 @@ public class ClickHouseTopPostsDataSource implements TopPostsDataSource {
 
   private Map<String, String> hashtagNames() {
     return LiveLabels.hashtags(live, "post_interaction_by_hashtag_hour", "hashtag");
-  }
-
-  private static List<Label> labels(Map<String, String> names) {
-    return names.entrySet().stream()
-        .map(entry -> new Label(entry.getKey(), entry.getValue()))
-        .toList();
   }
 }

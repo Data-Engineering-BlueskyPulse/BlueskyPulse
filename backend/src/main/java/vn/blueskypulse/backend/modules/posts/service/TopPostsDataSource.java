@@ -1,9 +1,10 @@
 package vn.blueskypulse.backend.modules.posts.service;
 
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.posts.dto.TopPostsDtos.*;
 
 public interface TopPostsDataSource {
-  Descriptor describe();
+  SourceDescriptor describe();
 
   Catalogue catalogue();
 

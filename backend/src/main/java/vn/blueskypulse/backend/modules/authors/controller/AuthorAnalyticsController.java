@@ -1,6 +1,5 @@
 package vn.blueskypulse.backend.modules.authors.controller;
 
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
@@ -21,36 +20,28 @@ public class AuthorAnalyticsController {
   @GetMapping("/meta")
   public AnalyticsEnvelope<Source> metadata(
       @AuthenticationPrincipal SessionPrincipal user,
-      @RequestParam MultiValueMap<String, String> parameters,
-      HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+      @RequestParam MultiValueMap<String, String> parameters) {
     return service.metadata(user.id(), parameters);
   }
 
   @GetMapping("/catalogue")
   public AnalyticsEnvelope<Catalogue> catalogue(
       @AuthenticationPrincipal SessionPrincipal user,
-      @RequestParam MultiValueMap<String, String> parameters,
-      HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+      @RequestParam MultiValueMap<String, String> parameters) {
     return service.catalogue(user.id(), parameters);
   }
 
   @GetMapping("/ranking")
   public AnalyticsEnvelope<Ranking> ranking(
       @AuthenticationPrincipal SessionPrincipal user,
-      @RequestParam MultiValueMap<String, String> parameters,
-      HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+      @RequestParam MultiValueMap<String, String> parameters) {
     return service.ranking(user.id(), parameters);
   }
 
   @GetMapping("/series")
   public AnalyticsEnvelope<Series> series(
       @AuthenticationPrincipal SessionPrincipal user,
-      @RequestParam MultiValueMap<String, String> parameters,
-      HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+      @RequestParam MultiValueMap<String, String> parameters) {
     return service.series(user.id(), parameters);
   }
 }

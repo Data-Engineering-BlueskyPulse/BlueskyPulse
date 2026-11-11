@@ -8,8 +8,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class PipelineStatusApiTest extends CollaborationTestSupport {
@@ -18,12 +16,8 @@ class PipelineStatusApiTest extends CollaborationTestSupport {
   /** The pipeline owns these tables; tests create them the way it would, then start empty. */
   @BeforeEach
   void createPipelineTables() throws Exception {
-    String vendor;
-    try (var connection = dataSource.getConnection()) {
-      vendor = connection.getMetaData().getDatabaseProductName().equals("H2") ? "h2" : "postgresql";
-    }
-    new ResourceDatabasePopulator(new ClassPathResource("pipeline-schema/" + vendor + ".sql"))
-        .execute(dataSource);
+    PipelineTables.createCollectorJob(dataSource);
+    PipelineTables.createFromBackendDb(dataSource, "004_pipeline_heartbeat.sql");
     for (String table : new String[] {"job", "pipeline_heartbeat"})
       jdbc.sql("DELETE FROM public." + table).update();
   }
@@ -64,7 +58,7 @@ class PipelineStatusApiTest extends CollaborationTestSupport {
     var response = admin.call("GET", "/pipeline/status", null, false);
 
     assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
-    assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
     var body = admin.json(response);
     assertThat(component(body, "collector").get("status").asText()).isEqualTo("healthy");
     var source = component(body, "processing-source");

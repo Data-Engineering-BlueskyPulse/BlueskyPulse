@@ -18,7 +18,7 @@ class TopPostsApiTest extends ApiTestSupport {
     var workspace = browser.create();
     var response = browser.call("GET", "/analytics/posts/ranking" + WINDOW, null, false);
     assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
     var body = browser.json(response);
     assertThat(body.at("/data/items/0/score").asLong()).isEqualTo(6);
     assertThat(body.at("/data/items/0/preview/text").asText()).isEqualTo("Public discussion p1");

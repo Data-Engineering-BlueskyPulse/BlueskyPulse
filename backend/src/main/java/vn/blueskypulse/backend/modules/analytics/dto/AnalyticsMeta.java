@@ -10,12 +10,13 @@ public record AnalyticsMeta(
     Window window,
     String unit,
     Instant last_updated_at,
-    Coverage coverage,
-    Object pending,
-    Object processing_progress,
-    Object config_snapshot,
-    Object config_applied) {
+    Coverage coverage) {
   public record Window(Instant from, Instant to, String timezone, String bucket) {}
 
   public record Coverage(String status, List<Object> gaps) {}
+
+  public AnalyticsMeta withCoverage(Coverage measured) {
+    return new AnalyticsMeta(
+        workspace_id, source_mode, fixture_id, window, unit, last_updated_at, measured);
+  }
 }

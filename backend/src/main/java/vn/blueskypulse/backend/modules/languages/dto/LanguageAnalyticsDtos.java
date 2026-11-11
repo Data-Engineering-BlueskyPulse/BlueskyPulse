@@ -2,13 +2,10 @@ package vn.blueskypulse.backend.modules.languages.dto;
 
 import java.time.Instant;
 import java.util.List;
+import vn.blueskypulse.backend.modules.analytics.dto.Bounds;
 
 public final class LanguageAnalyticsDtos {
   private LanguageAnalyticsDtos() {}
-
-  public record Descriptor(boolean available, String fixture_id, Instant from, Instant to) {}
-
-  public record Bounds(Instant from, Instant to) {}
 
   public record Defaults(
       String scope, String label, List<String> langs, Instant from, Instant to, String timezone) {}

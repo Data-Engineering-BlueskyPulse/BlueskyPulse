@@ -3,17 +3,14 @@ package vn.blueskypulse.backend.modules.watchlist.dto;
 import java.time.Instant;
 import java.util.List;
 import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsWindow;
+import vn.blueskypulse.backend.modules.analytics.dto.Bounds;
 
 public final class WatchlistAnalyticsDtos {
   private WatchlistAnalyticsDtos() {}
 
   public record Watchlist(String id, String name) {}
 
-  public record Descriptor(boolean available, String fixture_id, Instant from, Instant to) {}
-
   public record Capabilities(boolean watchlists, boolean evidence) {}
-
-  public record Bounds(Instant from, Instant to) {}
 
   public record Source(
       boolean available,

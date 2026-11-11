@@ -19,25 +19,17 @@ public class AuthorAnalyticsService {
   private final AuthorDataSource source;
   private final AnalyticsSettings settings;
   private final WorkspaceAccess access;
-  private final Clock clock;
 
   public AuthorAnalyticsService(
-      AnalyticsSettings settings,
-      WorkspaceAccess access,
-      ObjectMapper mapper,
-      Clock clock,
-      LiveAnalytics live) {
+      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
-    this.clock = clock;
     source =
         settings.source(
-            () -> new FixtureAuthorDataSource(mapper),
-            () -> new ClickHouseAuthorDataSource(live),
-            UnavailableAuthorDataSource::new);
+            () -> new FixtureAuthorDataSource(mapper), () -> new ClickHouseAuthorDataSource(live));
   }
 
-  public Descriptor describe() {
+  public SourceDescriptor describe() {
     return source.describe();
   }
 
@@ -65,7 +57,7 @@ public class AuthorAnalyticsService {
                 available ? null : "SOURCE_NOT_CONNECTED",
                 new Capabilities(available, available),
                 defaults,
-                available ? new Bounds(descriptor.from(), descriptor.to()) : null));
+                descriptor.bounds()));
   }
 
   /** The demo topic, or the first live topic; null when no topic exists yet. */
@@ -103,20 +95,6 @@ public class AuthorAnalyticsService {
   }
 
   private AnalyticsMeta meta(UUID workspace, AnalyticsWindow window) {
-    return new AnalyticsMeta(
-        workspace,
-        settings.mode(),
-        describe().fixture_id(),
-        window == null
-            ? null
-            : new AnalyticsMeta.Window(
-                window.from(), window.to(), window.timezone(), window.bucket()),
-        "author_activity",
-        clock.instant(),
-        new AnalyticsMeta.Coverage(settings.coverageOf(describe().available()), List.of()),
-        null,
-        null,
-        null,
-        null);
+    return settings.meta(workspace, describe(), window, "author_activity");
   }
 }

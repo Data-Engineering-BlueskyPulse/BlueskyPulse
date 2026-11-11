@@ -17,25 +17,18 @@ public class TopPostsService {
   private final TopPostsDataSource source;
   private final AnalyticsSettings settings;
   private final WorkspaceAccess access;
-  private final Clock clock;
 
   public TopPostsService(
-      AnalyticsSettings settings,
-      WorkspaceAccess access,
-      ObjectMapper mapper,
-      Clock clock,
-      LiveAnalytics live) {
+      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
-    this.clock = clock;
     source =
         settings.source(
             () -> new FixtureTopPostsDataSource(mapper),
-            () -> new ClickHouseTopPostsDataSource(live),
-            UnavailableTopPostsDataSource::new);
+            () -> new ClickHouseTopPostsDataSource(live));
   }
 
-  public Descriptor describe() {
+  public SourceDescriptor describe() {
     return source.describe();
   }
 
@@ -61,7 +54,7 @@ public class TopPostsService {
             new Capabilities(
                 descriptor.available(), descriptor.available() && canReadEvidence(membership)),
             defaults,
-            descriptor.available() ? new Bounds(descriptor.from(), descriptor.to()) : null);
+            descriptor.bounds());
     return new AnalyticsEnvelope<>(data, meta(membership.id(), null));
   }
 
@@ -99,20 +92,6 @@ public class TopPostsService {
   }
 
   private AnalyticsMeta meta(UUID workspace, AnalyticsWindow window) {
-    return new AnalyticsMeta(
-        workspace,
-        settings.mode(),
-        describe().fixture_id(),
-        window == null
-            ? null
-            : new AnalyticsMeta.Window(
-                window.from(), window.to(), window.timezone(), window.bucket()),
-        "interaction_event",
-        clock.instant(),
-        new AnalyticsMeta.Coverage(settings.coverageOf(describe().available()), List.of()),
-        null,
-        null,
-        null,
-        null);
+    return settings.meta(workspace, describe(), window, "interaction_event");
   }
 }

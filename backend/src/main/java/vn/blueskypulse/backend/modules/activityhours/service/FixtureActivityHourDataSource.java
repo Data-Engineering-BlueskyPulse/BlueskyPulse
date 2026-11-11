@@ -9,6 +9,7 @@ import vn.blueskypulse.backend.common.exception.ApiException;
 import vn.blueskypulse.backend.modules.activityhours.domain.ActivityHourSnapshot;
 import vn.blueskypulse.backend.modules.activityhours.domain.ActivityHourSnapshot.*;
 import vn.blueskypulse.backend.modules.activityhours.dto.ActivityHourDtos.*;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 
 public final class FixtureActivityHourDataSource implements ActivityHourDataSource {
   public record Row(Instant from, long posts, long interactions) {}
@@ -46,8 +47,8 @@ public final class FixtureActivityHourDataSource implements ActivityHourDataSour
     validate();
   }
 
-  public Descriptor describe() {
-    return new Descriptor(true, dataset.id(), dataset.from(), dataset.to());
+  public SourceDescriptor describe() {
+    return new SourceDescriptor(true, dataset.id(), dataset.from(), dataset.to());
   }
 
   public Catalogue catalogue() {

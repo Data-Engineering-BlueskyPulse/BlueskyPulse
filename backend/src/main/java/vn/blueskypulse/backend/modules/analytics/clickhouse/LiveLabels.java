@@ -2,12 +2,15 @@ package vn.blueskypulse.backend.modules.analytics.clickhouse;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiFunction;
 
 /**
  * Selectable labels of a live source as id → display name: the shared catalogue first, then ids
- * that only exist in stored data (for example a hashtag tracked in the past).
+ * that only exist in stored data (for example a hashtag tracked in the past). Stored ids are read
+ * first so an unreachable ClickHouse fails before the catalogue is touched.
  */
 public final class LiveLabels {
   private static final int STORED_LABEL_LIMIT = 1000;
@@ -16,23 +19,26 @@ public final class LiveLabels {
 
   /** {@code table} and {@code column} are constants of the calling adapter, never input. */
   public static Map<String, String> topics(LiveAnalytics live, String table, String column) {
+    var stored = stored(live, table, column);
     var names = new LinkedHashMap<String, String>();
     live.catalogue().topics().forEach(topic -> names.put(topic.id(), topic.name()));
-    stored(live, table, column).forEach(id -> names.putIfAbsent(id, id));
+    stored.forEach(id -> names.putIfAbsent(id, id));
     return names;
   }
 
   public static Map<String, String> hashtags(LiveAnalytics live, String table, String column) {
+    var stored = stored(live, table, column);
     var names = new LinkedHashMap<String, String>();
     live.catalogue().hashtags().forEach(tag -> names.put(tag.hashtag(), "#" + tag.hashtag()));
-    stored(live, table, column).forEach(id -> names.putIfAbsent(id, "#" + id));
+    stored.forEach(id -> names.putIfAbsent(id, "#" + id));
     return names;
   }
 
   public static Map<String, String> watchlists(LiveAnalytics live, String table, String column) {
+    var stored = stored(live, table, column);
     var names = new LinkedHashMap<String, String>();
     live.catalogue().watchlists().forEach(list -> names.put(list.id(), list.name()));
-    stored(live, table, column).forEach(id -> names.putIfAbsent(id, id));
+    stored.forEach(id -> names.putIfAbsent(id, id));
     return names;
   }
 
@@ -57,7 +63,15 @@ public final class LiveLabels {
     return names;
   }
 
-  private static java.util.List<String> stored(LiveAnalytics live, String table, String column) {
+  /** Each id → name entry as the caller's label type, in map order. */
+  public static <L> List<L> asLabels(
+      Map<String, String> names, BiFunction<String, String, L> label) {
+    return names.entrySet().stream()
+        .map(entry -> label.apply(entry.getKey(), entry.getValue()))
+        .toList();
+  }
+
+  private static List<String> stored(LiveAnalytics live, String table, String column) {
     String sql =
         "SELECT DISTINCT %s AS label FROM %s ORDER BY label LIMIT %d"
             .formatted(column, table, STORED_LABEL_LIMIT);

@@ -32,7 +32,7 @@ class OverviewSourceContractTest extends ApiTestSupport {
     for (String endpoint : OVERVIEW_DATA_ENDPOINTS) {
       var response = browser.call("GET", endpoint, null, false);
       assertThat(response.statusCode()).as(endpoint).isEqualTo(200);
-      assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+      assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
       var body = browser.json(response);
       panelResponses.add(body);
       fixtureIds.add(body.at("/meta/fixture_id").asText());

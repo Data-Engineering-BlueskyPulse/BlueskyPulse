@@ -12,28 +12,20 @@ import vn.blueskypulse.backend.modules.permission.service.*;
 
 @Service
 public class Br1Service {
-  private final java.time.Clock clock;
   private final Br1DataSource source;
   private final WorkspaceAccess access;
   private final AnalyticsSettings settings;
 
   public Br1Service(
-      AnalyticsSettings settings,
-      WorkspaceAccess access,
-      ObjectMapper mapper,
-      java.time.Clock clock,
-      LiveAnalytics live) {
-    this.clock = clock;
+      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
     source =
         settings.source(
-            () -> new FixtureBr1DataSource(mapper),
-            () -> new ClickHouseBr1DataSource(live),
-            UnavailableBr1DataSource::new);
+            () -> new FixtureBr1DataSource(mapper), () -> new ClickHouseBr1DataSource(live));
   }
 
-  public Descriptor describe() {
+  public SourceDescriptor describe() {
     return source.describe();
   }
 
@@ -51,21 +43,14 @@ public class Br1Service {
     return source.labels("topic").stream().limit(1).map(Label::id).toList();
   }
 
-  public AnalyticsMeta meta(UUID workspace, Br1Query query) {
-    return new AnalyticsMeta(
-        workspace,
-        settings.mode(),
-        source.describe().fixture_id(),
-        query == null
-            ? null
-            : new AnalyticsMeta.Window(query.from(), query.to(), query.timezone(), query.bucket()),
-        query == null ? null : "post_create",
-        clock.instant(),
-        new AnalyticsMeta.Coverage(settings.coverageOf(source.describe().available()), List.of()),
-        null,
-        null,
-        null,
-        null);
+  /** Meta of a read without a time window; it counts nothing, so it carries no unit. */
+  public AnalyticsMeta meta(UUID workspace) {
+    return settings.meta(workspace, source.describe(), null, null);
+  }
+
+  private AnalyticsMeta meta(UUID workspace, Br1Query query) {
+    var window = new AnalyticsWindow(query.from(), query.to(), query.bucket(), query.timezone());
+    return settings.meta(workspace, source.describe(), window, "post_create");
   }
 
   public AnalyticsEnvelope<?> get(
@@ -83,6 +68,6 @@ public class Br1Service {
           default -> throw new IllegalArgumentException("Unknown endpoint");
         };
     return new AnalyticsEnvelope<>(
-        data, meta(membership.id(), endpoint.equals("labels") ? null : query));
+        data, endpoint.equals("labels") ? meta(membership.id()) : meta(membership.id(), query));
   }
 }

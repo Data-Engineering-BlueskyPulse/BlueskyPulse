@@ -1,6 +1,5 @@
 package vn.blueskypulse.backend.modules.pipeline.controller;
 
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -17,9 +16,7 @@ public class PipelineStatusController {
   }
 
   @GetMapping("/api/v1/pipeline/status")
-  public PipelineStatus get(
-      @AuthenticationPrincipal SessionPrincipal user, HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+  public PipelineStatus get(@AuthenticationPrincipal SessionPrincipal user) {
     return service.get(user.id());
   }
 }

@@ -1,6 +1,5 @@
 package vn.blueskypulse.backend.modules.analytics.controller;
 
-import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -19,11 +18,8 @@ public class AnalyticsMetaController {
 
   @GetMapping("/api/v1/analytics/meta")
   public AnalyticsEnvelope<?> get(
-      @AuthenticationPrincipal SessionPrincipal user,
-      @RequestParam Map<String, String> params,
-      HttpServletResponse response) {
+      @AuthenticationPrincipal SessionPrincipal user, @RequestParam Map<String, String> params) {
     if (!params.isEmpty()) throw Br1Query.invalid(params.keySet().iterator().next());
-    response.setHeader("Cache-Control", "no-store");
     return service.get(user.id());
   }
 }

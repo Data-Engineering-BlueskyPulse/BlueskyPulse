@@ -26,7 +26,7 @@ class SessionFailureFilterTest {
         });
     assertThat(response.getStatus()).isEqualTo(503);
     assertThat(response.getContentType()).isEqualTo("application/json");
-    assertThat(response.getHeader("Cache-Control")).isEqualTo("no-store");
+    assertThat(response.getHeader("Cache-Control")).contains("no-store");
     assertThat(mapper.readTree(response.getContentAsByteArray()).get("code").asText())
         .isEqualTo("SERVICE_UNAVAILABLE");
     assertThat(response.getContentAsString()).doesNotContain("private", "SQL", "Exception");

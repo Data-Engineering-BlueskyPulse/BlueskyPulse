@@ -5,6 +5,7 @@ import java.time.*;
 import java.util.*;
 import org.springframework.core.io.ClassPathResource;
 import vn.blueskypulse.backend.common.exception.ApiException;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.br1.dto.Br1Dtos.*;
 
 public class FixtureBr1DataSource implements Br1DataSource {
@@ -58,8 +59,8 @@ public class FixtureBr1DataSource implements Br1DataSource {
             });
   }
 
-  public Descriptor describe() {
-    return new Descriptor(true, dataset.id(), dataset.from(), dataset.to());
+  public SourceDescriptor describe() {
+    return new SourceDescriptor(true, dataset.id(), dataset.from(), dataset.to());
   }
 
   public List<Label> labels(String kind) {

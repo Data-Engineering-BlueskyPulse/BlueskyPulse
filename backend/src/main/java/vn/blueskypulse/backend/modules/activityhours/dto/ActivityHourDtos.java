@@ -3,6 +3,7 @@ package vn.blueskypulse.backend.modules.activityhours.dto;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
+import vn.blueskypulse.backend.modules.analytics.dto.Bounds;
 
 public final class ActivityHourDtos {
   private ActivityHourDtos() {}
@@ -12,10 +13,6 @@ public final class ActivityHourDtos {
   public record Label(String id, String name) {}
 
   public record Catalogue(List<Label> languages, List<Label> hashtags, List<Label> topics) {}
-
-  public record Descriptor(boolean available, String fixture_id, Instant from, Instant to) {}
-
-  public record Bounds(Instant from, Instant to) {}
 
   public record Defaults(
       String kind,

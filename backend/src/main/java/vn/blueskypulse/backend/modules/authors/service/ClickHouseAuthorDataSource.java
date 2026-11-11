@@ -12,6 +12,7 @@ import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveLabels;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.SourceBounds;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.TimeBucket;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.authors.dto.AuthorAnalyticsDtos.*;
 
 /**
@@ -42,19 +43,13 @@ public class ClickHouseAuthorDataSource implements AuthorDataSource {
   }
 
   @Override
-  public Descriptor describe() {
-    return bounds
-        .current()
-        .map(range -> new Descriptor(true, null, range.from(), range.to()))
-        .orElseGet(() -> new Descriptor(false, null, null, null));
+  public SourceDescriptor describe() {
+    return bounds.describe();
   }
 
   @Override
   public Catalogue catalogue() {
-    return new Catalogue(
-        topicNames().entrySet().stream()
-            .map(entry -> new Topic(entry.getKey(), entry.getValue()))
-            .toList());
+    return new Catalogue(LiveLabels.asLabels(topicNames(), Topic::new));
   }
 
   @Override

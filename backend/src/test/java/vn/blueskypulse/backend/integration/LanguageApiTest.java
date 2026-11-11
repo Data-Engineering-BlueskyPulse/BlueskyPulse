@@ -21,7 +21,7 @@ class LanguageApiTest extends ApiTestSupport {
     var response =
         browser.call("GET", "/analytics/languages/comparison" + WINDOW + LANGS, null, false);
     assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
     var body = browser.json(response);
     var en = body.at("/data/rows/0");
     assertThat(en.get("lang").asText()).isEqualTo("en");

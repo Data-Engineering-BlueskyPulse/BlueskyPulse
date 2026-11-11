@@ -4,6 +4,7 @@ import java.math.BigInteger;
 import java.time.Instant;
 import java.util.List;
 import vn.blueskypulse.backend.common.exception.ApiException;
+import vn.blueskypulse.backend.modules.analytics.dto.Bounds;
 
 public final class TopPostsDtos {
   private TopPostsDtos() {}
@@ -11,10 +12,6 @@ public final class TopPostsDtos {
   public record Label(String id, String name) {}
 
   public record Catalogue(List<Label> topics, List<Label> hashtags) {}
-
-  public record Descriptor(boolean available, String fixture_id, Instant from, Instant to) {}
-
-  public record Bounds(Instant from, Instant to) {}
 
   public record Capabilities(boolean top_posts, boolean evidence) {}
 

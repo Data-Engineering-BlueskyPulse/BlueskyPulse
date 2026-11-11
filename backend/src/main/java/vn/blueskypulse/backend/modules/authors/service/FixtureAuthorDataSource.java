@@ -7,6 +7,7 @@ import java.util.*;
 import org.springframework.core.io.ClassPathResource;
 import vn.blueskypulse.backend.common.exception.ApiException;
 import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsWindow;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.authors.domain.AuthorMetrics;
 import vn.blueskypulse.backend.modules.authors.dto.AuthorAnalyticsDtos.*;
 
@@ -47,8 +48,8 @@ public final class FixtureAuthorDataSource implements AuthorDataSource {
     validateFixture();
   }
 
-  public Descriptor describe() {
-    return new Descriptor(true, dataset.id(), dataset.from(), dataset.to());
+  public SourceDescriptor describe() {
+    return new SourceDescriptor(true, dataset.id(), dataset.from(), dataset.to());
   }
 
   public Catalogue catalogue() {

@@ -12,8 +12,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.core.io.ClassPathResource;
-import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class CatalogueApiTest extends CollaborationTestSupport {
@@ -22,12 +20,11 @@ class CatalogueApiTest extends CollaborationTestSupport {
   /** The pipeline owns these tables; tests create them the way processing would. */
   @BeforeEach
   void createPipelineTables() throws Exception {
-    String vendor;
-    try (var connection = dataSource.getConnection()) {
-      vendor = connection.getMetaData().getDatabaseProductName().equals("H2") ? "h2" : "postgresql";
-    }
-    new ResourceDatabasePopulator(new ClassPathResource("catalogue-schema/" + vendor + ".sql"))
-        .execute(dataSource);
+    PipelineTables.createFromBackendDb(
+        dataSource,
+        "001_tracked_hashtags.sql",
+        "002_topic_dictionary.sql",
+        "003_watchlist_dictionary.sql");
   }
 
   private static String id(String prefix) {

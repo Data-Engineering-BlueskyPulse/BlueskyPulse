@@ -1,6 +1,5 @@
 package vn.blueskypulse.backend.modules.br1.controller;
 
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
@@ -21,9 +20,7 @@ public class Br1Controller {
   public AnalyticsEnvelope<?> get(
       @AuthenticationPrincipal SessionPrincipal user,
       @RequestParam MultiValueMap<String, String> params,
-      jakarta.servlet.http.HttpServletRequest request,
-      HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+      jakarta.servlet.http.HttpServletRequest request) {
     String path = request.getRequestURI();
     return service.get(user.id(), path.substring(path.lastIndexOf('/') + 1), params);
   }

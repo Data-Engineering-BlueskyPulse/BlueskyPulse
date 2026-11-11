@@ -1,9 +1,10 @@
 package vn.blueskypulse.backend.modules.languages.service;
 
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.languages.dto.LanguageAnalyticsDtos.*;
 
 public interface LanguageDataSource {
-  Descriptor describe();
+  SourceDescriptor describe();
 
   Catalogue catalogue();
 

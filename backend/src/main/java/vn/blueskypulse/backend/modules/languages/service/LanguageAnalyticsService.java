@@ -19,25 +19,18 @@ public class LanguageAnalyticsService {
   private final LanguageDataSource source;
   private final AnalyticsSettings settings;
   private final WorkspaceAccess access;
-  private final Clock clock;
 
   public LanguageAnalyticsService(
-      AnalyticsSettings settings,
-      WorkspaceAccess access,
-      ObjectMapper mapper,
-      Clock clock,
-      LiveAnalytics live) {
+      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
-    this.clock = clock;
     source =
         settings.source(
             () -> new FixtureLanguageDataSource(mapper),
-            () -> new ClickHouseLanguageDataSource(live),
-            UnavailableLanguageDataSource::new);
+            () -> new ClickHouseLanguageDataSource(live));
   }
 
-  public Descriptor describe() {
+  public SourceDescriptor describe() {
     return source.describe();
   }
 
@@ -65,7 +58,7 @@ public class LanguageAnalyticsService {
                 available ? null : "SOURCE_NOT_CONNECTED",
                 new Capabilities(available, available, available),
                 defaults,
-                available ? new Bounds(descriptor.from(), descriptor.to()) : null));
+                descriptor.bounds()));
   }
 
   /** The demo languages, or up to three languages that have live activity. */
@@ -111,20 +104,6 @@ public class LanguageAnalyticsService {
   }
 
   private AnalyticsMeta meta(UUID workspace, AnalyticsWindow window) {
-    return new AnalyticsMeta(
-        workspace,
-        settings.mode(),
-        describe().fixture_id(),
-        window == null
-            ? null
-            : new AnalyticsMeta.Window(
-                window.from(), window.to(), window.timezone(), window.bucket()),
-        "language_activity",
-        clock.instant(),
-        new AnalyticsMeta.Coverage(settings.coverageOf(describe().available()), List.of()),
-        null,
-        null,
-        null,
-        null);
+    return settings.meta(workspace, describe(), window, "language_activity");
   }
 }

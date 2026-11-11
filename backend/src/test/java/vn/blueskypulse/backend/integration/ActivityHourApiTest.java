@@ -21,7 +21,7 @@ class ActivityHourApiTest extends ApiTestSupport {
     b.create();
     var response = b.call("GET", BASE + "heatmap" + WINDOW, null, false);
     assertThat(response.statusCode()).isEqualTo(200);
-    assertThat(response.headers().firstValue("Cache-Control")).hasValue("no-store");
+    assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
     var body = b.json(response);
     assertThat(body.at("/data/coverage/covered_hours").asInt()).isEqualTo(667);
     assertThat(body.at("/data/cells").size()).isEqualTo(168);

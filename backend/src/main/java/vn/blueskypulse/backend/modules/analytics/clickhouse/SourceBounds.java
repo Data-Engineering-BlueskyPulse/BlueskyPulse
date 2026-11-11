@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import vn.blueskypulse.backend.common.exception.ApiException;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 
 /**
  * First and last stored time of a source, kept for a short while because every analytics response
@@ -37,6 +38,13 @@ public final class SourceBounds {
                 .map(table -> "SELECT " + timeColumn + " AS stored_time FROM " + table)
                 .collect(Collectors.joining(" UNION ALL "))
             + ")";
+  }
+
+  /** A live source: available with its stored range, or unavailable when unreachable. */
+  public SourceDescriptor describe() {
+    return current()
+        .map(range -> new SourceDescriptor(true, null, range.from(), range.to()))
+        .orElseGet(SourceDescriptor::unavailable);
   }
 
   public Optional<Range> current() {

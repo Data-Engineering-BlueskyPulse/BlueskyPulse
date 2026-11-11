@@ -1,6 +1,5 @@
 package vn.blueskypulse.backend.modules.watchlist.controller;
 
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.*;
@@ -20,18 +19,14 @@ public class WatchlistAnalyticsController {
   @GetMapping("/meta")
   public AnalyticsEnvelope<?> meta(
       @AuthenticationPrincipal SessionPrincipal user,
-      @RequestParam MultiValueMap<String, String> parameters,
-      HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+      @RequestParam MultiValueMap<String, String> parameters) {
     return service.metadata(user.id(), parameters);
   }
 
   @GetMapping("/catalogue")
   public AnalyticsEnvelope<?> catalogue(
       @AuthenticationPrincipal SessionPrincipal user,
-      @RequestParam MultiValueMap<String, String> parameters,
-      HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+      @RequestParam MultiValueMap<String, String> parameters) {
     return service.catalogue(user.id(), parameters);
   }
 
@@ -39,9 +34,7 @@ public class WatchlistAnalyticsController {
   public AnalyticsEnvelope<?> series(
       @AuthenticationPrincipal SessionPrincipal user,
       @PathVariable String id,
-      @RequestParam MultiValueMap<String, String> parameters,
-      HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+      @RequestParam MultiValueMap<String, String> parameters) {
     return service.series(user.id(), id, parameters);
   }
 
@@ -49,9 +42,7 @@ public class WatchlistAnalyticsController {
   public AnalyticsEnvelope<?> evidence(
       @AuthenticationPrincipal SessionPrincipal user,
       @PathVariable String id,
-      @RequestParam MultiValueMap<String, String> parameters,
-      HttpServletResponse response) {
-    response.setHeader("Cache-Control", "no-store");
+      @RequestParam MultiValueMap<String, String> parameters) {
     return service.evidence(user.id(), id, parameters);
   }
 }

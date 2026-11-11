@@ -14,6 +14,7 @@ import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveLabels;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.SourceBounds;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.TimeBucket;
 import vn.blueskypulse.backend.modules.analytics.dto.AnalyticsWindow;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.languages.domain.LanguageMetrics;
 import vn.blueskypulse.backend.modules.languages.dto.LanguageAnalyticsDtos.*;
 
@@ -35,22 +36,15 @@ public class ClickHouseLanguageDataSource implements LanguageDataSource {
   }
 
   @Override
-  public Descriptor describe() {
-    return bounds
-        .current()
-        .map(range -> new Descriptor(true, null, range.from(), range.to()))
-        .orElseGet(() -> new Descriptor(false, null, null, null));
+  public SourceDescriptor describe() {
+    return bounds.describe();
   }
 
   @Override
   public Catalogue catalogue() {
     return new Catalogue(
-        LiveLabels.languages(live).entrySet().stream()
-            .map(entry -> new Language(entry.getKey(), entry.getValue()))
-            .toList(),
-        topicNames().entrySet().stream()
-            .map(entry -> new Topic(entry.getKey(), entry.getValue()))
-            .toList());
+        LiveLabels.asLabels(LiveLabels.languages(live), Language::new),
+        LiveLabels.asLabels(topicNames(), Topic::new));
   }
 
   @Override

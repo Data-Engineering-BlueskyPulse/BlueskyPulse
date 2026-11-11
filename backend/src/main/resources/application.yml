@@ -8,13 +8,10 @@ spring:
     hikari:
       connection-timeout: 5000
   flyway:
-    locations: classpath:db/migration/{vendor}
+    locations: classpath:db/migration/postgresql
     schemas: app
     default-schema: app
     clean-disabled: true
-  sql:
-    init:
-      mode: never
   session:
     timeout: 30m
     jdbc:

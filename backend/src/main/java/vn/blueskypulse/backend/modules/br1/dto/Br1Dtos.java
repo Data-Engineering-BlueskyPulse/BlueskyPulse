@@ -36,6 +36,4 @@ public final class Br1Dtos {
 
   public record Evidence(
       List<EvidencePost> items, int offset, int limit, int total, boolean has_more) {}
-
-  public record Descriptor(boolean available, String fixture_id, Instant from, Instant to) {}
 }

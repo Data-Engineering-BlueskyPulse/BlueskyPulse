@@ -10,6 +10,7 @@ import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveLabels;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.SourceBounds;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.TimeBucket;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 import vn.blueskypulse.backend.modules.br1.dto.Br1Dtos.*;
 
 /**
@@ -38,18 +39,13 @@ public class ClickHouseBr1DataSource implements Br1DataSource {
   }
 
   @Override
-  public Descriptor describe() {
-    return bounds
-        .current()
-        .map(range -> new Descriptor(true, null, range.from(), range.to()))
-        .orElseGet(() -> new Descriptor(false, null, null, null));
+  public SourceDescriptor describe() {
+    return bounds.describe();
   }
 
   @Override
   public List<Label> labels(String kind) {
-    return names(kind).entrySet().stream()
-        .map(entry -> new Label(entry.getKey(), entry.getValue()))
-        .toList();
+    return LiveLabels.asLabels(names(kind), Label::new);
   }
 
   private Map<String, String> names(String kind) {

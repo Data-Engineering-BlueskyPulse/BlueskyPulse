@@ -5,6 +5,8 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -Daether.connector.connectTi
 
 FROM dependencies AS source
 COPY src ./src
+# Tests create the pipeline's tables from these scripts.
+COPY db ./db
 
 FROM source AS test
 RUN --mount=type=cache,target=/root/.m2 mvn -B -ntp -Daether.connector.connectTimeout=30000 -Daether.connector.requestTimeout=60000 test-compile dependency:go-offline && cp -a /root/.m2 /opt/maven-cache

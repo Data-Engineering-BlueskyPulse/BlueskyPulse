@@ -15,6 +15,7 @@ import vn.blueskypulse.backend.modules.activityhours.dto.ActivityHourDtos.*;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveLabels;
 import vn.blueskypulse.backend.modules.analytics.clickhouse.SourceBounds;
+import vn.blueskypulse.backend.modules.analytics.dto.SourceDescriptor;
 
 /**
  * Hourly posts and interactions from the hour rollups. The pipeline publishes no coverage record,
@@ -70,17 +71,16 @@ public class ClickHouseActivityHourDataSource implements ActivityHourDataSource 
   }
 
   @Override
-  public Descriptor describe() {
-    return bounds
-        .current()
-        .map(range -> new Descriptor(true, null, range.from(), range.to()))
-        .orElseGet(() -> new Descriptor(false, null, null, null));
+  public SourceDescriptor describe() {
+    return bounds.describe();
   }
 
   @Override
   public Catalogue catalogue() {
     return new Catalogue(
-        labels(LiveLabels.languages(live)), labels(hashtagNames()), labels(topicNames()));
+        LiveLabels.asLabels(LiveLabels.languages(live), Label::new),
+        LiveLabels.asLabels(hashtagNames(), Label::new),
+        LiveLabels.asLabels(topicNames(), Label::new));
   }
 
   @Override
@@ -138,11 +138,5 @@ public class ClickHouseActivityHourDataSource implements ActivityHourDataSource 
 
   private Map<String, String> hashtagNames() {
     return LiveLabels.hashtags(live, "tag_hour", "tag");
-  }
-
-  private static List<Label> labels(Map<String, String> names) {
-    return names.entrySet().stream()
-        .map(entry -> new Label(entry.getKey(), entry.getValue()))
-        .toList();
   }
 }
