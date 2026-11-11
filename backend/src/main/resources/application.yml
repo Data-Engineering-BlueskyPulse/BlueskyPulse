@@ -56,5 +56,10 @@ app:
     password: ${APP_CLICKHOUSE_PASSWORD:}
     connect-timeout: 3s
     query-timeout: 15s
+  # When a pipeline stage counts as delayed or stopped; see PipelineStatusService.
+  pipeline:
+    stream-stale: 90s
+    batch-idle: 5m
+    data-stale: 10m
   session:
     cookie-secure: ${APP_SESSION_COOKIE_SECURE:false}
