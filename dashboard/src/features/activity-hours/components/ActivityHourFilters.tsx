@@ -1,6 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { ApiError } from '../../../lib/http';
 import { Select } from '../../../components/shared/Select';
+import { useFieldErrors } from '../../../components/shared/useFieldErrors';
 import { createScope, scopeLabels } from '../lib/activity-hours-route';
 import {
   hourMetrics,
@@ -43,27 +42,10 @@ export function ActivityHourFilters({
   onScope: (scope: Scope) => void;
   onApply: () => void;
 }) {
-  const form = useRef<HTMLFormElement>(null);
-  const errors = error instanceof ApiError ? error.fields : {};
-  useEffect(() => {
-    if (error)
-      form.current
-        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?.focus();
-  }, [error]);
-  const access = (field: string) => ({
-    'aria-invalid': Boolean(errors[field]),
-    'aria-describedby': errors[field] ? `hours-field-${field}` : undefined,
-  });
-  const feedback = (field: string) =>
-    errors[field] ? (
-      <small className="form-error" id={`hours-field-${field}`}>
-        {errors[field]}
-      </small>
-    ) : null;
+  const fields = useFieldErrors(error, 'hours-field-');
   return (
     <form
-      ref={form}
+      ref={fields.formRef}
       className="post-volume-filters"
       autoComplete="off"
       onSubmit={(event) => {
@@ -98,7 +80,7 @@ export function ActivityHourFilters({
               <Select
                 name="value"
                 value={valid ? value.value : ''}
-                {...access('value')}
+                {...fields.describe('value')}
                 onChange={(next) => onScope(createScope(value.kind, next))}
                 options={[
                   { value: '', label: 'Select a value', disabled: true },
@@ -109,7 +91,7 @@ export function ActivityHourFilters({
                 ]}
               />
             </label>
-            {feedback('value')}
+            {fields.message('value')}
           </div>
         )}
         {(['from', 'to'] as const).map((field) => (
@@ -121,13 +103,13 @@ export function ActivityHourFilters({
                 type="text"
                 spellCheck={false}
                 value={value[field]}
-                {...access(field)}
+                {...fields.describe(field)}
                 onChange={(event) =>
                   onChange({ ...value, [field]: event.target.value })
                 }
               />
             </label>
-            {feedback(field)}
+            {fields.message(field)}
           </div>
         ))}
         <div className="post-filter-field min-w-0">
@@ -136,12 +118,12 @@ export function ActivityHourFilters({
             <Select
               name="timezone"
               value={value.timezone}
-              {...access('timezone')}
+              {...fields.describe('timezone')}
               onChange={(timezone) => onChange({ ...value, timezone })}
               options={zones.map((zone) => ({ value: zone, label: zone }))}
             />
           </label>
-          {feedback('timezone')}
+          {fields.message('timezone')}
         </div>
         <div className="post-filter-field min-w-0">
           <label>

@@ -1,17 +1,12 @@
-import { useEffect, useRef } from 'react';
-import { ApiError } from '../../../lib/http';
 import { Select } from '../../../components/shared/Select';
+import { useFieldErrors } from '../../../components/shared/useFieldErrors';
+import { WindowFields } from '../../../components/shared/WindowFields';
 import {
   authorMetrics,
   type AuthorCatalogue,
   type AuthorMetric,
   type AuthorRankingQuery,
 } from '../types/author-analytics.types';
-const labels = {
-  from: 'From (UTC)',
-  to: 'To (UTC, exclusive)',
-  timezone: 'Display timezone',
-};
 const metricOptions = Object.entries(authorMetrics).map(([key, label]) => ({
   value: key,
   label,
@@ -20,12 +15,6 @@ const topNOptions = [5, 10, 20].map((size) => ({
   value: String(size),
   label: String(size),
 }));
-const quickRanges = [
-  { value: '', label: 'Custom / quick select', disabled: true },
-  { value: '1', label: '1 hour' },
-  { value: '24', label: '24 hours' },
-  { value: '168', label: '7 days' },
-];
 export function AuthorFilters({
   value,
   catalogue,
@@ -45,30 +34,10 @@ export function AuthorFilters({
   onTopic: (topic: string) => void;
   onApply: () => void;
 }) {
-  const form = useRef<HTMLFormElement>(null);
-  const errors = error instanceof ApiError ? error.fields : {};
-  useEffect(() => {
-    if (error)
-      form.current
-        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?.focus();
-  }, [error]);
-  function fieldAccessibility(field: string) {
-    return {
-      'aria-invalid': Boolean(errors[field]),
-      'aria-describedby': errors[field] ? `author-error-${field}` : undefined,
-    };
-  }
-  function renderFieldError(field: string) {
-    return errors[field] ? (
-      <small className="form-error" id={`author-error-${field}`}>
-        {errors[field]}
-      </small>
-    ) : null;
-  }
+  const fields = useFieldErrors(error, 'author-error-');
   return (
     <form
-      ref={form}
+      ref={fields.formRef}
       className="post-volume-filters"
       autoComplete="off"
       onSubmit={(event) => {
@@ -86,7 +55,7 @@ export function AuthorFilters({
             Topic
             <Select
               name="topic_id"
-              {...fieldAccessibility('topic_id')}
+              {...fields.describe('topic_id')}
               value={isSelectionValid ? value.topic_id : ''}
               onChange={onTopic}
               options={[
@@ -98,14 +67,14 @@ export function AuthorFilters({
               ]}
             />
           </label>
-          {renderFieldError('topic_id')}
+          {fields.message('topic_id')}
         </div>
         <div className="post-filter-field min-w-0">
           <label>
             Ranking metric
             <Select
               name="metric"
-              {...fieldAccessibility('metric')}
+              {...fields.describe('metric')}
               value={value.metric}
               onChange={(metric) =>
                 onChange({ ...value, metric: metric as AuthorMetric })
@@ -113,57 +82,27 @@ export function AuthorFilters({
               options={metricOptions}
             />
           </label>
-          {renderFieldError('metric')}
+          {fields.message('metric')}
         </div>
         <div className="post-filter-field min-w-0">
           <label>
             Top N
             <Select
               name="top_n"
-              {...fieldAccessibility('top_n')}
+              {...fields.describe('top_n')}
               value={String(value.top_n)}
               onChange={(size) => onChange({ ...value, top_n: Number(size) })}
               options={topNOptions}
             />
           </label>
-          {renderFieldError('top_n')}
+          {fields.message('top_n')}
         </div>
-        <div className="post-filter-field min-w-0">
-          <label>
-            Time range
-            <Select
-              name="time_range"
-              value=""
-              onChange={(hours) =>
-                onChange({
-                  ...value,
-                  to: end,
-                  from: new Date(
-                    Date.parse(end) - Number(hours) * 3600000,
-                  ).toISOString(),
-                })
-              }
-              options={quickRanges}
-            />
-          </label>
-        </div>
-        {(['from', 'to', 'timezone'] as const).map((field) => (
-          <div className="post-filter-field min-w-0" key={field}>
-            <label>
-              {labels[field]}
-              <input
-                name={field}
-                required
-                {...fieldAccessibility(field)}
-                value={value[field]}
-                onChange={(event) =>
-                  onChange({ ...value, [field]: event.target.value })
-                }
-              />
-            </label>
-            {renderFieldError(field)}
-          </div>
-        ))}
+        <WindowFields
+          value={value}
+          end={end}
+          fields={fields}
+          onChange={onChange}
+        />
         <button
           className="button primary author-filter-submit [align-self:end]"
           disabled={!isSelectionValid}

@@ -1,14 +1,9 @@
 import { Select } from '../../../components/shared/Select';
+import { QuickRangeSelect } from '../../../components/shared/WindowFields';
 import type {
   Watchlist,
   WatchlistQuery,
 } from '../types/watchlist-analytics.types';
-const quickRanges = [
-  { value: '', label: 'Custom / quick select', disabled: true },
-  { value: '1', label: '1 hour' },
-  { value: '24', label: '24 hours' },
-  { value: '168', label: '7 days' },
-];
 const bucketOptions = [
   { value: 'hour', label: '1 hour' },
   { value: 'minute', label: '1 minute' },
@@ -60,19 +55,7 @@ export function WatchlistFilters({
         </label>
         <label>
           Time range
-          <Select
-            value=""
-            onChange={(hours) =>
-              onChange({
-                ...value,
-                to: end,
-                from: new Date(
-                  Date.parse(end) - Number(hours) * 3600000,
-                ).toISOString(),
-              })
-            }
-            options={quickRanges}
-          />
+          <QuickRangeSelect value={value} end={end} onChange={onChange} />
         </label>
         <label>
           From (UTC)

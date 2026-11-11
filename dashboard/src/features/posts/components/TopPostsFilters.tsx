@@ -1,6 +1,6 @@
-import { useEffect, useRef } from 'react';
-import { ApiError } from '../../../lib/http';
 import { Select } from '../../../components/shared/Select';
+import { useFieldErrors } from '../../../components/shared/useFieldErrors';
+import { WindowFields } from '../../../components/shared/WindowFields';
 import {
   interactionTypes,
   type PostCatalogue,
@@ -12,12 +12,6 @@ const scopeOptions = [
   { value: 'all', label: 'All posts' },
   { value: 'topic', label: 'One topic' },
   { value: 'hashtag', label: 'One hashtag' },
-];
-const quickRanges = [
-  { value: '', label: 'Custom / quick select', disabled: true },
-  { value: '1', label: '1 hour' },
-  { value: '24', label: '24 hours' },
-  { value: '168', label: '7 days' },
 ];
 const topNOptions = [5, 10, 20].map((size) => ({
   value: String(size),
@@ -44,27 +38,12 @@ export function TopPostsFilters({
   onSelectLabel: (label: string) => void;
   onApply: () => void;
 }) {
-  const form = useRef<HTMLFormElement>(null);
-  const fieldErrors = error instanceof ApiError ? error.fields : {};
-  useEffect(() => {
-    if (error)
-      form.current
-        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
-        ?.focus();
-  }, [error]);
-  function fieldAccessibility(field: string) {
-    return {
-      'aria-invalid': Boolean(fieldErrors[field]),
-      'aria-describedby': fieldErrors[field]
-        ? `post-filter-error-${field}`
-        : undefined,
-    };
-  }
+  const fields = useFieldErrors(error, 'post-filter-error-');
   const labels =
     value.scope === 'topic' ? catalogue.topics : catalogue.hashtags;
   return (
     <form
-      ref={form}
+      ref={fields.formRef}
       className="post-volume-filters"
       autoComplete="off"
       onSubmit={(event) => {
@@ -81,21 +60,21 @@ export function TopPostsFilters({
           <label>
             Scope
             <Select
-              {...fieldAccessibility('scope')}
+              {...fields.describe('scope')}
               name="scope"
               value={isSelectionValid ? value.scope : ''}
               onChange={(scope) => onSelectScope(scope as PostScope)}
               options={scopeOptions}
             />
           </label>
-          <PostFilterError field={'scope'} errors={fieldErrors} />
+          {fields.message('scope')}
         </div>
         {value.scope !== 'all' && (
           <div className="post-filter-field min-w-0">
             <label>
               Label
               <Select
-                {...fieldAccessibility('label')}
+                {...fields.describe('label')}
                 name="label"
                 value={value.label ?? ''}
                 onChange={onSelectLabel}
@@ -108,94 +87,34 @@ export function TopPostsFilters({
                 ]}
               />
             </label>
-            <PostFilterError field={'label'} errors={fieldErrors} />
+            {fields.message('label')}
           </div>
         )}
-        <div className="post-filter-field min-w-0">
-          <label>
-            Time range
-            <Select
-              {...fieldAccessibility('time_range')}
-              name="time_range"
-              value=""
-              onChange={(hours) =>
-                onChange({
-                  ...value,
-                  to: end,
-                  from: new Date(
-                    Date.parse(end) - Number(hours) * 3600000,
-                  ).toISOString(),
-                })
-              }
-              options={quickRanges}
-            />
-          </label>
-          <PostFilterError field={'time_range'} errors={fieldErrors} />
-        </div>
-        <div className="post-filter-field min-w-0">
-          <label>
-            From (UTC)
-            <input
-              {...fieldAccessibility('from')}
-              required
-              name="from"
-              value={value.from}
-              onChange={(event) =>
-                onChange({ ...value, from: event.target.value })
-              }
-            />
-          </label>
-          <PostFilterError field={'from'} errors={fieldErrors} />
-        </div>
-        <div className="post-filter-field min-w-0">
-          <label>
-            To (UTC, exclusive)
-            <input
-              {...fieldAccessibility('to')}
-              required
-              name="to"
-              value={value.to}
-              onChange={(event) =>
-                onChange({ ...value, to: event.target.value })
-              }
-            />
-          </label>
-          <PostFilterError field={'to'} errors={fieldErrors} />
-        </div>
-        <div className="post-filter-field min-w-0">
-          <label>
-            Display timezone
-            <input
-              {...fieldAccessibility('timezone')}
-              required
-              name="timezone"
-              value={value.timezone}
-              onChange={(event) =>
-                onChange({ ...value, timezone: event.target.value })
-              }
-            />
-          </label>
-          <PostFilterError field={'timezone'} errors={fieldErrors} />
-        </div>
+        <WindowFields
+          value={value}
+          end={end}
+          fields={fields}
+          onChange={onChange}
+        />
         <div className="post-filter-field min-w-0">
           <label>
             Top N
             <Select
-              {...fieldAccessibility('top_n')}
+              {...fields.describe('top_n')}
               name="top_n"
               value={String(value.top_n)}
               onChange={(size) => onChange({ ...value, top_n: Number(size) })}
               options={topNOptions}
             />
           </label>
-          <PostFilterError field={'top_n'} errors={fieldErrors} />
+          {fields.message('top_n')}
         </div>
         {interactionTypes.map((type) => (
           <div className="post-filter-field min-w-0" key={type}>
             <label>
               {type[0].toUpperCase() + type.slice(1)} weight
               <input
-                {...fieldAccessibility(`weight_${type}`)}
+                {...fields.describe(`weight_${type}`)}
                 required
                 type="number"
                 name={`weight_${type}`}
@@ -220,7 +139,7 @@ export function TopPostsFilters({
                 }
               />
             </label>
-            <PostFilterError field={`weight_${type}`} errors={fieldErrors} />
+            {fields.message(`weight_${type}`)}
           </div>
         ))}
         <button className="button primary" disabled={!isSelectionValid}>
@@ -229,18 +148,4 @@ export function TopPostsFilters({
       </fieldset>
     </form>
   );
-}
-
-function PostFilterError({
-  field,
-  errors,
-}: {
-  field: string;
-  errors: Record<string, string>;
-}) {
-  return errors[field] ? (
-    <small className="form-error" id={`post-filter-error-${field}`}>
-      {errors[field]}
-    </small>
-  ) : null;
 }
