@@ -220,6 +220,49 @@ try {
   );
   checks.push('wrong code rejected; correct code joins and starts setup');
 
+  // On a narrow screen the focused table scrolls, while the page stays aligned.
+  await a.goto(`${baseUrl}/workspace/settings`);
+  await a.getByRole('table', { name: 'Workspace members' }).waitFor();
+  await a.screenshot({
+    path: `${evidence}/collab-members-desktop.png`,
+    fullPage: true,
+  });
+  await a.setViewportSize({ width: 375, height: 812 });
+  const membersScroll = a.getByRole('region', {
+    name: 'Members table scroll area',
+    exact: true,
+  });
+  assert(
+    await membersScroll.evaluate(
+      (element) => element.scrollWidth > element.clientWidth,
+    ),
+    'The Members fixture must exercise a horizontally overflowing table',
+  );
+  await membersScroll.focus();
+  await a.keyboard.press('ArrowRight');
+  await a.waitForFunction(
+    () => document.querySelector('.members-table').scrollLeft > 0,
+    null,
+    { timeout: 3000 },
+  );
+  assert.equal(
+    await a.locator('.app-main').evaluate((element) => element.scrollLeft),
+    0,
+  );
+  await membersScroll.evaluate((element) => {
+    element.scrollLeft = 0;
+  });
+  await noOverflow(a, 'Members mobile');
+  await a.screenshot({
+    path: `${evidence}/collab-members-mobile.png`,
+    fullPage: true,
+  });
+  await a.setViewportSize({ width: 1440, height: 1000 });
+  checks.push(
+    'Members table scrolls with the keyboard at 375px without moving the page',
+  );
+  await a.goto(`${baseUrl}/workspace/roles`);
+
   // A creates a custom role without evidence access and assigns B to it.
   await a.reload();
   await a
