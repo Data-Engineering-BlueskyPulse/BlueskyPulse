@@ -130,6 +130,7 @@ def test_checkpoint_cli_supports_default_and_optional_override(tmp_path, monkeyp
     start = MagicMock()
     start.return_value.isActive = False
     monkeypatch.setattr("bluesky_processing.pipeline.start_processing", start)
+    monkeypatch.setattr("bluesky_processing.heartbeat.Heartbeat", MagicMock())
     monkeypatch.setattr("signal.signal", MagicMock())
     monkeypatch.setattr(sys, "argv", ["bluesky-processing", "stream", *args])
     cli.main()

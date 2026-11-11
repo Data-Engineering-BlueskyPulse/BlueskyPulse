@@ -89,11 +89,11 @@ def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | 
 
 
 def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: ProcessingRun,
-                  runtime=None) -> None:
+                  runtime=None, heartbeat=None) -> None:
     if runtime is None:
-        runtime = EnrichmentRuntime(settings)
+        runtime = EnrichmentRuntime(settings, on_drop=heartbeat.dropped if heartbeat else None)
         try:
-            return process_batch(records, batch_id, settings, run, runtime)
+            return process_batch(records, batch_id, settings, run, runtime, heartbeat)
         finally:
             runtime.close()
     bronze = to_bronze(records).persist()
@@ -125,20 +125,23 @@ def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: 
                           "hashtag_snapshot": snapshot.fingerprint,
                           "hashtag_snapshot_at": snapshot.captured_at,
                           "topic_snapshot": topics.fingerprint, "topic_snapshot_at": topics.captured_at}), flush=True)
+        if heartbeat is not None:
+            heartbeat.batch_done(batch_id, count)
     finally:
         bronze.unpersist()
 
 
 def start_processing(
-    spark: "SparkSession", settings: Settings, run: ProcessingRun, *, available_now: bool = False, runtime=None
+    spark: "SparkSession", settings: Settings, run: ProcessingRun, *, available_now: bool = False, runtime=None,
+    heartbeat=None,
 ) -> "StreamingQuery":
     ClickHouseClient(settings).check_target()
-    runtime = runtime or EnrichmentRuntime(settings)
+    runtime = runtime or EnrichmentRuntime(settings, on_drop=heartbeat.dropped if heartbeat else None)
     try:
         records = spark.readStream.format("kafka").options(**settings.kafka_options()).load()
         writer = (
             records.writeStream.queryName("processing-live")
-            .foreachBatch(lambda batch, batch_id: process_batch(batch, batch_id, settings, run, runtime))
+            .foreachBatch(lambda batch, batch_id: process_batch(batch, batch_id, settings, run, runtime, heartbeat))
             .option("checkpointLocation", run.checkpoint.as_uri())
         )
         if available_now:

@@ -36,8 +36,9 @@ def enriched_interaction(row, post, labels):
 
 
 class EnrichmentBuffer:
-    def __init__(self, settings, cache, publisher, *, appview=None, clock=time.monotonic):
+    def __init__(self, settings, cache, publisher, *, appview=None, clock=time.monotonic, on_drop=None):
         self.settings = settings
+        self.on_drop = on_drop
         self.cache = cache
         self.publisher = publisher
         self.appview = appview or AppViewClient(settings)
@@ -119,14 +120,20 @@ class EnrichmentBuffer:
             self.publisher.flush()
             if dropped:
                 log.warning("Missing/invalid AppView metadata; dropped %d interactions", dropped)
+                self._report_drop(dropped)
         except Exception:
             log.exception("Hydration/publish group failed; dropping %d interactions", self.pending_count)
+            self._report_drop(self.pending_count)
         finally:
             # The lock prevents arrivals until both group and deadline are reset.
             self.pending_by_uri.clear()
             self.pending_count = 0
             self.started_at = None
         return metadata
+
+    def _report_drop(self, count):
+        if self.on_drop is not None:
+            self.on_drop(count)
 
     def flush(self):
         with self.lock:
@@ -154,7 +161,7 @@ def stage_interactions(events, buffer, labels, topic_rules) -> int:
 
 
 class EnrichmentRuntime:
-    def __init__(self, settings):
+    def __init__(self, settings, on_drop=None):
         from bluesky_processing.metadata_cache import MetadataCache
         from bluesky_processing.interaction_publisher import InteractionPublisher
 
@@ -164,7 +171,7 @@ class EnrichmentRuntime:
         except Exception:
             self.cache.close()
             raise
-        self.buffer = EnrichmentBuffer(settings, self.cache, self.publisher)
+        self.buffer = EnrichmentBuffer(settings, self.cache, self.publisher, on_drop=on_drop)
         self.buffer.start()
 
     def close(self):

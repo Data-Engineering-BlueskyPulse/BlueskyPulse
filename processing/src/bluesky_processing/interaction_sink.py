@@ -29,32 +29,42 @@ def decode_interaction(value) -> dict:
     return result
 
 
-def insert_interaction_batch(records, batch_id, settings, run, *, client=None):
+def insert_interaction_batch(records, batch_id, settings, run, *, client=None, heartbeat=None):
     client = client or ClickHouseClient(settings)
     ordered = records.orderBy("topic", "partition", "offset").select("value")
     iterator = iter(ordered.toLocalIterator())
     chunk_id = 0
+    stored = 0
     while chunk := list(islice(iterator, settings.clickhouse_batch_rows)):
         rows = []
+        malformed = 0
         for record in chunk:
             try:
                 rows.append(decode_interaction(bytes(record.value)))
             except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
                 log.warning("Malformed enriched Kafka message dropped in batch %s", batch_id)
+                malformed += 1
+        if malformed and heartbeat is not None:
+            heartbeat.dropped(malformed)
         if rows:
             try:
                 client.insert_interaction_rows(rows, f"{run.run_id}:{batch_id}:{chunk_id}")
+                stored += len(rows)
             except RuntimeError:
                 # urllib has no native retry policy; do not rethrow into foreachBatch.
                 log.exception("ClickHouse insert failed; dropped %d interactions in batch %s", len(rows), batch_id)
+                if heartbeat is not None:
+                    heartbeat.dropped(len(rows))
         chunk_id += 1
+    if heartbeat is not None:
+        heartbeat.batch_done(batch_id, stored)
 
 
-def start_interaction_sink(spark, settings, run, *, available_now=False):
+def start_interaction_sink(spark, settings, run, *, available_now=False, heartbeat=None):
     ClickHouseClient(settings).check_interaction_target()
     records = spark.readStream.format("kafka").options(**settings.kafka_options(interactions=True)).load()
     writer = (records.writeStream.queryName("interaction-sink")
-              .foreachBatch(lambda batch, batch_id: insert_interaction_batch(batch, batch_id, settings, run))
+              .foreachBatch(lambda batch, batch_id: insert_interaction_batch(batch, batch_id, settings, run, heartbeat=heartbeat))
               .option("checkpointLocation", run.checkpoint.as_uri()))
     if available_now:
         writer = writer.trigger(availableNow=True)

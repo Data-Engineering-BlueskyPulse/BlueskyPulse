@@ -103,6 +103,32 @@ docker compose --env-file .env -f infra/docker-compose.yml exec collector bluesk
 
 Collector kết nối `kafka:9092` và `postgres:5432`. Processing nguồn đọc topic `bsky.raw.jetstream.live`, không có khoảng chờ trigger cố định: lưu raw Bronze Parquet, insert post/watchlist vào CH và chuyển interaction qua Hazelcast/buffer Python tới topic enriched. Sink riêng consume topic kết quả rồi insert interaction vào CH. Init-postgres tạo ba dictionary; cấu hình bằng CLI theo [processing/I–K](../processing/README.md#i-hashtag-theo-dõi-và-rollup-br1), danh sách hashtag trống thì hashtag đầu ra rỗng nhưng record vẫn được giữ. Mọi lần chạy đều lưu checkpoint. Mặc định `stream` tạo run mới từ latest; thêm `--checkpoint` để tiếp tục run gần nhất tại root mặc định, hoặc `--checkpoint data/checkpoints/demo` để override root. Sink có cùng các flag resume nhưng root mặc định `interaction-sink`, tách khỏi `processing-live` của nguồn. Không chạy hai query trên cùng root. Chạy fresh sink lần nữa có thể đọc lại topic kết quả và tạo trùng CH; dùng resume để tiếp tục offset đã lưu.
 
+## C2. Chạy nền (profile `pipeline`)
+
+Thay cho ba terminal ở mục C. Ba service dưới profile `pipeline` dùng lại image và mount của `collector`/`processing`:
+
+| Service | Việc | Restart |
+| --- | --- | --- |
+| `processing-stream` | `stream --checkpoint` | `on-failure:5` |
+| `processing-sink` | `stream-interactions --checkpoint` | `on-failure:5` |
+| `collector-worker` | `worker run --types realtime --concurrency 1` | `unless-stopped` |
+
+`--checkpoint` tiếp tục run gần nhất của root mặc định, lần đầu thì tạo run mới. Stream lỗi lặp lại chỉ được khởi động lại tối đa 5 lần rồi dừng, để lỗi như ClickHouse 252 không thành vòng crash vô hạn.
+
+Điều kiện trước lần đầu: đã chạy `db migrate`, `prepare-kafka`, `init-postgres` (tạo cả `pipeline_heartbeat`), `init-clickhouse`, và job realtime ở trạng thái `running` (`job list`, `job resume <id>`). Checkpoint cũ khác `pipeline_version` sẽ làm stream từ chối khởi động; chọn hoặc dọn root trước.
+
+```sh
+# Thứ tự: stream nguồn, sink, rồi collector (stream nguồn đọc từ latest).
+docker compose --env-file .env -f infra/docker-compose.yml --profile pipeline up -d processing-stream processing-sink
+docker compose --env-file .env -f infra/docker-compose.yml --profile pipeline up -d collector-worker
+# hoặc cả stack: infra/up.sh --with-pipeline
+
+docker compose --env-file .env -f infra/docker-compose.yml --profile pipeline logs -f processing-stream
+docker compose --env-file .env -f infra/docker-compose.yml --profile pipeline stop collector-worker processing-sink processing-stream
+```
+
+Không chạy `stream` hoặc `stream-interactions` bằng tay khi các service này đang chạy: hai query không được dùng chung checkpoint root. Dừng service trước khi chạy tay.
+
 ClickHouse cần cho processing; Kafka UI bật thêm khi cần:
 
 ```powershell

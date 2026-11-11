@@ -103,7 +103,11 @@ def main() -> None:
                 from bluesky_processing.watchlists import WatchlistStore
 
                 WatchlistStore(settings).initialize()
-                print(json.dumps({"tables": ["tracked_hashtags", "topic_dictionary", "watchlist_dictionary"]}))
+                from bluesky_processing.heartbeat import initialize_table
+
+                initialize_table(settings)
+                print(json.dumps({"tables": ["tracked_hashtags", "topic_dictionary", "watchlist_dictionary",
+                                             "pipeline_heartbeat"]}))
             elif args.command == "list-hashtags":
                 print(json.dumps(store.snapshot().as_dict(), ensure_ascii=False, indent=2))
             else:
@@ -167,12 +171,14 @@ def main() -> None:
         if args.command in {"stream", "stream-interactions"}:
             from bluesky_processing.pipeline import prepare_run, start_processing
             from bluesky_processing.interaction_sink import start_interaction_sink
+            from bluesky_processing.heartbeat import COMPONENTS, Heartbeat
 
             def stop_requested(signum, frame):
                 raise KeyboardInterrupt
 
             signal.signal(signal.SIGTERM, stop_requested)
             query = None
+            heartbeat = None
             try:
                 run = prepare_run(
                     settings, resume=args.checkpoint is not None,
@@ -180,7 +186,9 @@ def main() -> None:
                     interactions=args.command == "stream-interactions",
                 )
                 start = start_interaction_sink if args.command == "stream-interactions" else start_processing
-                query = start(spark, settings, run, available_now=args.available_now)
+                heartbeat = Heartbeat(settings, COMPONENTS[args.command], run.run_id)
+                heartbeat.start()
+                query = start(spark, settings, run, available_now=args.available_now, heartbeat=heartbeat)
                 print(json.dumps({
                     "query_id": str(query.id), "run_id": run.run_id,
                     "resume_requested": args.checkpoint is not None,
@@ -190,8 +198,14 @@ def main() -> None:
                     "clickhouse_database": settings.clickhouse_database,
                 }), flush=True)
                 query.awaitTermination()
+                heartbeat.stopped()
             except KeyboardInterrupt:
-                pass
+                if heartbeat is not None:
+                    heartbeat.stopped()
+            except Exception as exc:
+                if heartbeat is not None:
+                    heartbeat.failed(exc)
+                raise
             finally:
                 if query is not None and query.isActive:
                     query.stop()

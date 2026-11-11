@@ -156,7 +156,7 @@ services:
       start_period: 30s
 
   # Realtime collector running on Linux.
-  collector:
+  collector: &collector-base
     logging: *logging
     profiles: ["tools"]
     image: blueskypulse-collector:local
@@ -183,7 +183,7 @@ services:
       - ../collector/data:/app/data
 
   # Linux runtime avoids native Hadoop requirements on Windows.
-  processing:
+  processing: &processing-base
     logging: *logging
     profiles: ["tools"]
     image: blueskypulse-processing:local
@@ -243,6 +243,27 @@ services:
       - ../clickhouse/migrations:/app/clickhouse/migrations:ro
       - ../clickhouse/queries:/app/clickhouse/queries:ro
       - ../backend/db:/app/backend/db:ro
+
+  # ─── Background pipeline (profile `pipeline`) ───────────────────────────────
+  # Never run `stream` by hand while these are up: two queries must not share a checkpoint root.
+  # `--checkpoint` resumes the latest run of the default root and starts one when none exists.
+  collector-worker:
+    <<: *collector-base
+    profiles: ["pipeline"]
+    restart: unless-stopped
+    command: ["bluesky-collector", "worker", "run", "--types", "realtime", "--concurrency", "1"]
+
+  processing-stream:
+    <<: *processing-base
+    profiles: ["pipeline"]
+    restart: on-failure:5
+    command: ["python", "-m", "bluesky_processing", "stream", "--checkpoint"]
+
+  processing-sink:
+    <<: *processing-base
+    profiles: ["pipeline"]
+    restart: on-failure:5
+    command: ["python", "-m", "bluesky_processing", "stream-interactions", "--checkpoint"]
 
 volumes:
   postgres-data:
