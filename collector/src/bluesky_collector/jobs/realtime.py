@@ -36,6 +36,7 @@ log = structlog.get_logger(__name__)
 CHECKPOINT_INTERVAL = 100   # checkpoint every N seen events (published or skipped)
 HEARTBEAT_INTERVAL = 30.0   # seconds between desired_state checks
 BATCH_SIZE = 50             # max events to batch before flushing to Kafka
+FLUSH_INTERVAL = 1.0        # bound delivery latency for quiet DID-filtered sources
 
 
 class RealtimeRunner:
@@ -99,43 +100,67 @@ class RealtimeRunner:
                 published += len(batch)
                 batch = []
 
+        iterator = ws.__aiter__()
+        event_task = None
+        last_flush = asyncio.get_running_loop().time()
         try:
-            async for event in ws:
-                if self._stop:
-                    break
+            while not self._stop:
+                if event_task is None:
+                    event_task = asyncio.create_task(anext(iterator))
+                # Keep the pending receive alive across idle ticks; cancelling it
+                # on each timeout would close the WebSocket async generator.
+                done, _ = await asyncio.wait({event_task}, timeout=FLUSH_INTERVAL)
+                if done:
+                    try:
+                        event = event_task.result()
+                    except StopAsyncIteration:
+                        break
+                    event_task = None
+                    if self._stop:
+                        break
 
-                # Handle CursorTooOld
-                if isinstance(event, CursorTooOldEvent):
-                    await self._handle_cursor_too_old(event, job_id)
-                    continue
+                    # Handle CursorTooOld
+                    if isinstance(event, CursorTooOldEvent):
+                        await self._handle_cursor_too_old(event, job_id)
+                        continue
 
-                if message_matches_operations(event, self._operations):
-                    batch.append(
-                        build_realtime_envelope(
-                            v2_message=event,
-                            host=self._host,
-                            job_id=job_id,
+                    if message_matches_operations(event, self._operations):
+                        batch.append(
+                            build_realtime_envelope(
+                                v2_message=event,
+                                host=self._host,
+                                job_id=job_id,
+                            )
                         )
-                    )
-                else:
-                    skipped += 1
+                    else:
+                        skipped += 1
 
-                seq = _message_seq(event)
-                if seq:
-                    last_seen_seq = seq
-                    seen_since_checkpoint += 1
+                    seq = _message_seq(event)
+                    if seq:
+                        last_seen_seq = seq
+                        seen_since_checkpoint += 1
 
-                if len(batch) >= BATCH_SIZE:
+                    if len(batch) >= BATCH_SIZE:
+                        await flush_batch()
+
+                    # Flush before saving the cursor so it never passes an
+                    # event that is still waiting in the batch.
+                    if seen_since_checkpoint >= CHECKPOINT_INTERVAL and last_seen_seq:
+                        await flush_batch()
+                        await self._repo.update_job_status(
+                            job_id, status="running", cursor_seq=last_seen_seq
+                        )
+                        seen_since_checkpoint = 0
+
+                now = asyncio.get_running_loop().time()
+                if now - last_flush >= FLUSH_INTERVAL:
                     await flush_batch()
-
-                # Flush before saving the cursor so it never passes an
-                # event that is still waiting in the batch.
-                if seen_since_checkpoint >= CHECKPOINT_INTERVAL and last_seen_seq:
-                    await flush_batch()
-                    await self._repo.update_job_status(
-                        job_id, status="running", cursor_seq=last_seen_seq
-                    )
-                    seen_since_checkpoint = 0
+                    if last_seen_seq and seen_since_checkpoint:
+                        await self._repo.update_job_status(
+                            job_id, status="running", cursor_seq=last_seen_seq
+                        )
+                        seen_since_checkpoint = 0
+                    last_flush = now
 
                 # Periodic desired_state check
                 now = asyncio.get_event_loop().time()
@@ -158,6 +183,11 @@ class RealtimeRunner:
         except asyncio.CancelledError:
             pass
         finally:
+            ws.stop()
+            if event_task is not None:
+                event_task.cancel()
+                await asyncio.gather(event_task, return_exceptions=True)
+            await iterator.aclose()
             try:
                 await flush_batch()
                 if last_seen_seq and seen_since_checkpoint:
