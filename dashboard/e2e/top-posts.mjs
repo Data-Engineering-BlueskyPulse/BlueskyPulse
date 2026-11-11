@@ -1,39 +1,17 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire('/tools/package.json')('playwright');
-const baseUrl = 'http://frontend';
-const out = '/evidence';
+import {
+  BASE_URL,
+  EVIDENCE,
+  assertNoOverflow,
+  chooseOption,
+  createAccount,
+  getApi,
+  launchBrowser,
+  phase,
+} from './support.mjs';
 
 const oracleWindow = '?from=2026-11-01T00:00:00Z&to=2026-11-01T02:00:00Z';
-// Shared custom Select: open the trigger, then pick the option by its visible label.
-async function chooseOption(page, locator, label) {
-  await locator.click();
-  await page.getByRole('option', { name: label, exact: true }).click();
-}
-async function phase(action, user) {
-  fs.writeFileSync(`${out}/phase.tmp`, JSON.stringify({ action, user }));
-  fs.renameSync(`${out}/phase.tmp`, `${out}/phase.json`);
-  const deadline = Date.now() + 120_000;
-  while (!fs.existsSync(`${out}/${action}.done`)) {
-    if (Date.now() > deadline)
-      throw new Error(`Coordinator timeout: ${action}`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
-async function getApi(page, path) {
-  return page.evaluate(async (endpoint) => {
-    const response = await fetch(`/api/v1${endpoint}`);
-    const text = await response.text();
-    const body = response.headers
-      .get('content-type')
-      ?.includes('application/json')
-      ? JSON.parse(text)
-      : { message: text };
-    return { status: response.status, body };
-  }, path);
-}
 async function signOut(page) {
   await page.evaluate(async () => {
     const csrf = await (await fetch('/api/v1/auth/csrf')).json();
@@ -186,39 +164,6 @@ async function verifyCancellation(page, rankingRoute) {
   await page.unroute(detailRoute);
 }
 
-async function createAccount(page, workspaceName = 'Top posts preview') {
-  await page.goto(`${baseUrl}/login`);
-  return page.evaluate(
-    async ({ email, workspaceName }) => {
-      async function post(path, body) {
-        const csrf = await (await fetch('/api/v1/auth/csrf')).json();
-        const response = await fetch(`/api/v1${path}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            [csrf.header_name]: csrf.token,
-          },
-          body: JSON.stringify(body),
-        });
-        if (!response.ok)
-          throw new Error(`Account setup failed: ${response.status}`);
-        return response.json();
-      }
-      const credentials = {
-        email,
-        password: 'Top posts implementation checks 123!',
-      };
-      await post('/auth/register', {
-        ...credentials,
-        display_name: 'Post reviewer',
-      });
-      const session = await post('/auth/login', credentials);
-      await post('/workspace', { name: workspaceName });
-      return session.user.id;
-    },
-    { email: `posts-${randomUUID()}@example.com`, workspaceName },
-  );
-}
 async function scores(page) {
   return page
     .locator('.top-posts-page .post-volume-table tbody tr')
@@ -234,13 +179,7 @@ async function apply(page) {
   assert.equal((await response).status(), 200);
   await page.getByRole('table').waitFor();
 }
-const browser = await chromium.launch({
-  // The disposable test network has no internet; fail webfont requests fast
-  // so screenshots do not wait on them. Fonts are cosmetic.
-  args: [
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
-  ],
-});
+const browser = await launchBrowser();
 try {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
@@ -248,8 +187,11 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   // Register, sign in, and create an isolated workspace in the disposable runtime.
-  const user = await createAccount(page);
-  await page.goto(`${baseUrl}/posts`);
+  const { userId: user } = await createAccount(page, {
+    label: 'posts',
+    workspaceName: 'Top posts acceptance',
+  });
+  await page.goto(`${BASE_URL}/posts`);
   await page.getByRole('table').waitFor();
   assert.deepEqual(await scores(page), [6, 5, 2, 2]);
   const oracle = await verifyApiOracle(page);
@@ -267,7 +209,7 @@ try {
   assert.deepEqual(await scores(page), [6, 4, 2, 2]);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
-    path: `${out}/top-posts-desktop.png`,
+    path: `${EVIDENCE}/top-posts-desktop.png`,
     fullPage: true,
   });
   const evidenceButton = page
@@ -290,7 +232,7 @@ try {
   );
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
-    path: `${out}/top-posts-detail.png`,
+    path: `${EVIDENCE}/top-posts-detail.png`,
     fullPage: true,
   });
   await page.keyboard.press('Escape');
@@ -339,23 +281,19 @@ try {
     .waitFor();
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 375, height: 812 });
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  );
+  await assertNoOverflow(page);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
-    path: `${out}/top-posts-mobile.png`,
+    path: `${EVIDENCE}/top-posts-mobile.png`,
     fullPage: true,
   });
-  await page.goto(`${baseUrl}/posts?scope=topic&label=missing`);
+  await page.goto(`${BASE_URL}/posts?scope=topic&label=missing`);
   await page.getByRole('alert').waitFor();
   assert.equal(await page.locator('.top-posts-page table').count(), 0);
 
   await page.setViewportSize({ width: 1440, height: 1000 });
   // Retry real UI fields after a server-side query rejection.
-  await page.goto(`${baseUrl}/posts`);
+  await page.goto(`${BASE_URL}/posts`);
   await page.getByRole('table').waitFor();
   await page.getByLabel('From (UTC)', { exact: true }).fill('invalid');
   const invalid = page.waitForResponse((response) =>
@@ -450,14 +388,10 @@ try {
   await apply(page);
   assert.equal(await page.locator('.post-volume-table tbody tr').count(), 20);
   await page.setViewportSize({ width: 375, height: 812 });
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  );
+  await assertNoOverflow(page);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
-    path: `${out}/top-posts-layout20-mobile.png`,
+    path: `${EVIDENCE}/top-posts-layout20-mobile.png`,
     fullPage: true,
   });
   await page.unroute(rankingRoute);
@@ -529,7 +463,7 @@ try {
     if (request.url().includes('/posts/ranking?')) unavailableRequests++;
   };
   page.on('request', countUnavailable);
-  await page.goto(`${baseUrl}/posts`);
+  await page.goto(`${BASE_URL}/posts`);
   await page
     .getByRole('heading', {
       name: 'Top posts source is not connected',
@@ -545,7 +479,7 @@ try {
   await page.getByRole('table').waitFor();
   await phase('pause-db', user);
   const outage = await page.request.get(
-    `${baseUrl}/api/v1/analytics/posts/meta`,
+    `${BASE_URL}/api/v1/analytics/posts/meta`,
     { timeout: 60_000 },
   );
   assert(outage.status() >= 500);
@@ -558,8 +492,11 @@ try {
   assert.equal((await getApi(page, '/analytics/posts/meta')).status, 401);
   await page.reload();
   await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-  await createAccount(page, 'Second posts account');
-  await page.goto(`${baseUrl}/posts`);
+  await createAccount(page, {
+    label: 'posts',
+    workspaceName: 'Second posts account',
+  });
+  await page.goto(`${BASE_URL}/posts`);
   await page.getByRole('table').waitFor();
   // The header no longer shows the workspace name; check the session's own workspace directly.
   assert.equal(
@@ -571,7 +508,7 @@ try {
   assert.deepEqual(await scores(page), [6, 5, 2, 2]);
   assert.deepEqual(errors, []);
   fs.writeFileSync(
-    `${out}/top-posts-browser.json`,
+    `${EVIDENCE}/top-posts-browser.json`,
     JSON.stringify(
       {
         phase: 'TEST acceptance',
@@ -608,13 +545,16 @@ try {
 } catch (error) {
   const failedPage = browser.contexts()[0]?.pages()[0];
   if (failedPage) {
-    await failedPage.screenshot({ path: `${out}/failure.png`, fullPage: true });
+    await failedPage.screenshot({
+      path: `${EVIDENCE}/failure.png`,
+      fullPage: true,
+    });
     fs.writeFileSync(
-      `${out}/failure-dom.txt`,
+      `${EVIDENCE}/failure-dom.txt`,
       await failedPage.locator('body').innerText(),
     );
     fs.writeFileSync(
-      `${out}/failure-controls.json`,
+      `${EVIDENCE}/failure-controls.json`,
       JSON.stringify(
         await failedPage.locator('select').evaluateAll((elements) =>
           elements.map((element) => ({

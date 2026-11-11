@@ -1,44 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-
-const { chromium } = createRequire('/tools/package.json')('playwright');
-const baseUrl = 'http://frontend';
-const password = 'Preference failure checks 123!';
-
-async function createTestAccount(page) {
-  await page.goto(`${baseUrl}/login`);
-  return page.evaluate(
-    async ({ password, email }) => {
-      async function post(path, body) {
-        const csrf = await (await fetch('/api/v1/auth/csrf')).json();
-        const response = await fetch(`/api/v1${path}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            [csrf.header_name]: csrf.token,
-          },
-          body: JSON.stringify(body),
-        });
-        if (!response.ok)
-          throw new Error(`Test setup failed: ${response.status}`);
-        return response.json();
-      }
-      await post('/auth/register', {
-        email,
-        password,
-        display_name: 'Failure checks',
-      });
-      const session = await post('/auth/login', { email, password });
-      const workspace = await post('/workspace', {
-        name: 'Preference failure checks',
-      });
-      return { userId: session.user.id, workspaceId: workspace.id, email };
-    },
-    { password, email: `preferences-failure-${randomUUID()}@example.com` },
-  );
-}
+import {
+  BASE_URL,
+  EVIDENCE,
+  createAccount,
+  launchBrowser,
+} from './support.mjs';
 
 async function runScenario(browser, scenario) {
   const context = await browser.newContext();
@@ -46,7 +13,10 @@ async function runScenario(browser, scenario) {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    const account = await createTestAccount(page);
+    const account = await createAccount(page, {
+      label: 'preferences-failure',
+      workspaceName: 'Preference failure checks',
+    });
     await scenario(page, account);
     assert.deepEqual(errors, []);
   } finally {
@@ -83,7 +53,7 @@ async function checkCorruptPreferences(page, account) {
       key,
       value,
     });
-    await page.goto(`${baseUrl}/`);
+    await page.goto(`${BASE_URL}/`);
     await page
       .getByRole('heading', { name: setupHeading, exact: true })
       .waitFor();
@@ -112,7 +82,7 @@ async function checkUnavailableSource(page) {
       },
     }),
   );
-  await page.goto(`${baseUrl}/`);
+  await page.goto(`${BASE_URL}/`);
   await chooseGoal(page);
   await page
     .getByText(
@@ -120,7 +90,7 @@ async function checkUnavailableSource(page) {
     )
     .waitFor();
   await finishSetup(page);
-  await page.goto(`${baseUrl}/topics`);
+  await page.goto(`${BASE_URL}/topics`);
   await page
     .getByRole('heading', { name: 'No data source connected', exact: true })
     .waitFor();
@@ -141,7 +111,7 @@ async function checkCatalogueRetry(page) {
       },
     });
   });
-  await page.goto(`${baseUrl}/`);
+  await page.goto(`${BASE_URL}/`);
   await chooseGoal(page);
   await page
     .getByRole('button', { name: 'Retry catalogue', exact: true })
@@ -173,7 +143,7 @@ async function checkForbiddenCatalogue(page) {
       json: { code: 'FORBIDDEN', message: 'Catalogue access denied.' },
     });
   });
-  await page.goto(`${baseUrl}/`);
+  await page.goto(`${BASE_URL}/`);
   await chooseGoal(page);
   await page.getByRole('alert').getByText('Catalogue access denied.').waitFor();
   await page
@@ -193,7 +163,7 @@ async function checkForbiddenCatalogue(page) {
   assert.equal(sessionReads, 1);
   assert.equal(catalogueReads, 3);
 
-  await page.goto(`${baseUrl}/topics`);
+  await page.goto(`${BASE_URL}/topics`);
   await page
     .getByRole('button', { name: 'Retry topic activity', exact: true })
     .waitFor();
@@ -209,7 +179,7 @@ async function checkUnavailableStorage(page) {
       },
     });
   });
-  await page.goto(`${baseUrl}/`);
+  await page.goto(`${BASE_URL}/`);
   await page
     .getByRole('heading', { name: setupHeading, exact: true })
     .waitFor();
@@ -228,7 +198,7 @@ async function checkUnavailableStorage(page) {
 }
 
 async function checkWriteFailureAcrossSessionRefresh(page) {
-  await page.goto(`${baseUrl}/`);
+  await page.goto(`${BASE_URL}/`);
   await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
   await overviewHeading(page).waitFor();
   // Simulate quota failure while existing preferences remain readable.
@@ -284,13 +254,7 @@ async function checkWriteFailureAcrossSessionRefresh(page) {
   assert(!(await page.getByLabel('News', { exact: true }).isChecked()));
 }
 
-const browser = await chromium.launch({
-  // The disposable test network has no internet; fail webfont requests fast
-  // so screenshots do not wait on them. Fonts are cosmetic.
-  args: [
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
-  ],
-});
+const browser = await launchBrowser();
 try {
   await runScenario(browser, checkCorruptPreferences);
   await runScenario(browser, checkUnavailableSource);
@@ -299,7 +263,7 @@ try {
   await runScenario(browser, checkUnavailableStorage);
   await runScenario(browser, checkWriteFailureAcrossSessionRefresh);
   fs.writeFileSync(
-    '/evidence/preferences-failures.json',
+    `${EVIDENCE}/preferences-failures.json`,
     JSON.stringify(
       {
         result: 'PASS',

@@ -4,7 +4,6 @@ import argparse
 from pathlib import Path
 import subprocess
 import sys
-import runpy
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -12,6 +11,8 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "infra/tests"))
 from runtime_support import (
+    BROWSER_IMAGE,
+    BROWSER_SUITES,
     add_portable_arguments,
     compose_command,
     browser_user_arguments,
@@ -19,14 +20,7 @@ from runtime_support import (
     browser_labels,
 )
 
-COORDINATORS = (
-    "top_posts",
-    "watchlist",
-    "language",
-    "author",
-    "activity_hours",
-    "overview",
-)
+COORDINATOR = ROOT / "infra/tests/analytics_runtime.py"
 
 
 class CoordinatorOptionsTest(unittest.TestCase):
@@ -35,32 +29,38 @@ class CoordinatorOptionsTest(unittest.TestCase):
         add_portable_arguments(parser, ROOT)
         return parser.parse_args(arguments)
 
-    def test_all_coordinators_accept_portable_paths(self):
-        for name in COORDINATORS:
-            with self.subTest(name=name):
-                result = subprocess.run(
-                    [
-                        sys.executable,
-                        str(ROOT / f"infra/tests/test_{name}_runtime.py"),
-                        "--help",
-                    ],
-                    capture_output=True,
-                    text=True,
-                )
-                self.assertEqual(result.returncode, 0)
-                for flag in (
-                    "--env-file",
-                    "--compose-override",
-                    "--evidence-directory",
-                    "--container-user",
-                ):
-                    self.assertIn(flag, result.stdout)
+    def test_coordinator_accepts_every_analytics_suite_and_portable_paths(self):
+        result = subprocess.run(
+            [sys.executable, str(COORDINATOR), "--help"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0)
+        for flag in (
+            "--suite",
+            "--env-file",
+            "--compose-override",
+            "--evidence-directory",
+            "--container-user",
+        ):
+            self.assertIn(flag, result.stdout)
+        for suite in BROWSER_SUITES:
+            if suite.coordinated:
+                self.assertIn(suite.name, result.stdout)
 
-    def test_every_coordinator_uses_the_same_immutable_browser_image(self):
-        for name in COORDINATORS:
-            module = runpy.run_path(str(ROOT / f"infra/tests/test_{name}_runtime.py"))
-            self.assertIn("@sha256:", module["BROWSER_IMAGE"])
-            self.assertIn("v1.56.1-noble", module["BROWSER_IMAGE"])
+    def test_browser_image_is_immutable(self):
+        self.assertIn("@sha256:", BROWSER_IMAGE)
+        self.assertIn("v1.56.1-noble", BROWSER_IMAGE)
+
+    def test_only_phase_driven_scripts_are_coordinated(self):
+        scripts = {path.name for path in (ROOT / "dashboard/e2e").glob("*.mjs")}
+        self.assertEqual(scripts - {"support.mjs"}, {s.script for s in BROWSER_SUITES})
+        for suite in BROWSER_SUITES:
+            source = (ROOT / "dashboard/e2e" / suite.script).read_text()
+            with self.subTest(suite=suite.name):
+                self.assertEqual("phase(" in source, suite.coordinated)
+                for action in suite.denials or ():
+                    self.assertIn(f"phase('{action}'", source)
 
     def test_source_switch_retains_runner_override(self):
         args = self.options(

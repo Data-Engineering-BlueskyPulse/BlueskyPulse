@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-
-const { chromium } = createRequire('/tools/package.json')('playwright');
-const baseUrl = 'http://frontend';
-const evidence = '/evidence';
+import {
+  BASE_URL,
+  EVIDENCE,
+  assertNoOverflow,
+  chooseOption,
+  launchBrowser,
+} from './support.mjs';
 const password = 'Collaboration acceptance 123!';
 const setupHeading = 'What will you use BlueskyPulse for?';
 
@@ -30,7 +32,7 @@ async function post(page, path, body) {
 
 async function register(page, label) {
   const email = `collab-${label}-${randomUUID()}@example.com`;
-  await page.goto(`${baseUrl}/login`);
+  await page.goto(`${BASE_URL}/login`);
   await post(page, '/auth/register', {
     email,
     password,
@@ -40,7 +42,7 @@ async function register(page, label) {
 }
 
 async function signInThroughTheForm(page, email) {
-  await page.goto(`${baseUrl}/login`);
+  await page.goto(`${BASE_URL}/login`);
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -48,7 +50,7 @@ async function signInThroughTheForm(page, email) {
 
 async function createAdmin(page, label) {
   const email = await register(page, label);
-  await page.goto(`${baseUrl}/login`);
+  await page.goto(`${BASE_URL}/login`);
   await post(page, '/auth/login', { email, password });
   await post(page, '/workspace', { name: `Collaboration ${label}` });
   return email;
@@ -60,20 +62,6 @@ const effectivePermissions = (page) =>
     return me.workspace ? me.workspace.effective_permissions : null;
   });
 
-async function noOverflow(page, label) {
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-    `Horizontal overflow: ${label}`,
-  );
-}
-
-// Shared custom Select: open the trigger, then pick the option by its visible label.
-async function chooseOption(page, locator, label) {
-  await locator.click();
-  await page.getByRole('option', { name: label, exact: true }).click();
-}
 async function invite(page, email, roleName) {
   await page.getByRole('button', { name: 'Invite user', exact: true }).click();
   const dialog = page.getByRole('dialog');
@@ -100,7 +88,7 @@ async function invite(page, email, roleName) {
 }
 
 async function assignRoleDraft(page, email, roleName) {
-  await page.goto(`${baseUrl}/workspace/roles`);
+  await page.goto(`${BASE_URL}/workspace/roles`);
   await roleButton(page, roleName).click();
   await page.getByText(`${roleName} permissions`, { exact: true }).waitFor();
   const users = page.getByRole('combobox', { name: 'Assigned users' });
@@ -150,13 +138,7 @@ const roleSummaries = (page) =>
     async () => (await (await fetch('/api/v1/workspace/roles')).json()).roles,
   );
 
-const browser = await chromium.launch({
-  // The disposable test network has no internet; fail webfont requests fast
-  // so screenshots do not wait on them. Fonts are cosmetic.
-  args: [
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
-  ],
-});
+const browser = await launchBrowser();
 const checks = [];
 const pageErrors = [];
 const track = (page) =>
@@ -171,11 +153,11 @@ try {
   // Admin A invites B as a User and reads the one-time code.
   const emailA = await createAdmin(a, 'admin');
   const emailB = await register(b, 'member');
-  await a.goto(`${baseUrl}/workspace/settings`);
+  await a.goto(`${BASE_URL}/workspace/settings`);
   await a.getByRole('heading', { name: 'Members', exact: true }).waitFor();
   const { code, dialog } = await invite(a, emailB, 'User');
   await a.screenshot({
-    path: `${evidence}/collab-invite-code-desktop.png`,
+    path: `${EVIDENCE}/collab-invite-code-desktop.png`,
     fullPage: true,
   });
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
@@ -191,13 +173,13 @@ try {
     .click();
   await b.getByRole('alert').getByText('not correct').waitFor();
   await b.screenshot({
-    path: `${evidence}/collab-invitee-desktop.png`,
+    path: `${EVIDENCE}/collab-invitee-desktop.png`,
     fullPage: true,
   });
   await b.setViewportSize({ width: 375, height: 812 });
-  await noOverflow(b, 'invitee mobile');
+  await assertNoOverflow(b, 'Horizontal overflow: invitee mobile');
   await b.screenshot({
-    path: `${evidence}/collab-invitee-mobile.png`,
+    path: `${EVIDENCE}/collab-invitee-mobile.png`,
     fullPage: true,
   });
   await b.setViewportSize({ width: 1440, height: 1000 });
@@ -221,10 +203,10 @@ try {
   checks.push('wrong code rejected; correct code joins and starts setup');
 
   // On a narrow screen the focused table scrolls, while the page stays aligned.
-  await a.goto(`${baseUrl}/workspace/settings`);
+  await a.goto(`${BASE_URL}/workspace/settings`);
   await a.getByRole('table', { name: 'Workspace members' }).waitFor();
   await a.screenshot({
-    path: `${evidence}/collab-members-desktop.png`,
+    path: `${EVIDENCE}/collab-members-desktop.png`,
     fullPage: true,
   });
   await a.setViewportSize({ width: 375, height: 812 });
@@ -252,16 +234,16 @@ try {
   await membersScroll.evaluate((element) => {
     element.scrollLeft = 0;
   });
-  await noOverflow(a, 'Members mobile');
+  await assertNoOverflow(a, 'Horizontal overflow: Members mobile');
   await a.screenshot({
-    path: `${evidence}/collab-members-mobile.png`,
+    path: `${EVIDENCE}/collab-members-mobile.png`,
     fullPage: true,
   });
   await a.setViewportSize({ width: 1440, height: 1000 });
   checks.push(
     'Members table scrolls with the keyboard at 375px without moving the page',
   );
-  await a.goto(`${baseUrl}/workspace/roles`);
+  await a.goto(`${BASE_URL}/workspace/roles`);
 
   // A creates a custom role without evidence access and assigns B to it.
   await a.reload();
@@ -284,7 +266,7 @@ try {
   await box.fill(emailB);
   await a.getByRole('option', { name: new RegExp(emailB) }).click();
   await a.screenshot({
-    path: `${evidence}/collab-roles-new-desktop.png`,
+    path: `${EVIDENCE}/collab-roles-new-desktop.png`,
     fullPage: true,
   });
   await a.getByRole('button', { name: 'Create', exact: true }).click();
@@ -294,13 +276,13 @@ try {
   assert(bPermissions.includes('analytics.read'));
   assert(!bPermissions.includes('members.read'));
   await a.screenshot({
-    path: `${evidence}/collab-roles-desktop.png`,
+    path: `${EVIDENCE}/collab-roles-desktop.png`,
     fullPage: true,
   });
   await a.setViewportSize({ width: 375, height: 812 });
-  await noOverflow(a, 'roles mobile');
+  await assertNoOverflow(a, 'Horizontal overflow: roles mobile');
   await a.screenshot({
-    path: `${evidence}/collab-roles-mobile.png`,
+    path: `${EVIDENCE}/collab-roles-mobile.png`,
     fullPage: true,
   });
   await a.setViewportSize({ width: 1440, height: 1000 });
@@ -417,7 +399,7 @@ try {
     .getByRole('heading', { name: 'Access denied', exact: true })
     .waitFor();
   await changeRole(b, emailA, 'Admin');
-  await a.goto(`${baseUrl}/workspace/roles`);
+  await a.goto(`${BASE_URL}/workspace/roles`);
   await a.getByText('Admin permissions', { exact: true }).waitFor();
   checks.push(
     'Admin steps down when another Admin remains and is promoted back',
@@ -425,7 +407,7 @@ try {
 
   // A removes B; B lands on create-workspace.
   await changeRole(a, emailB, 'User');
-  await a.goto(`${baseUrl}/workspace/settings`);
+  await a.goto(`${BASE_URL}/workspace/settings`);
   await a
     .getByRole('button', { name: new RegExp(`^Remove ${emailB}`) })
     .click();
@@ -437,7 +419,7 @@ try {
     .getByRole('table', { name: 'Workspace members' })
     .getByRole('rowheader', { name: new RegExp(emailB) })
     .waitFor({ state: 'detached' });
-  await b.goto(`${baseUrl}/`);
+  await b.goto(`${BASE_URL}/`);
   await b.getByRole('heading', { name: 'Create workspace' }).waitFor();
   checks.push('removed member returns to create-workspace');
 
@@ -459,7 +441,7 @@ try {
 
   assert.deepEqual(pageErrors, []);
   fs.writeFileSync(
-    `${evidence}/collaboration-browser.json`,
+    `${EVIDENCE}/collaboration-browser.json`,
     JSON.stringify({ result: 'PASS', checks, pageErrors }, null, 2),
   );
   console.log('PASS collaboration browser acceptance');

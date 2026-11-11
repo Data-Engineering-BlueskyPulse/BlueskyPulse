@@ -1,6 +1,6 @@
 # Pipeline reference (optional, separate from the app)
 
-Use docker-compose.pipeline.yml with project name infra to reuse existing data volumes. The app-profile sections below describe the former deployment and are historical. Current app instructions are in README.md.
+Use docker-compose.pipeline.yml with project name infra to reuse existing data volumes. Application instructions live in [docs/app](../docs/app/README.md).
 
 # Tài Liệu Thiết Kế BlueskyPulse — Chạy Collector và Processing bằng Docker Compose
 
@@ -140,77 +140,6 @@ docker compose --env-file .env -f infra/docker-compose.pipeline.yml stop collect
 Đã kiểm tra cấu hình Compose và đường dẫn tĩnh. Chưa build/chạy image hoặc kiểm chứng end-to-end. Cấu hình F5 attach debugger không nằm trong bước Compose này.
 
 
-## E. Backend và dashboard — app profile
+## E. Backend và dashboard
 
-Backend/dashboard đã có tài khoản, workspace và session PostgreSQL ở feature 02; UI phân tích vẫn hiển thị phần chưa triển khai. App dùng PostgreSQL schema app, chưa phụ thuộc Kafka/Spark/ClickHouse. Không cần cài Java/Node trên host.
-
-Từ repository root, dùng `.env` hiện có (máy mới tạo từ `.env.example` theo mục B):
-
-```powershell
-docker compose --env-file .env -f infra/docker-compose.pipeline.yml --profile app up -d --build backend dashboard
-docker compose --env-file .env -f infra/docker-compose.pipeline.yml ps backend dashboard
-docker compose --env-file .env -f infra/docker-compose.pipeline.yml logs --tail 100 backend dashboard
-```
-
-Mở http://localhost:3000. Backend chỉ có port nội bộ 8080, Nginx proxy `/api`. Dashboard chỉ bind `127.0.0.1`; Kafka UI hiện tại vẫn dùng cổng 8080 của host.
-
-Đổi port trong PowerShell khi cần:
-
-```powershell
-$env:DASHBOARD_PORT="13000"
-docker compose --env-file .env -f infra/docker-compose.pipeline.yml --profile app up -d --build backend dashboard
-Remove-Item Env:DASHBOARD_PORT
-```
-
-Chỉ dừng app, giữ các container dữ liệu/pipeline khác:
-
-```powershell
-docker compose --env-file .env -f infra/docker-compose.pipeline.yml stop dashboard backend
-```
-
-Mỗi service mới có healthcheck, restart policy và log rotation 10 MB × 3. `/api/v1/health` báo process backend hoạt động; `/healthz` báo Nginx hoạt động, không chứng minh pipeline hoặc DB sẵn sàng. Kiểm thử feature dùng project riêng, không dùng/xóa named volume hoặc checkpoint demo.
-
-Các lệnh chạy test trong Docker:
-
-```powershell
-docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test run --build --rm backend-tests
-docker build --target test -t blueskypulse-dashboard:test dashboard
-docker compose --env-file .env -f infra/docker-compose.pipeline.yml config --quiet
-```
-
-Trạng thái build/kiểm chứng thực tế xem progress của [feature 02](../docs/features/02-account-workspace/0-idea.md); không xem hướng dẫn chạy là bằng chứng đã kiểm thử thành công.
-
-Kiểm tra hồi quy proxy sau khi restart backend và đổi IP (Python 3 standard library + Docker CLI):
-
-```powershell
-docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test up -d --build --wait backend dashboard
-python3 infra/tests/test_app_runtime.py -v
-```
-
-Script chỉ tác động project kiểm thử cố định `blueskypulse-app-test`, dừng/khởi động backend test và giữ chỗ IP bằng container tạm rồi tự dọn container đó. Không chạy trên app/pipeline của nhóm. Sau kiểm tra, dừng và gỡ riêng backend/dashboard của project test khi không cần nữa.
-
-## Feature 02: account/workspace metadata and isolated tests
-
-Backend now depends on healthy PostgreSQL. `APP_DB_URL`, `APP_DB_USERNAME`, `APP_DB_PASSWORD` configure its JDBC datasource separately from Python DSNs. Default local URL ends with `?currentSchema=app`; Flyway owns only `app`, including session tables. Do not point a test command at the demo database. Secure cookies are controlled by `APP_SESSION_COOKIE_SECURE` (false for local HTTP).
-
-From the repository root, run backend tests before runtime/browser checks; do not run both against the fixture simultaneously:
-
-```sh
-docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test run --build --rm backend-tests
-docker build --target test -t blueskypulse-dashboard:test dashboard
-docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test up -d --build --wait backend dashboard
-```
-
-Fixture UI is http://localhost:13000. Test PostgreSQL uses tmpfs, no host database port and no named demo volumes. Backend test image compiles tests at build time; its container command runs Maven verification. Runtime images remain independent. Sessions survive backend restart while the same PostgreSQL is running. Restarting the disposable PostgreSQL fixture can lose its tmpfs data; it is not the demo service.
-
-After reviewing the fixture UI, clean up only this project:
-
-```sh
-docker compose --env-file .env -f infra/docker-compose.test.yml -p blueskypulse-app-test --profile test down
-```
-
-No `down -v`, volume prune, collector replay or rollup rebuild is part of this workflow.
-
-## Feature03 BR1
-
-`APP_ANALYTICS_MODE=live` is the default and reports SOURCE_NOT_CONNECTED. Set `APP_ANALYTICS_MODE=fixture` explicitly on the backend to serve the marked BR1 demo. Fixture bounds are 2026-10-26 to 2026-11-02 UTC; default window is the last24 hours of those bounds, independent of the machine date. Synthetic posts never enter PG/ClickHouse, and pipeline binding stays pending. No live adapter is implemented yet.
+Backend/dashboard không còn chạy trong `docker-compose.pipeline.yml`. Chạy app theo [local runtime](../docs/app/local-runtime.md): `APP_ANALYTICS_MODE=live` đọc ClickHouse khi đã cấu hình URL/tài khoản, nếu không thì báo nguồn chưa kết nối; `fixture` chỉ dùng khi đặt tường minh (test Compose đặt sẵn). Kiểm chứng app chỉ qua `python3 infra/scripts/verify_app.py` trên project dùng một lần `bluesky-test`, xem [verification](../docs/app/verification.md).

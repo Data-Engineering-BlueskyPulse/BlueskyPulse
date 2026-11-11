@@ -1,46 +1,21 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire('/tools/package.json')('playwright');
-const baseUrl = 'http://frontend';
-const output = '/evidence';
+import {
+  BASE_URL,
+  EVIDENCE,
+  assertNoOverflow,
+  chooseOption,
+  createAccount,
+  getApi,
+  launchBrowser,
+  phase,
+} from './support.mjs';
 const oracleWindow = '?from=2026-11-01T00:00:00Z&to=2026-11-01T02:00:00Z';
 const oracleLanguages = '&langs=en&langs=vi&langs=unknown&langs=fr';
 const comparisonRoute = '**/api/v1/analytics/languages/comparison?*';
 const seriesRoute = '**/api/v1/analytics/languages/series?*';
 const hashtagRoute = '**/api/v1/analytics/languages/top-hashtags?*';
 
-// Shared custom Select: open the trigger, then pick the option by its visible label.
-async function chooseOption(page, locator, label) {
-  await locator.click();
-  await page.getByRole('option', { name: label, exact: true }).click();
-}
-async function phase(action, user) {
-  fs.writeFileSync(`${output}/phase.tmp`, JSON.stringify({ action, user }));
-  fs.renameSync(`${output}/phase.tmp`, `${output}/phase.json`);
-  const deadline = Date.now() + 120_000;
-  while (!fs.existsSync(`${output}/${action}.done`)) {
-    if (Date.now() > deadline)
-      throw new Error(`Coordinator timeout: ${action}`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
-async function getApi(page, path) {
-  return page.evaluate(async (endpoint) => {
-    const response = await fetch(`/api/v1${endpoint}`);
-    const body = response.headers
-      .get('content-type')
-      ?.includes('application/json')
-      ? await response.json()
-      : null;
-    return {
-      status: response.status,
-      body,
-      cache: response.headers.get('cache-control'),
-    };
-  }, path);
-}
 function metrics(row) {
   return [
     'new_post_count',
@@ -223,7 +198,7 @@ async function verifyApiOracle(page) {
     assert.equal(invalid.body.code, 'FIXTURE_WINDOW_OUT_OF_RANGE');
   }
   fs.writeFileSync(
-    `${output}/api-oracle.json`,
+    `${EVIDENCE}/api-oracle.json`,
     JSON.stringify({ all, day, clipped, empty }, null, 2),
   );
 }
@@ -378,7 +353,7 @@ async function verifyLogoutCancellation(page) {
 async function verifyRuntimeAcceptance(page, user, errors) {
   await verifyApiOracle(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(`${baseUrl}/languages?lang=en&lang=vi&lang=unknown&lang=fr`);
+  await page.goto(`${BASE_URL}/languages?lang=en&lang=vi&lang=unknown&lang=fr`);
   await page.getByRole('table', { name: 'Language metrics' }).waitFor();
   await page
     .getByLabel('Display timezone', { exact: true })
@@ -404,7 +379,7 @@ async function verifyRuntimeAcceptance(page, user, errors) {
   await page.getByRole('table', { name: 'Language metrics' }).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
-    path: `${output}/languages-dst-clipped.png`,
+    path: `${EVIDENCE}/languages-dst-clipped.png`,
     fullPage: true,
   });
   // Selection edits clear the old result and must not fetch unsupported topic hashtags.
@@ -491,7 +466,7 @@ async function verifyRuntimeAcceptance(page, user, errors) {
       unavailableDataRequests++;
   };
   page.on('request', countUnavailable);
-  await page.goto(`${baseUrl}/languages`);
+  await page.goto(`${BASE_URL}/languages`);
   await page
     .getByRole('heading', { name: 'Language source is not connected' })
     .waitFor();
@@ -504,7 +479,7 @@ async function verifyRuntimeAcceptance(page, user, errors) {
   await page.getByRole('table', { name: 'Language metrics' }).waitFor();
   await phase('pause-db', user);
   const outage = await page.request.get(
-    `${baseUrl}/api/v1/analytics/languages/meta`,
+    `${BASE_URL}/api/v1/analytics/languages/meta`,
     { timeout: 60_000 },
   );
   assert(outage.status() >= 500);
@@ -532,9 +507,12 @@ async function verifyRuntimeAcceptance(page, user, errors) {
     );
   await page.reload();
   await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
-  const secondUser = await createAccount(page, 'Second language account');
+  const { userId: secondUser } = await createAccount(page, {
+    label: 'languages',
+    workspaceName: 'Second language account',
+  });
   assert.notEqual(secondUser, user);
-  await page.goto(`${baseUrl}/languages`);
+  await page.goto(`${BASE_URL}/languages`);
   await page.getByRole('table', { name: 'Language metrics' }).waitFor();
   // The header no longer shows the workspace name; check the session's own workspace directly.
   assert.equal(
@@ -545,7 +523,7 @@ async function verifyRuntimeAcceptance(page, user, errors) {
   );
   assert.deepEqual(errors, []);
   fs.writeFileSync(
-    `${output}/language-browser.json`,
+    `${EVIDENCE}/language-browser.json`,
     JSON.stringify(
       {
         phase: 'TEST acceptance',
@@ -578,55 +556,16 @@ async function verifyRuntimeAcceptance(page, user, errors) {
   );
 }
 
-async function createAccount(page, workspaceName = 'Language preview') {
-  await page.goto(`${baseUrl}/login`);
-  return page.evaluate(
-    async ({ email, workspaceName }) => {
-      async function post(path, body) {
-        const csrf = await (await fetch('/api/v1/auth/csrf')).json();
-        const response = await fetch(`/api/v1${path}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            [csrf.header_name]: csrf.token,
-          },
-          body: JSON.stringify(body),
-        });
-        if (!response.ok)
-          throw new Error(`Account setup failed: ${response.status}`);
-        return response.json();
-      }
-      const credentials = {
-        email,
-        password: 'Language implementation checks 123!',
-      };
-      // Register a disposable account in the isolated test database.
-      await post('/auth/register', {
-        ...credentials,
-        display_name: 'Language reviewer',
-      });
-      // Login establishes the same session used by UI/API requests.
-      const session = await post('/auth/login', credentials);
-      // Workspace creation supplies the aggregate permission context.
-      await post('/workspace', { name: workspaceName });
-      return session.user.id;
-    },
-    { email: `languages-${randomUUID()}@example.com`, workspaceName },
-  );
-}
-const browser = await chromium.launch({
-  // The disposable test network has no internet; fail webfont requests fast
-  // so screenshots do not wait on them. Fonts are cosmetic.
-  args: [
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
-  ],
-});
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
 try {
-  const user = await createAccount(page);
-  await page.goto(`${baseUrl}/languages?lang=en&lang=vi&lang=unknown&lang=fr`);
+  const { userId: user } = await createAccount(page, {
+    label: 'languages',
+    workspaceName: 'Language acceptance',
+  });
+  await page.goto(`${BASE_URL}/languages?lang=en&lang=vi&lang=unknown&lang=fr`);
   const table = page.getByRole('table', {
     name: 'Language metrics',
     exact: true,
@@ -665,20 +604,14 @@ try {
   );
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
-    path: `${output}/languages-desktop.png`,
+    path: `${EVIDENCE}/languages-desktop.png`,
     fullPage: true,
   });
   await page.setViewportSize({ width: 375, height: 850 });
   await page.evaluate(() => window.scrollTo(0, 0));
-  assert.equal(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-    true,
-    'Document must not overflow horizontally',
-  );
+  await assertNoOverflow(page, 'Document must not overflow horizontally');
   await page.screenshot({
-    path: `${output}/languages-mobile.png`,
+    path: `${EVIDENCE}/languages-mobile.png`,
     fullPage: true,
   });
   await chooseOption(
@@ -698,35 +631,10 @@ try {
     await page.getByRole('table', { name: 'Top language hashtags' }).count(),
     0,
   );
-  if (process.argv.includes('--acceptance'))
-    await verifyRuntimeAcceptance(page, user, errors);
-  assert.deepEqual(errors, []);
-  fs.writeFileSync(
-    `${output}/implementation-result.json`,
-    JSON.stringify(
-      {
-        status: 'passed',
-        checks: [
-          'default24h',
-          'explicit2h-oracle',
-          'inactive-null',
-          'response-percent',
-          'all-scope-hashtags',
-          'topic-unsupported',
-          'draft-apply',
-          'desktop1440',
-          'mobile375',
-          'no-document-overflow',
-          'no-browser-errors',
-        ],
-      },
-      null,
-      2,
-    ),
-  );
+  await verifyRuntimeAcceptance(page, user, errors);
 } catch (error) {
   await page
-    .screenshot({ path: `${output}/failure.png`, fullPage: true })
+    .screenshot({ path: `${EVIDENCE}/failure.png`, fullPage: true })
     .catch(() => {});
   throw error;
 } finally {

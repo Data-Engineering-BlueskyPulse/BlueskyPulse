@@ -1,62 +1,20 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire('/tools/package.json')('playwright');
-const base = 'http://frontend';
-const output = '/evidence';
-async function createAccount(page, workspaceName = 'Activity hours preview') {
-  await page.goto(`${base}/login`);
-  return page.evaluate(
-    async ({ email, workspaceName }) => {
-      async function post(path, body) {
-        const csrf = await (await fetch('/api/v1/auth/csrf')).json();
-        const response = await fetch(`/api/v1${path}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            [csrf.header_name]: csrf.token,
-          },
-          body: JSON.stringify(body),
-        });
-        if (!response.ok)
-          throw new Error(`Account setup failed: ${response.status}`);
-        return response.json();
-      }
-      const credentials = {
-        email,
-        password: 'Author implementation checks 123!',
-      };
-      // Register an isolated user in the disposable test database.
-      await post('/auth/register', {
-        ...credentials,
-        display_name: 'Hours reviewer',
-      });
-      // Login establishes the real session used by the dashboard.
-      const session = await post('/auth/login', credentials);
-      // Workspace creation grants the aggregate viewing context.
-      await post('/workspace', { name: workspaceName });
-      return session.user.id;
-    },
-    { email: `hours-${randomUUID()}@example.com`, workspaceName },
-  );
-}
+import {
+  BASE_URL,
+  EVIDENCE,
+  assertNoOverflow,
+  chooseOption,
+  createAccount,
+  getApi as requestApi,
+  launchBrowser,
+  phase,
+} from './support.mjs';
 
-const browser = await chromium.launch({
-  // The disposable test network has no internet; fail webfont requests fast
-  // so screenshots do not wait on them. Fonts are cosmetic.
-  args: [
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
-  ],
-});
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
-// Shared custom Select: open the trigger, then pick the option by its visible label.
-async function chooseOption(page, locator, label) {
-  await locator.click();
-  await page.getByRole('option', { name: label, exact: true }).click();
-}
 async function apply() {
   await page
     .getByRole('button', { name: 'Apply filters', exact: true })
@@ -64,14 +22,6 @@ async function apply() {
   await page
     .getByRole('table', { name: 'Top observed slots', exact: true })
     .waitFor();
-}
-async function noOverflow() {
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-    'Unexpected document overflow',
-  );
 }
 const heatmapRoute = '**/api/v1/analytics/activity-hours/heatmap?*';
 const occurrenceRoute = '**/api/v1/analytics/activity-hours/occurrences?*';
@@ -88,34 +38,14 @@ function parameters(overrides = {}) {
   if (values.kind === 'all') delete values.value;
   return new URLSearchParams(values).toString();
 }
-async function getApi(endpoint) {
-  return page.evaluate(async (path) => {
-    const response = await fetch(`/api/v1/analytics/activity-hours/${path}`);
-    return {
-      status: response.status,
-      body: response.headers.get('content-type')?.includes('application/json')
-        ? await response.json()
-        : null,
-      cache: response.headers.get('cache-control'),
-    };
-  }, endpoint);
-}
 async function getHeatmap(overrides = {}) {
   const response = await getApi(`heatmap?${parameters(overrides)}`);
   assert.equal(response.status, 200);
   assert.match(response.cache ?? '', /\bno-store\b/);
   return response.body;
 }
-async function phase(action, user) {
-  fs.writeFileSync(`${output}/phase.tmp`, JSON.stringify({ action, user }));
-  fs.renameSync(`${output}/phase.tmp`, `${output}/phase.json`);
-  const deadline = Date.now() + 120000;
-  while (!fs.existsSync(`${output}/${action}.done`)) {
-    if (Date.now() > deadline)
-      throw new Error(`Coordinator timeout: ${action}`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
+const getApi = (endpoint) =>
+  requestApi(page, `/analytics/activity-hours/${endpoint}`);
 function cell(data, weekday, hour) {
   return data.cells.find(
     (item) => item.weekday === weekday && item.hour === hour,
@@ -292,7 +222,7 @@ async function verifyApiOracle() {
     assert.deepEqual(Object.keys(response.body.field_errors), ['to']);
   }
   fs.writeFileSync(
-    `${output}/api-oracle.json`,
+    `${EVIDENCE}/api-oracle.json`,
     JSON.stringify(
       {
         result: 'PASS',
@@ -313,7 +243,7 @@ async function verifyApiOracle() {
   );
 }
 async function loadTech() {
-  await page.goto(`${base}/hours?kind=topic&value=tech`);
+  await page.goto(`${BASE_URL}/hours?kind=topic&value=tech`);
   await page
     .getByRole('table', { name: 'Top observed slots', exact: true })
     .waitFor();
@@ -443,7 +373,7 @@ async function verifyRouteAndLayout() {
     'kind=all&kind=all',
     'kind=all&source=fixture',
   ]) {
-    await page.goto(`${base}/hours?${query}`);
+    await page.goto(`${BASE_URL}/hours?${query}`);
     await page.getByRole('alert').waitFor();
     assert.equal(await page.getByRole('table').count(), 0);
   }
@@ -460,26 +390,26 @@ async function verifyRouteAndLayout() {
   );
   await loadTech();
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await noOverflow();
+  await assertNoOverflow(page);
   await page.screenshot({
-    path: `${output}/hours-long-label-desktop.png`,
+    path: `${EVIDENCE}/hours-long-label-desktop.png`,
     fullPage: true,
   });
   await page.setViewportSize({ width: 375, height: 900 });
-  await noOverflow();
+  await assertNoOverflow(page);
   await page
     .getByText('Inspect all 168 activity cells', { exact: true })
     .click();
   const raw = page.getByRole('table', { name: 'Activity cells', exact: true });
   assert.equal(await raw.getByRole('row').count(), 169);
   await raw.getByRole('row').nth(1).scrollIntoViewIfNeeded();
-  await noOverflow();
-  await page.screenshot({ path: `${output}/hours-raw-mobile.png` });
+  await assertNoOverflow(page);
+  await page.screenshot({ path: `${EVIDENCE}/hours-raw-mobile.png` });
   await page
     .getByText('Inspect all 168 activity cells', { exact: true })
     .click();
   await page.screenshot({
-    path: `${output}/hours-long-label-mobile.png`,
+    path: `${EVIDENCE}/hours-long-label-mobile.png`,
     fullPage: true,
   });
   await page.unroute('**/api/v1/analytics/activity-hours/catalogue');
@@ -499,7 +429,7 @@ async function verifyRouteAndLayout() {
   assert.equal(await dialog.getByRole('row').count(), 6);
   assert((await dialog.textContent()).includes('-04:00'));
   assert((await dialog.textContent()).includes('-05:00'));
-  await page.screenshot({ path: `${output}/hours-dst-occurrences.png` });
+  await page.screenshot({ path: `${EVIDENCE}/hours-dst-occurrences.png` });
   await page.keyboard.press('Escape');
 }
 async function verifyAcceptance(user) {
@@ -547,7 +477,7 @@ async function verifyAcceptance(user) {
       dataRequests++;
   };
   page.on('request', observe);
-  await page.goto(`${base}/hours`);
+  await page.goto(`${BASE_URL}/hours`);
   await page
     .getByRole('heading', { name: 'Activity coverage source is not connected' })
     .waitFor();
@@ -558,7 +488,7 @@ async function verifyAcceptance(user) {
   await phase('restart-backend', user);
   await loadTech();
   await phase('pause-db', user);
-  const outage = await page.request.get(`${base}${apiBase}meta`, {
+  const outage = await page.request.get(`${BASE_URL}${apiBase}meta`, {
     timeout: 60000,
   });
   assert(outage.status() >= 500);
@@ -586,7 +516,10 @@ async function verifyAcceptance(user) {
     `occurrences?${parameters()}&weekday=1&hour=20`,
   ])
     assert.equal((await getApi(endpoint)).status, 401);
-  const second = await createAccount(page, 'Second hours account');
+  const { userId: second } = await createAccount(page, {
+    label: 'hours',
+    workspaceName: 'Second hours account',
+  });
   assert.notEqual(second, user);
   await loadTech();
   // The header no longer shows the workspace name; check the session's own workspace directly.
@@ -598,7 +531,7 @@ async function verifyAcceptance(user) {
   );
   assert.deepEqual(errors, []);
   fs.writeFileSync(
-    `${output}/activity-hours-browser.json`,
+    `${EVIDENCE}/activity-hours-browser.json`,
     JSON.stringify(
       {
         phase: 'TEST acceptance',
@@ -629,19 +562,20 @@ async function verifyAcceptance(user) {
 }
 
 try {
-  fs.mkdirSync(output, { recursive: true });
-  fs.rmSync(`${output}/implementation-result.json`, { force: true });
-  const user = await createAccount(page);
-  await page.goto(`${base}/hours?kind=topic&value=tech`);
+  const { userId: user } = await createAccount(page, {
+    label: 'hours',
+    workspaceName: 'Activity hours acceptance',
+  });
+  await page.goto(`${BASE_URL}/hours?kind=topic&value=tech`);
   await page
     .getByRole('table', { name: 'Top observed slots', exact: true })
     .waitFor();
   await page.getByText(/667 complete hours of 672/).waitFor();
   await chooseOption(page, page.getByLabel('Display timezone'), 'UTC');
   await apply();
-  await noOverflow();
+  await assertNoOverflow(page);
   await page.screenshot({
-    path: `${output}/hours-desktop.png`,
+    path: `${EVIDENCE}/hours-desktop.png`,
     fullPage: true,
   });
   // Keyboard opening and explicit native-dialog focus restoration.
@@ -654,7 +588,7 @@ try {
     .waitFor();
   await dialog.getByText('PENDING_ENRICHMENT', { exact: true }).waitFor();
   assert.equal(await dialog.getByRole('row').count(), 5);
-  await page.screenshot({ path: `${output}/hours-occurrences-desktop.png` });
+  await page.screenshot({ path: `${EVIDENCE}/hours-occurrences-desktop.png` });
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
   assert(
@@ -683,15 +617,18 @@ try {
   );
   await apply();
   await page.setViewportSize({ width: 375, height: 900 });
-  await noOverflow();
-  await page.screenshot({ path: `${output}/hours-mobile.png`, fullPage: true });
+  await assertNoOverflow(page);
+  await page.screenshot({
+    path: `${EVIDENCE}/hours-mobile.png`,
+    fullPage: true,
+  });
   await page.getByRole('button', { name: /^Monday 20:00: 20;/ }).click();
   await page
     .getByRole('dialog')
     .getByRole('table', { name: 'Hour occurrences', exact: true })
     .waitFor();
-  await noOverflow();
-  await page.screenshot({ path: `${output}/hours-occurrences-mobile.png` });
+  await assertNoOverflow(page);
+  await page.screenshot({ path: `${EVIDENCE}/hours-occurrences-mobile.png` });
   await page
     .getByRole('button', { name: 'Close occurrences', exact: true })
     .click();
@@ -724,33 +661,9 @@ try {
       .getByLabel('To (UTC, exclusive)')
       .evaluate((element) => element === document.activeElement),
   );
-  if (process.argv.includes('--acceptance')) await verifyAcceptance(user);
-  assert.deepEqual(errors, []);
-  fs.writeFileSync(
-    `${output}/implementation-result.json`,
-    JSON.stringify(
-      {
-        phase: 'IMPLEMENT preview',
-        result: 'PASS',
-        checks: [
-          'tech667-coverage',
-          '28day-default',
-          'metric-draft-apply',
-          'keyboard-native-dialog-focus',
-          'pending-excluded-occurrences',
-          '168-raw-cells',
-          'unknown-null-no-ranking',
-          '400-only-invalid-field-focus',
-          'desktop1440-mobile375-no-document-overflow',
-        ],
-        pageErrors: errors,
-      },
-      null,
-      2,
-    ),
-  );
+  await verifyAcceptance(user);
 } catch (error) {
-  await page.screenshot({ path: `${output}/failure.png`, fullPage: true });
+  await page.screenshot({ path: `${EVIDENCE}/failure.png`, fullPage: true });
   throw error;
 } finally {
   await browser.close();

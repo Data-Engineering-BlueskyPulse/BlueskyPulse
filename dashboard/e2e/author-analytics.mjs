@@ -1,44 +1,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire('/tools/package.json')('playwright');
-const base = 'http://frontend';
-const output = '/evidence';
+import {
+  BASE_URL,
+  EVIDENCE,
+  assertNoOverflow,
+  chooseOption,
+  createAccount,
+  getApi,
+  launchBrowser,
+  phase,
+} from './support.mjs';
 const oracleWindow =
   '?topic_id=tech&from=2026-11-01T00:00:00Z&to=2026-11-01T02:00:00Z';
 const rankingRoute = '**/api/v1/analytics/authors/ranking?*';
 const activityRoute = '**/api/v1/analytics/authors/series?*';
-// Shared custom Select: open the trigger, then pick the option by its visible label.
-async function chooseOption(page, locator, label) {
-  await locator.click();
-  await page.getByRole('option', { name: label, exact: true }).click();
-}
-async function phase(action, user) {
-  fs.writeFileSync(`${output}/phase.tmp`, JSON.stringify({ action, user }));
-  fs.renameSync(`${output}/phase.tmp`, `${output}/phase.json`);
-  const deadline = Date.now() + 120_000;
-  while (!fs.existsSync(`${output}/${action}.done`)) {
-    if (Date.now() > deadline)
-      throw new Error(`Coordinator timeout: ${action}`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
-async function getApi(page, path) {
-  return page.evaluate(async (endpoint) => {
-    const response = await fetch(`/api/v1${endpoint}`);
-    const body = response.headers
-      .get('content-type')
-      ?.includes('application/json')
-      ? await response.json()
-      : null;
-    return {
-      status: response.status,
-      body,
-      cache: response.headers.get('cache-control'),
-    };
-  }, path);
-}
 function counts(row) {
   return [row.new_post_count, row.interaction_count, row.distinct_engagers];
 }
@@ -223,7 +198,7 @@ async function verifyApiOracle(page) {
     assert(invalid.body.field_errors.from);
   }
   fs.writeFileSync(
-    `${output}/api-oracle.json`,
+    `${EVIDENCE}/api-oracle.json`,
     JSON.stringify(
       { baseRank, day, news, quiet, clipped, series: series.body, empty },
       null,
@@ -373,13 +348,9 @@ async function verifyLongDidLayout(page) {
   ]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => window.scrollTo(0, 0));
-    assert(
-      await page.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-    );
+    await assertNoOverflow(page);
     await page.screenshot({
-      path: `${output}/authors-layout20-${suffix}.png`,
+      path: `${EVIDENCE}/authors-layout20-${suffix}.png`,
       fullPage: true,
     });
   }
@@ -412,7 +383,7 @@ async function verifyLogoutCancellation(page) {
 async function verifyAcceptance(page, user, errors) {
   await verifyApiOracle(page);
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(`${base}/authors`);
+  await page.goto(`${BASE_URL}/authors`);
   await page.getByRole('table', { name: 'Author rankings' }).waitFor();
   await verifyUiErrors(page);
   await verifyLongDidLayout(page);
@@ -438,7 +409,7 @@ async function verifyAcceptance(page, user, errors) {
   assert.match(await activity.textContent(), /EST/);
   assert.match(await activity.textContent(), /Partial/);
   await page.screenshot({
-    path: `${output}/authors-dst-clipped.png`,
+    path: `${EVIDENCE}/authors-dst-clipped.png`,
     fullPage: false,
   });
   await page.keyboard.press('Escape');
@@ -502,7 +473,7 @@ async function verifyAcceptance(page, user, errors) {
     if (/\/authors\/(ranking|series)\?/.test(request.url())) dataRequests++;
   };
   page.on('request', observe);
-  await page.goto(`${base}/authors`);
+  await page.goto(`${BASE_URL}/authors`);
   await page
     .getByRole('heading', { name: 'Author source is not connected' })
     .waitFor();
@@ -515,7 +486,7 @@ async function verifyAcceptance(page, user, errors) {
   await page.getByRole('table', { name: 'Author rankings' }).waitFor();
   await phase('pause-db', user);
   const outage = await page.request.get(
-    `${base}/api/v1/analytics/authors/meta`,
+    `${BASE_URL}/api/v1/analytics/authors/meta`,
     { timeout: 60_000 },
   );
   assert(outage.status() >= 500);
@@ -535,9 +506,12 @@ async function verifyAcceptance(page, user, errors) {
       (await getApi(page, `/analytics/authors/${endpoint}`)).status,
       401,
     );
-  const other = await createAccount(page, 'Second author account');
+  const { userId: other } = await createAccount(page, {
+    label: 'authors',
+    workspaceName: 'Second author account',
+  });
   assert.notEqual(other, user);
-  await page.goto(`${base}/authors`);
+  await page.goto(`${BASE_URL}/authors`);
   await page.getByRole('table', { name: 'Author rankings' }).waitFor();
   // The header no longer shows the workspace name; check the session's own workspace directly.
   assert.equal(
@@ -548,7 +522,7 @@ async function verifyAcceptance(page, user, errors) {
   );
   assert.deepEqual(errors, []);
   fs.writeFileSync(
-    `${output}/author-browser.json`,
+    `${EVIDENCE}/author-browser.json`,
     JSON.stringify(
       {
         phase: 'TEST acceptance',
@@ -576,55 +550,16 @@ async function verifyAcceptance(page, user, errors) {
   );
 }
 
-async function createAccount(page, workspaceName = 'Authors preview') {
-  await page.goto(`${base}/login`);
-  return page.evaluate(
-    async ({ email, workspaceName }) => {
-      async function post(path, body) {
-        const csrf = await (await fetch('/api/v1/auth/csrf')).json();
-        const response = await fetch(`/api/v1${path}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            [csrf.header_name]: csrf.token,
-          },
-          body: JSON.stringify(body),
-        });
-        if (!response.ok)
-          throw new Error(`Account setup failed: ${response.status}`);
-        return response.json();
-      }
-      const credentials = {
-        email,
-        password: 'Author implementation checks 123!',
-      };
-      // Register an isolated user in the disposable test database.
-      await post('/auth/register', {
-        ...credentials,
-        display_name: 'Author reviewer',
-      });
-      // Login establishes the real session used by the dashboard.
-      const session = await post('/auth/login', credentials);
-      // Workspace creation grants the aggregate viewing context.
-      await post('/workspace', { name: workspaceName });
-      return session.user.id;
-    },
-    { email: `authors-${randomUUID()}@example.com`, workspaceName },
-  );
-}
-const browser = await chromium.launch({
-  // The disposable test network has no internet; fail webfont requests fast
-  // so screenshots do not wait on them. Fonts are cosmetic.
-  args: [
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
-  ],
-});
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.message));
 try {
-  const user = await createAccount(page);
-  await page.goto(`${base}/authors`);
+  const { userId: user } = await createAccount(page, {
+    label: 'authors',
+    workspaceName: 'Authors acceptance',
+  });
+  await page.goto(`${BASE_URL}/authors`);
   const table = page.getByRole('table', {
     name: 'Author rankings',
     exact: true,
@@ -652,7 +587,7 @@ try {
   assert.deepEqual(await authors(), ['did:plc:d', 'did:plc:a', 'did:plc:b']);
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
-    path: `${output}/authors-desktop.png`,
+    path: `${EVIDENCE}/authors-desktop.png`,
     fullPage: true,
   });
   const open = page.getByRole('button', {
@@ -676,7 +611,7 @@ try {
     'Interactions received',
   );
   await page.screenshot({
-    path: `${output}/authors-activity-desktop.png`,
+    path: `${EVIDENCE}/authors-activity-desktop.png`,
     fullPage: false,
   });
   await page.keyboard.press('Escape');
@@ -696,33 +631,25 @@ try {
   assert.deepEqual(await authors(), ['did:plc:a', 'did:plc:b', 'did:plc:d']);
   await page.setViewportSize({ width: 375, height: 850 });
   await page.evaluate(() => window.scrollTo(0, 0));
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  );
+  await assertNoOverflow(page);
   await page.screenshot({
-    path: `${output}/authors-mobile.png`,
+    path: `${EVIDENCE}/authors-mobile.png`,
     fullPage: true,
   });
   await page
     .getByRole('button', { name: 'View activity for did:plc:a', exact: true })
     .click();
   await dialog.getByRole('table', { name: 'Author hourly activity' }).waitFor();
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  );
+  await assertNoOverflow(page);
   await page.screenshot({
-    path: `${output}/authors-activity-mobile.png`,
+    path: `${EVIDENCE}/authors-activity-mobile.png`,
     fullPage: false,
   });
   await dialog.evaluate((element) => {
     element.scrollTop = element.scrollHeight;
   });
   await page.screenshot({
-    path: `${output}/authors-activity-mobile-bottom.png`,
+    path: `${EVIDENCE}/authors-activity-mobile-bottom.png`,
     fullPage: false,
   });
   await page.keyboard.press('Escape');
@@ -756,36 +683,10 @@ try {
   assert(
     await fromField.evaluate((element) => element === document.activeElement),
   );
-  if (process.argv.includes('--acceptance'))
-    await verifyAcceptance(page, user, errors);
-  assert.deepEqual(errors, []);
-  fs.writeFileSync(
-    `${output}/implementation-result.json`,
-    JSON.stringify(
-      {
-        result: 'PASS',
-        checks: [
-          'default24h-order',
-          'explicit2h-order',
-          'server-metric-draft-apply',
-          'old-author-zero-posts',
-          'self-only-excluded',
-          'modal-counts',
-          'keyboard-open-escape-focus',
-          'navy-dialog',
-          'empty-topic',
-          'bounds-field-error-and-focus',
-          'desktop1440-mobile375',
-          'no-overflow-or-browser-errors',
-        ],
-      },
-      null,
-      2,
-    ),
-  );
+  await verifyAcceptance(page, user, errors);
 } catch (error) {
   await page
-    .screenshot({ path: `${output}/failure.png`, fullPage: true })
+    .screenshot({ path: `${EVIDENCE}/failure.png`, fullPage: true })
     .catch(() => {});
   throw error;
 } finally {

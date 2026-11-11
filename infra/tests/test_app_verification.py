@@ -148,7 +148,7 @@ class AppVerificationTest(unittest.TestCase):
 
     def test_suite_order_is_serial_and_complete(self):
         self.assertEqual(
-            [row[0] for row in BROWSER_SUITES],
+            [suite.name for suite in BROWSER_SUITES],
             [
                 "preferences",
                 "preferences-failures",

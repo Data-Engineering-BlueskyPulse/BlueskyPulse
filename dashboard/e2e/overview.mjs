@@ -1,64 +1,23 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-const { chromium } = createRequire('/tools/package.json')('playwright');
-const base = 'http://frontend';
-const output = '/evidence';
-async function createAccount(page, workspaceName = 'Overview preview') {
-  await page.goto(`${base}/login`);
-  return page.evaluate(
-    async ({ email, workspaceName }) => {
-      async function post(path, body) {
-        const csrf = await (await fetch('/api/v1/auth/csrf')).json();
-        const response = await fetch(`/api/v1${path}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            [csrf.header_name]: csrf.token,
-          },
-          body: JSON.stringify(body),
-        });
-        if (!response.ok)
-          throw new Error(`Account setup failed: ${response.status}`);
-        return response.json();
-      }
-      const credentials = {
-        email,
-        password: 'Overview implementation checks 123!',
-      };
-      // Register an isolated user in the disposable test database.
-      await post('/auth/register', {
-        ...credentials,
-        display_name: 'Overview reviewer',
-      });
-      // Login establishes the real session used by the dashboard.
-      const session = await post('/auth/login', credentials);
-      // Workspace creation grants the aggregate viewing context.
-      await post('/workspace', { name: workspaceName });
-      return session.user.id;
-    },
-    { email: `overview-${randomUUID()}@example.com`, workspaceName },
-  );
-}
+import {
+  BASE_URL,
+  EVIDENCE,
+  assertNoOverflow,
+  chooseOption,
+  createAccount,
+  getApi as requestApi,
+  launchBrowser,
+  phase,
+} from './support.mjs';
 
-const browser = await chromium.launch({
-  // The disposable test network has no internet; fail webfont requests fast
-  // so screenshots do not wait on them. Fonts are cosmetic.
-  args: [
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
-  ],
-});
+const browser = await launchBrowser();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 const errors = [];
 const requests = [];
 page.on('pageerror', (error) => errors.push(error.message));
 page.on('request', (request) => requests.push(request.url()));
-// Shared custom Select: open the trigger, then pick the option by its visible label.
-async function chooseOption(page, locator, label) {
-  await locator.click();
-  await page.getByRole('option', { name: label, exact: true }).click();
-}
+const getApi = (endpoint) => requestApi(page, `/analytics/${endpoint}`);
 async function ready() {
   for (const name of ['Overview topic totals', 'Overview languages'])
     await page.getByRole('table', { name, exact: true }).waitFor();
@@ -87,23 +46,15 @@ async function apply() {
     .click();
   await ready();
 }
-async function noOverflow() {
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-    'Unexpected document overflow',
-  );
-}
 try {
-  fs.mkdirSync(output, { recursive: true });
-  fs.rmSync(`${output}/implementation-result.json`, { force: true });
-  fs.rmSync(`${output}/overview-browser.json`, { force: true });
-  const user = await createAccount(page);
-  await page.goto(`${base}/`);
+  const { userId: user } = await createAccount(page, {
+    label: 'overview',
+    workspaceName: 'Overview acceptance',
+  });
+  await page.goto(`${BASE_URL}/`);
   await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
   await ready();
-  await page.goto(`${base}/?topics=tech&topics=news`);
+  await page.goto(`${BASE_URL}/?topics=tech&topics=news`);
   await ready();
   const applied = page.getByRole('region', {
     name: 'Applied overview filters',
@@ -135,9 +86,9 @@ try {
     'authors-demo-v1',
   ])
     await page.getByText(id, { exact: true }).waitFor();
-  await noOverflow();
+  await assertNoOverflow(page);
   await page.screenshot({
-    path: `${output}/overview-desktop.png`,
+    path: `${EVIDENCE}/overview-desktop.png`,
     fullPage: true,
   });
   // Shared scope remains applied until the user explicitly submits draft edits.
@@ -150,9 +101,9 @@ try {
   await chooseOption(page, page.getByLabel('Active topic'), 'Technology');
   await apply();
   await page.setViewportSize({ width: 375, height: 900 });
-  await noOverflow();
+  await assertNoOverflow(page);
   await page.screenshot({
-    path: `${output}/overview-mobile.png`,
+    path: `${EVIDENCE}/overview-mobile.png`,
     fullPage: true,
   });
   // Validate clipped-hour geometry through the existing real provider API.
@@ -194,7 +145,7 @@ try {
     .getByRole('table', { name: 'Overview languages', exact: true })
     .waitFor();
   await page.screenshot({
-    path: `${output}/overview-local-error.png`,
+    path: `${EVIDENCE}/overview-local-error.png`,
     fullPage: true,
   });
   await page.unroute('**/api/v1/analytics/posts/ranking?*');
@@ -230,13 +181,13 @@ try {
   await page.reload();
   await ready();
   await page.setViewportSize({ width: 375, height: 900 });
-  await noOverflow();
+  await assertNoOverflow(page);
   await page
     .getByText('Post preview is restricted.', { exact: true })
     .first()
     .waitFor();
   await page.screenshot({
-    path: `${output}/overview-restricted-mobile.png`,
+    path: `${EVIDENCE}/overview-restricted-mobile.png`,
     fullPage: true,
   });
   await page.unroute('**/api/v1/analytics/posts/meta');
@@ -266,9 +217,9 @@ try {
   });
   await page.reload();
   await ready();
-  await noOverflow();
+  await assertNoOverflow(page);
   await page.screenshot({
-    path: `${output}/overview-long-content-mobile.png`,
+    path: `${EVIDENCE}/overview-long-content-mobile.png`,
     fullPage: true,
   });
   await page.unrouteAll({ behavior: 'wait' });
@@ -291,34 +242,10 @@ try {
     ),
   );
   assert.deepEqual(errors, []);
-  if (process.argv.includes('--acceptance')) await verifyAcceptance(user);
-  fs.writeFileSync(
-    `${output}/implementation-result.json`,
-    JSON.stringify(
-      {
-        phase: 'IMPLEMENT preview',
-        result: 'PASS',
-        checks: [
-          'onboarding-skip-to-real-overview',
-          'four-independent-fixture-identities-and-oracles',
-          'draft-vs-applied-topic-scope',
-          'shared-clipped-window',
-          'per-panel503-retry-does-not-reload-peers',
-          'synthetic-redaction-display',
-          'long-content375-no-overflow',
-          'keyboard-form-error-focus',
-          'no-detail-or-extra-data-requests',
-          'desktop1440-mobile375',
-        ],
-        pageErrors: errors,
-      },
-      null,
-      2,
-    ),
-  );
+  await verifyAcceptance(user);
 } catch (error) {
   fs.writeFileSync(
-    `${output}/failure-layout.json`,
+    `${EVIDENCE}/failure-layout.json`,
     JSON.stringify(
       await page.evaluate(() => ({
         width: innerWidth,
@@ -341,34 +268,10 @@ try {
       2,
     ),
   );
-  await page.screenshot({ path: `${output}/failure.png`, fullPage: true });
+  await page.screenshot({ path: `${EVIDENCE}/failure.png`, fullPage: true });
   throw error;
 } finally {
   await browser.close();
-}
-
-// Full acceptance adds real API/permission/runtime checks to the smaller preview.
-async function phase(action, user) {
-  const id = randomUUID();
-  fs.writeFileSync(`${output}/phase.tmp`, JSON.stringify({ id, action, user }));
-  fs.renameSync(`${output}/phase.tmp`, `${output}/phase.json`);
-  const deadline = Date.now() + 120000;
-  while (!fs.existsSync(`${output}/${id}.done`)) {
-    if (Date.now() > deadline)
-      throw new Error(`Coordinator timeout: ${action}`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
-
-async function getApi(endpoint) {
-  return page.evaluate(async (path) => {
-    const response = await fetch(`/api/v1/analytics/${path}`);
-    return {
-      status: response.status,
-      cache: response.headers.get('cache-control'),
-      body: await response.json(),
-    };
-  }, endpoint);
 }
 
 function dataEndpoints(topic = 'tech') {
@@ -383,7 +286,7 @@ function dataEndpoints(topic = 'tech') {
 }
 
 async function loadOverview(query = 'topics=tech&topics=news') {
-  await page.goto(`${base}/?${query}`);
+  await page.goto(`${BASE_URL}/?${query}`);
   await ready();
 }
 
@@ -437,7 +340,7 @@ async function verifyApiOracle() {
     ],
   );
   fs.writeFileSync(
-    `${output}/api-oracle.json`,
+    `${EVIDENCE}/api-oracle.json`,
     JSON.stringify(responses, null, 2),
   );
 }
@@ -450,7 +353,7 @@ async function verifySelectionAndIsolation() {
       unsupportedRequests++;
   };
   page.on('request', observe);
-  await page.goto(`${base}/?topics=quiet`);
+  await page.goto(`${BASE_URL}/?topics=quiet`);
   await page
     .getByRole('table', { name: 'Overview topic totals', exact: true })
     .waitFor();
@@ -471,7 +374,7 @@ async function verifySelectionAndIsolation() {
     'topics=tech&from=2026-11-01T00:00:00Z',
     'topics=tech&workspace_id=other',
   ]) {
-    await page.goto(`${base}/?${query}`);
+    await page.goto(`${BASE_URL}/?${query}`);
     await page.getByRole('alert').waitFor();
     assert.equal(await page.getByRole('table').count(), 0);
   }
@@ -501,7 +404,7 @@ async function verifySelectionAndIsolation() {
     });
     await route.fulfill({ response }).catch(() => {});
   });
-  await page.goto(`${base}/?topics=tech&topics=news`);
+  await page.goto(`${BASE_URL}/?topics=tech&topics=news`);
   await waitUntil(() => releaseSource);
   await page
     .getByRole('table', { name: 'Overview authors', exact: true })
@@ -604,7 +507,7 @@ async function verifyAcceptance(user) {
     ),
   );
   await page.screenshot({
-    path: `${output}/overview-real-permission.png`,
+    path: `${EVIDENCE}/overview-real-permission.png`,
     fullPage: true,
   });
   await phase('deny-analytics', user);
@@ -655,9 +558,12 @@ async function verifyAcceptance(user) {
   await phase('restart-backend', user);
   await loadOverview();
   await phase('pause-db', user);
-  const outage = await page.request.get(`${base}/api/v1/analytics/posts/meta`, {
-    timeout: 60000,
-  });
+  const outage = await page.request.get(
+    `${BASE_URL}/api/v1/analytics/posts/meta`,
+    {
+      timeout: 60000,
+    },
+  );
   assert(outage.status() >= 500);
   await phase('resume-db', user);
   await loadOverview();
@@ -682,14 +588,17 @@ async function verifyAcceptance(user) {
   assert.equal(await page.getByRole('table').count(), 0);
   for (const endpoint of dataEndpoints())
     assert.equal((await getApi(endpoint)).status, 401);
-  const second = await createAccount(page, 'Second Overview account');
+  const { userId: second } = await createAccount(page, {
+    label: 'overview',
+    workspaceName: 'Second Overview account',
+  });
   assert.notEqual(second, user);
-  await page.goto(`${base}/`);
+  await page.goto(`${BASE_URL}/`);
   await page.getByRole('button', { name: 'Skip setup', exact: true }).click();
   await ready();
   assert.deepEqual(errors, []);
   fs.writeFileSync(
-    `${output}/overview-browser.json`,
+    `${EVIDENCE}/overview-browser.json`,
     JSON.stringify(
       {
         phase: 'TEST acceptance',
@@ -800,7 +709,7 @@ async function verifyFollowsLatestData() {
     '2026-11-01T01:00:00Z',
   );
   await page.screenshot({
-    path: `${output}/overview-synthetic-live.png`,
+    path: `${EVIDENCE}/overview-synthetic-live.png`,
     fullPage: true,
   });
   await page.unrouteAll({ behavior: 'wait' });

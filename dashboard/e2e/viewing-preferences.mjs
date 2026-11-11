@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
-
-const { chromium } = createRequire('/tools/package.json')('playwright');
-const baseUrl = 'http://frontend';
-const evidenceDirectory = '/evidence';
+import {
+  BASE_URL,
+  EVIDENCE,
+  assertNoOverflow,
+  launchBrowser,
+} from './support.mjs';
 const password = 'Viewing preferences password 123!';
 
 async function createWorkspaceAccount(page, name) {
   const email = `preferences-${name}-${Date.now()}@example.com`;
-  await page.goto(`${baseUrl}/register`);
+  await page.goto(`${BASE_URL}/register`);
   await page.getByLabel('Display name', { exact: true }).fill(name);
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
@@ -34,14 +35,6 @@ const overviewHeading = (page) =>
   page.getByRole('heading', { level: 1, name: /^Hello, / });
 const next = (page) =>
   page.getByRole('button', { name: 'Continue', exact: true }).click();
-async function noOverflow(page) {
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-    'Unexpected horizontal overflow',
-  );
-}
 
 async function signIn(page, email) {
   await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
@@ -55,13 +48,7 @@ async function signOut(page) {
   await page.getByRole('heading', { name: 'Sign in', exact: true }).waitFor();
 }
 
-const browser = await chromium.launch({
-  // The disposable test network has no internet; fail webfont requests fast
-  // so screenshots do not wait on them. Fonts are cosmetic.
-  args: [
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
-  ],
-});
+const browser = await launchBrowser();
 try {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
@@ -78,14 +65,14 @@ try {
   assert(await continueButton.isDisabled());
   await page.getByRole('button', { name: /^Research/ }).click();
   await page.screenshot({
-    path: `${evidenceDirectory}/setup-goal-desktop.png`,
+    path: `${EVIDENCE}/setup-goal-desktop.png`,
     fullPage: true,
   });
   await next(page);
   await page.getByRole('button', { name: 'News', exact: true }).click();
   await page.getByText('Selected 1/5', { exact: true }).waitFor();
   await page.screenshot({
-    path: `${evidenceDirectory}/setup-topics-desktop.png`,
+    path: `${EVIDENCE}/setup-topics-desktop.png`,
     fullPage: true,
   });
   await page.getByRole('button', { name: 'Back', exact: true }).click();
@@ -102,7 +89,7 @@ try {
   await page.getByRole('button', { name: 'French', exact: true }).click();
   await page.getByRole('button', { name: 'UTC', exact: true }).click();
   await page.screenshot({
-    path: `${evidenceDirectory}/setup-display-desktop.png`,
+    path: `${EVIDENCE}/setup-display-desktop.png`,
     fullPage: true,
   });
   await next(page);
@@ -115,21 +102,21 @@ try {
     'Setup must not write before Finish',
   );
   await page.screenshot({
-    path: `${evidenceDirectory}/setup-review-desktop.png`,
+    path: `${EVIDENCE}/setup-review-desktop.png`,
     fullPage: true,
   });
   await page.setViewportSize({ width: 375, height: 812 });
-  await noOverflow(page);
+  await assertNoOverflow(page, 'Unexpected horizontal overflow');
   await page.screenshot({
-    path: `${evidenceDirectory}/setup-review-mobile.png`,
+    path: `${EVIDENCE}/setup-review-mobile.png`,
     fullPage: true,
   });
   await page.getByRole('button', { name: 'Edit topics' }).click();
   await page.screenshot({
-    path: `${evidenceDirectory}/setup-topics-mobile.png`,
+    path: `${EVIDENCE}/setup-topics-mobile.png`,
     fullPage: true,
   });
-  await noOverflow(page);
+  await assertNoOverflow(page, 'Unexpected horizontal overflow');
   await next(page);
   await next(page);
   await page
@@ -139,7 +126,7 @@ try {
     .getByRole('heading', { name: 'Viewing preferences saved', exact: true })
     .waitFor();
   await page.screenshot({
-    path: `${evidenceDirectory}/setup-saved-mobile.png`,
+    path: `${EVIDENCE}/setup-saved-mobile.png`,
     fullPage: true,
   });
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -157,7 +144,7 @@ try {
   const seriesResponse = page.waitForResponse((response) =>
     response.url().includes('/br1/series?'),
   );
-  await page.goto(`${baseUrl}/topics`);
+  await page.goto(`${BASE_URL}/topics`);
   const seriesUrl = new URL((await seriesResponse).url());
   assert.deepEqual(seriesUrl.searchParams.getAll('labels'), ['news']);
   assert.equal(seriesUrl.searchParams.get('timezone'), 'UTC');
@@ -199,7 +186,7 @@ try {
   // Returning to the first account restores its preferences, not the second account's.
   await signIn(page, firstEmail);
   await overviewHeading(page).waitFor();
-  await page.goto(`${baseUrl}/preferences`);
+  await page.goto(`${BASE_URL}/preferences`);
   await page.getByLabel('News', { exact: true }).waitFor();
   assert(await page.getByLabel('News', { exact: true }).isChecked());
   assert.equal(
@@ -241,7 +228,7 @@ try {
   assert.deepEqual(pageErrors, []);
 
   fs.writeFileSync(
-    `${evidenceDirectory}/preferences-browser.json`,
+    `${EVIDENCE}/preferences-browser.json`,
     JSON.stringify(
       {
         result: 'PASS',

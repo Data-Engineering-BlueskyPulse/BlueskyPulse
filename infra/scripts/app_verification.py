@@ -17,7 +17,11 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 
-from infra.tests.runtime_support import collect_diagnostics
+from infra.tests.runtime_support import (
+    BROWSER_IMAGE,
+    BROWSER_SUITES,
+    collect_diagnostics,
+)
 
 try:
     import fcntl
@@ -28,54 +32,12 @@ ROOT = Path(__file__).resolve().parents[2]
 PROJECT = "bluesky-test"
 OWNER_LABEL = "vn.blueskypulse.verification"
 NODE_IMAGE = "node:22-alpine@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202"
-BROWSER_IMAGE = "mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a"
 ACTIONLINT_IMAGE = "rhysd/actionlint:1.7.11@sha256:6f03470d0152251d7f07f7c4dc019dbe7024c72cd952f839544c7798843efa8f"
 TOOLING_TESTS = (
     "test_coordinator_options.py",
     "test_app_verification.py",
     "test_app_ci_contract.py",
     "test_app_docs.py",
-)
-BROWSER_SUITES = (
-    ("preferences", "viewing-preferences.mjs", None, "preferences-browser.json"),
-    (
-        "preferences-failures",
-        "viewing-preferences-failures.mjs",
-        None,
-        "preferences-failures.json",
-    ),
-    (
-        "top-posts",
-        "top-posts.mjs",
-        "test_top_posts_runtime.py",
-        "top-posts-browser.json",
-    ),
-    (
-        "watchlist",
-        "watchlist-analytics.mjs",
-        "test_watchlist_runtime.py",
-        "watchlist-browser.json",
-    ),
-    (
-        "languages",
-        "language-analytics.mjs",
-        "test_language_runtime.py",
-        "language-browser.json",
-    ),
-    (
-        "authors",
-        "author-analytics.mjs",
-        "test_author_runtime.py",
-        "author-browser.json",
-    ),
-    (
-        "activity-hours",
-        "activity-hours.mjs",
-        "test_activity_hours_runtime.py",
-        "activity-hours-browser.json",
-    ),
-    ("overview", "overview.mjs", "test_overview_runtime.py", "overview-browser.json"),
-    ("collaboration", "collaboration.mjs", None, "collaboration-browser.json"),
 )
 
 
@@ -604,26 +566,28 @@ class AppVerifier:
 
     def run_browsers(self):
         tools = self.bootstrap_browser()
-        for name, script, coordinator, result in BROWSER_SUITES:
-            evidence = self.output / name
+        for suite in BROWSER_SUITES:
+            evidence = self.output / suite.name
             evidence.mkdir()
-            self.runtime_up(name)
+            self.runtime_up(suite.name)
             command = (
-                self.coordinator_browser_command(coordinator, tools, evidence)
-                if coordinator
-                else self.direct_browser_command(name, script, tools, evidence)
+                self.coordinator_browser_command(suite.name, tools, evidence)
+                if suite.coordinated
+                else self.direct_browser_command(suite, tools, evidence)
             )
-            self.phase(f"{name}-browser", command, 600)
-            browser_result(evidence / result)
+            self.phase(f"{suite.name}-browser", command, 600)
+            browser_result(evidence / suite.result)
             self.teardown()
 
-    def coordinator_browser_command(self, coordinator, tools, evidence):
+    def coordinator_browser_command(self, suite_name, tools, evidence):
         config = self.options.docker_config or os.environ.get(
             "DOCKER_CONFIG", str(Path.home() / ".docker")
         )
         return [
             sys.executable,
-            str(self.root / "infra/tests" / coordinator),
+            str(self.root / "infra/tests/analytics_runtime.py"),
+            "--suite",
+            suite_name,
             "--docker-config",
             config,
             "--docker-host",
@@ -642,12 +606,12 @@ class AppVerifier:
             self.run_id,
         ]
 
-    def direct_browser_command(self, name, script, tools, evidence):
+    def direct_browser_command(self, suite, tools, evidence):
         return self.docker + [
             "run",
             "--rm",
             "--name",
-            f"{PROJECT}-{name}-browser",
+            f"{PROJECT}-{suite.name}-browser",
             "--label",
             f"com.docker.compose.project={PROJECT}",
             "--label",
@@ -666,7 +630,7 @@ class AppVerifier:
             f"{evidence}:/evidence",
             BROWSER_IMAGE,
             "node",
-            f"/tests/{script}",
+            f"/tests/{suite.script}",
         ]
 
     def owned_containers(self):

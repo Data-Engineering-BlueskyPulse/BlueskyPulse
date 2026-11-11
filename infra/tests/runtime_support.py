@@ -1,6 +1,7 @@
 """Shared portable options and bounded diagnostics for disposable coordinators."""
 
 import argparse
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
@@ -8,6 +9,75 @@ import subprocess
 import uuid
 
 PROJECT = "bluesky-test"
+BROWSER_IMAGE = "mcr.microsoft.com/playwright:v1.56.1-noble@sha256:f1e7e01021efd65dd1a2c56064be399f3e4de00fd021ac561325f2bfbb2b837a"
+DEFAULT_DENIALS = {
+    "deny-evidence": ("evidence.read",),
+    "deny-analytics": ("analytics.read",),
+}
+
+
+@dataclass(frozen=True)
+class BrowserSuite:
+    """One dashboard/e2e script; `denials` set means analytics_runtime.py drives its phases.
+
+    `denials` maps each permission phase the script requests to the permissions it removes.
+    """
+
+    name: str
+    script: str
+    result: str
+    denials: dict | None = None
+    timeout: int = 480
+
+    @property
+    def coordinated(self):
+        return self.denials is not None
+
+
+# Serial order: coordinated suites change permissions/source mode and restart services.
+BROWSER_SUITES = (
+    BrowserSuite("preferences", "viewing-preferences.mjs", "preferences-browser.json"),
+    BrowserSuite(
+        "preferences-failures",
+        "viewing-preferences-failures.mjs",
+        "preferences-failures.json",
+    ),
+    BrowserSuite(
+        "top-posts", "top-posts.mjs", "top-posts-browser.json", DEFAULT_DENIALS
+    ),
+    BrowserSuite(
+        "watchlist",
+        "watchlist-analytics.mjs",
+        "watchlist-browser.json",
+        {"deny-evidence": ("evidence.read",), "deny-watchlists": ("watchlists.read",)},
+        timeout=420,
+    ),
+    BrowserSuite(
+        "languages",
+        "language-analytics.mjs",
+        "language-browser.json",
+        DEFAULT_DENIALS,
+    ),
+    BrowserSuite(
+        "authors", "author-analytics.mjs", "author-browser.json", DEFAULT_DENIALS
+    ),
+    BrowserSuite(
+        "activity-hours",
+        "activity-hours.mjs",
+        "activity-hours-browser.json",
+        DEFAULT_DENIALS,
+    ),
+    BrowserSuite(
+        "overview",
+        "overview.mjs",
+        "overview-browser.json",
+        {
+            **DEFAULT_DENIALS,
+            "deny-workspace-watchlist": ("workspace.read", "watchlists.read"),
+        },
+    ),
+    BrowserSuite("collaboration", "collaboration.mjs", "collaboration-browser.json"),
+)
 
 
 def container_user(value):

@@ -1,37 +1,19 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { createRequire } from 'node:module';
-
-const { chromium } = createRequire('/tools/package.json')('playwright');
-const baseUrl = 'http://frontend';
-const out = '/evidence';
+import {
+  BASE_URL,
+  EVIDENCE,
+  assertNoOverflow,
+  chooseOption,
+  createAccount,
+  getApi,
+  launchBrowser,
+  phase,
+} from './support.mjs';
 const oracleWindow =
   '?from=2026-11-01T00:00:00Z&to=2026-11-01T02:00:00Z&bucket=hour&timezone=UTC';
 
 // Only the coordinator may change test containers or stored permissions.
-// Shared custom Select: open the trigger, then pick the option by its visible label.
-async function chooseOption(page, locator, label) {
-  await locator.click();
-  await page.getByRole('option', { name: label, exact: true }).click();
-}
-async function phase(action, user) {
-  fs.writeFileSync(`${out}/phase.tmp`, JSON.stringify({ action, user }));
-  fs.renameSync(`${out}/phase.tmp`, `${out}/phase.json`);
-  const deadline = Date.now() + 120_000;
-  while (!fs.existsSync(`${out}/${action}.done`)) {
-    if (Date.now() > deadline)
-      throw new Error(`Coordinator timeout: ${action}`);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-}
-
-async function getApi(page, path) {
-  return page.evaluate(async (endpoint) => {
-    const response = await fetch(`/api/v1${endpoint}`);
-    return { status: response.status, body: await response.json() };
-  }, path);
-}
 
 async function checkOracleApi(page) {
   for (const [id, expected] of [
@@ -101,34 +83,6 @@ async function checkOracleApi(page) {
   );
 }
 
-async function createAccount(page) {
-  await page.goto(`${baseUrl}/login`);
-  return page.evaluate(async (email) => {
-    async function post(path, body) {
-      const csrf = await (await fetch('/api/v1/auth/csrf')).json();
-      const response = await fetch(`/api/v1${path}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          [csrf.header_name]: csrf.token,
-        },
-        body: JSON.stringify(body),
-      });
-      if (!response.ok)
-        throw new Error(`Test account setup failed: ${response.status}`);
-      return response.json();
-    }
-    const credentials = { email, password: 'Watchlist analytics checks 123!' };
-    await post('/auth/register', {
-      ...credentials,
-      display_name: 'Watchlist reviewer',
-    });
-    const session = await post('/auth/login', credentials);
-    await post('/workspace', { name: 'Watchlist analytics test' });
-    return session.user.id;
-  }, `watchlist-${randomUUID()}@example.com`);
-}
-
 async function applyOracleWindow(page) {
   await page
     .getByLabel('From (UTC)', { exact: true })
@@ -149,22 +103,19 @@ async function applyOracleWindow(page) {
   await page.locator('.watchlist-metrics strong').waitFor();
 }
 
-const browser = await chromium.launch({
-  // The disposable test network has no internet; fail webfont requests fast
-  // so screenshots do not wait on them. Fonts are cosmetic.
-  args: [
-    '--host-resolver-rules=MAP fonts.googleapis.com ~NOTFOUND, MAP fonts.gstatic.com ~NOTFOUND',
-  ],
-});
+const browser = await launchBrowser();
 try {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1000 },
   });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  const user = await createAccount(page);
+  const { userId: user } = await createAccount(page, {
+    label: 'watchlist',
+    workspaceName: 'Watchlist analytics test',
+  });
   await checkOracleApi(page);
-  await page.goto(`${baseUrl}/watchlist?watchlist=ai`);
+  await page.goto(`${BASE_URL}/watchlist?watchlist=ai`);
   await page.locator('.watchlist-metrics strong').waitFor();
   await applyOracleWindow(page);
   assert.equal(
@@ -172,7 +123,7 @@ try {
     '2',
   );
   await page.screenshot({
-    path: `${out}/watchlist-desktop.png`,
+    path: `${EVIDENCE}/watchlist-desktop.png`,
     fullPage: true,
   });
   await page.locator('.time-bucket-bar-chart rect').first().click();
@@ -249,17 +200,13 @@ try {
     '0',
   );
   await page.setViewportSize({ width: 375, height: 812 });
-  assert(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  );
+  await assertNoOverflow(page);
   await page.screenshot({
-    path: `${out}/watchlist-mobile.png`,
+    path: `${EVIDENCE}/watchlist-mobile.png`,
     fullPage: true,
   });
 
-  await page.goto(`${baseUrl}/watchlist?watchlist=missing`);
+  await page.goto(`${BASE_URL}/watchlist?watchlist=missing`);
   await page
     .getByRole('alert')
     .getByText(
@@ -285,7 +232,7 @@ try {
         }),
       });
     });
-    await page.goto(`${baseUrl}/watchlist?watchlist=ai`);
+    await page.goto(`${BASE_URL}/watchlist?watchlist=ai`);
     await page
       .getByRole('alert')
       .getByText(`Test ${status} failure.`, { exact: true })
@@ -368,7 +315,7 @@ try {
   await page.locator('.watchlist-metrics strong').waitFor();
   await phase('pause-db', user);
   const outage = await page.request.get(
-    `${baseUrl}/api/v1/analytics/watchlists/meta`,
+    `${BASE_URL}/api/v1/analytics/watchlists/meta`,
     { timeout: 60_000 },
   );
   assert(outage.status() >= 500);
@@ -394,7 +341,7 @@ try {
   assert.equal(await page.locator('.watchlist-metrics').count(), 0);
   assert.deepEqual(errors, []);
   fs.writeFileSync(
-    `${out}/watchlist-browser.json`,
+    `${EVIDENCE}/watchlist-browser.json`,
     JSON.stringify(
       {
         result: 'PASS',
