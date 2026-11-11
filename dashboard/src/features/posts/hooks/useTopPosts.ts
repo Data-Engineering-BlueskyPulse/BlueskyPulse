@@ -12,6 +12,7 @@ import type {
   TopPostsSource,
   PostScope,
 } from '../types/top-posts.types';
+import { useFollowLatestData } from '../../pipeline/hooks/useFollowLatestData';
 export function useTopPosts(
   selectedScope: string | null,
   selectedLabel: string | null,
@@ -152,6 +153,15 @@ export function useTopPosts(
   const matchesSelection =
     applied?.scope === (selectedScope ?? 'all') &&
     applied?.label === selectedLabel;
+  useFollowLatestData({
+    source,
+    draft,
+    applied,
+    isBusy: isLoading,
+    fetchMeta: api.getTopPostsMeta,
+    changeDraft: changeDraft,
+    apply,
+  });
   return {
     source,
     catalogue,

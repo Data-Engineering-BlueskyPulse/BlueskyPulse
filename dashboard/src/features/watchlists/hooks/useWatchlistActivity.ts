@@ -11,6 +11,7 @@ import type {
   WatchlistSource,
   MentionSeries,
 } from '../types/watchlist-analytics.types';
+import { useFollowLatestData } from '../../pipeline/hooks/useFollowLatestData';
 
 export function useWatchlistActivity(selectedId: string | null) {
   const { refresh } = useAuth();
@@ -144,6 +145,15 @@ export function useWatchlistActivity(selectedId: string | null) {
     void apply({ ...(lastApplied.current ?? query), watchlistId: id });
   }, [selectedId, source, catalogue, changeDraft, apply]);
 
+  useFollowLatestData({
+    source,
+    draft,
+    applied,
+    isBusy: isLoading,
+    fetchMeta: api.getWatchlistMeta,
+    changeDraft: changeDraft,
+    apply,
+  });
   return {
     source,
     catalogue,

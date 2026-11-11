@@ -1,3 +1,6 @@
+export const browserTimezone = () =>
+  Intl.DateTimeFormat().resolvedOptions().timeZone;
+
 export function displayTime(instant: string, timezone: string) {
   return new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,

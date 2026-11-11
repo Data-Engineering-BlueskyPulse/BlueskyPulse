@@ -12,6 +12,7 @@ import type {
   HourQuery,
   HourResult,
 } from '../types/activity-hours.types';
+import { useFollowLatestData } from '../../pipeline/hooks/useFollowLatestData';
 export function useActivityHours(parameters: URLSearchParams) {
   const { refresh } = useAuth();
   const preferences = useRef(useViewingPreferences()?.preferences);
@@ -161,6 +162,15 @@ export function useActivityHours(parameters: URLSearchParams) {
     apply,
     reportError,
   ]);
+  useFollowLatestData({
+    source,
+    draft,
+    applied,
+    isBusy: isLoading,
+    fetchMeta: api.getActivityHourMeta,
+    changeDraft: changeDraft,
+    apply,
+  });
   return {
     source,
     catalogue,

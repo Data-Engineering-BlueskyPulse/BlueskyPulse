@@ -1916,3 +1916,45 @@ body:has(.app-shell),
 .select-list li.is-disabled {
   @apply text-muted cursor-default opacity-[0.6];
 }
+.pipeline-pill {
+  --state: var(--line);
+  @apply inline-flex items-center gap-[7px] p-[3px_10px] rounded-[999px] border-[1px] border-solid border-line bg-surface-2 text-[12px] text-[#c2ccda] no-underline whitespace-nowrap;
+}
+a.pipeline-pill:hover {
+  @apply bg-surface-hover;
+}
+.pipeline-pill .status-dot {
+  background: var(--state, #8d99aa);
+}
+.pipeline-pill-healthy {
+  --state: #258862;
+}
+.pipeline-pill-delayed {
+  --state: var(--warning);
+  border-color: color-mix(in oklab, var(--warning) 55%, var(--line));
+}
+.pipeline-pill-stopped {
+  --state: #bd4141;
+  border-color: color-mix(in oklab, #bd4141 60%, var(--line));
+  @apply text-[#ffadb3];
+}
+.pipeline-banner-delayed {
+  @apply text-warning;
+}
+.pipeline-banner-stopped {
+  @apply text-[#ffadb3];
+}
+.pipeline-banner a {
+  @apply underline;
+}
+.pipeline-details {
+  @apply m-0 p-0 list-none grid gap-[2px] text-[12px];
+}
+.pipeline-note {
+  @apply mt-[12px] text-[12px];
+}
+@media (max-width: 640px) {
+  .pipeline-pill-data {
+    @apply hidden;
+  }
+}

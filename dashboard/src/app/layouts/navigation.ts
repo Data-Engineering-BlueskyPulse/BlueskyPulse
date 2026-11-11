@@ -56,6 +56,12 @@ export const navigationPages: NavigationPage[] = [
     description:
       'Topics, tracked hashtags and watchlists used to classify posts.',
   },
+  {
+    path: '/status',
+    label: 'Pipeline status',
+    mark: '◉',
+    description: 'Check that new data is still being collected and processed.',
+  },
 ];
 
 export function canAccessPage(path: string, permissions: string[]) {

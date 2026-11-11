@@ -12,6 +12,7 @@ import type {
   PostVolumeSeries,
   TopicRanking,
 } from '../types/topic-activity.types';
+import { useFollowLatestData } from '../../pipeline/hooks/useFollowLatestData';
 export function useTopicActivity() {
   const { refresh } = useAuth();
   const initialPreferences = useRef(
@@ -141,6 +142,15 @@ export function useTopicActivity() {
       if (!controller.signal.aborted) setIsLoading(false);
     }
   }
+  useFollowLatestData({
+    source,
+    draft,
+    applied,
+    isBusy: isLoading,
+    fetchMeta: api.getTopicAnalyticsMeta,
+    changeDraft: setDraft,
+    apply,
+  });
   return {
     source,
     draft,

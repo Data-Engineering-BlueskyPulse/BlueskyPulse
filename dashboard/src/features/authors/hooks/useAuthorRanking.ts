@@ -12,6 +12,7 @@ import type {
   AuthorRankingQuery,
   AuthorSource,
 } from '../types/author-analytics.types';
+import { useFollowLatestData } from '../../pipeline/hooks/useFollowLatestData';
 export function useAuthorRanking(parameters: URLSearchParams) {
   const { refresh, state } = useAuth();
   const accountKey =
@@ -160,6 +161,15 @@ export function useAuthorRanking(parameters: URLSearchParams) {
     changeDraft(query);
     if (shouldApply) void apply(query);
   }, [source, catalogue, selectionKey, clearResults, changeDraft, apply]);
+  useFollowLatestData({
+    source,
+    draft,
+    applied,
+    isBusy: isLoading,
+    fetchMeta: api.getAuthorMeta,
+    changeDraft: changeDraft,
+    apply,
+  });
   return {
     source,
     catalogue,

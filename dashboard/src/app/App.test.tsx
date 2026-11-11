@@ -1,3 +1,4 @@
+import { pipelineStatus } from '../features/pipeline/testing';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
@@ -82,6 +83,8 @@ function mockFetch(health: typeof fetch) {
       );
     if (url.endsWith('/workspace'))
       return Promise.resolve(new Response(JSON.stringify(workspace)));
+    if (url.endsWith('/pipeline/status'))
+      return Promise.resolve(new Response(JSON.stringify(pipelineStatus())));
     return health(url, options);
   });
 }

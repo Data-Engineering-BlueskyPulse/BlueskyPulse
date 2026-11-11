@@ -8,9 +8,12 @@ import { AppContent } from './AppContent';
 import { ViewingPreferencesProvider } from '../../features/preferences/components/ViewingPreferencesProvider';
 import { useViewingPreferences } from '../../features/preferences/hooks/preferences-context';
 import { OnboardingPage } from '../../features/preferences/pages/OnboardingPage';
-import { pageTitle } from './navigation';
+import { canAccessPage, pageTitle } from './navigation';
 import { InviteUserDialog } from '../../features/workspace/components/InviteUserDialog';
 import { AccountDialog } from '../../features/auth/components/AccountDialog';
+import { PipelineStatusProvider } from '../../features/pipeline/components/PipelineStatusProvider';
+import { PipelineStatusPill } from '../../features/pipeline/components/PipelineStatusPill';
+import { PipelineBanner } from '../../features/pipeline/components/PipelineBanner';
 import { InvitationsVersionContext } from '../../features/workspace/hooks/invitations-version';
 
 export default function AppShell() {
@@ -18,6 +21,10 @@ export default function AppShell() {
   if (state.status !== 'authenticated' || !state.session.workspace) return null;
   const userId = state.session.user.id;
   const workspaceId = state.session.workspace.id;
+  const canSeePipeline = canAccessPage(
+    '/status',
+    state.session.workspace.effective_permissions,
+  );
 
   return (
     <ViewingPreferencesProvider
@@ -25,7 +32,9 @@ export default function AppShell() {
       userId={userId}
       workspaceId={workspaceId}
     >
-      <WorkspaceShell />
+      <PipelineStatusProvider enabled={canSeePipeline}>
+        <WorkspaceShell />
+      </PipelineStatusProvider>
     </ViewingPreferencesProvider>
   );
 }
@@ -95,6 +104,7 @@ function WorkspaceShell() {
             {pageTitle(pathname)}
           </b>
           <span className="topbar-spacer flex-1" />
+          <PipelineStatusPill />
           <Link
             className="btn-ghost sm"
             to="/onboarding"
@@ -160,6 +170,7 @@ function WorkspaceShell() {
                 across page reloads.
               </p>
             )}
+            <PipelineBanner />
             <InvitationsVersionContext.Provider value={invitationsVersion}>
               <AppContent
                 pathname={location.pathname}

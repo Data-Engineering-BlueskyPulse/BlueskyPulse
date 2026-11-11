@@ -15,6 +15,7 @@ import type {
   LanguageQuery,
   LanguageSource,
 } from '../types/language-analytics.types';
+import { useFollowLatestData } from '../../pipeline/hooks/useFollowLatestData';
 
 export function useLanguageAnalytics(parameters: URLSearchParams) {
   const { refresh, state } = useAuth();
@@ -165,6 +166,15 @@ export function useLanguageAnalytics(parameters: URLSearchParams) {
       setError(failure);
     }
   }, [source, catalogue, selectionKey, clearResults, changeDraft, apply]);
+  useFollowLatestData({
+    source,
+    draft,
+    applied,
+    isBusy: isLoading,
+    fetchMeta: api.getLanguageMeta,
+    changeDraft: changeDraft,
+    apply,
+  });
   return {
     source,
     catalogue,
