@@ -36,6 +36,7 @@ services:
       APP_DB_USERNAME: bluesky
       APP_DB_PASSWORD: test-only
       APP_ANALYTICS_MODE: fixture
+      APP_CLICKHOUSE_URL: ""
     ports: !reset []
     networks: !override
       - default

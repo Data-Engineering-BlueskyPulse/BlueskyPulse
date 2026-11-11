@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MultiValueMap;
 import vn.blueskypulse.backend.common.exception.ApiException;
+import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.dto.*;
 import vn.blueskypulse.backend.modules.analytics.service.AnalyticsSettings;
 import vn.blueskypulse.backend.modules.authors.domain.AuthorMetrics;
@@ -21,14 +22,19 @@ public class AuthorAnalyticsService {
   private final Clock clock;
 
   public AuthorAnalyticsService(
-      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, Clock clock) {
+      AnalyticsSettings settings,
+      WorkspaceAccess access,
+      ObjectMapper mapper,
+      Clock clock,
+      LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
     this.clock = clock;
     source =
-        settings.mode().equals("fixture")
-            ? new FixtureAuthorDataSource(mapper)
-            : new UnavailableAuthorDataSource();
+        settings.source(
+            () -> new FixtureAuthorDataSource(mapper),
+            () -> new ClickHouseAuthorDataSource(live),
+            UnavailableAuthorDataSource::new);
   }
 
   public Descriptor describe() {
@@ -43,7 +49,7 @@ public class AuthorAnalyticsService {
     var defaults =
         available
             ? new Defaults(
-                "tech",
+                defaultTopicId(),
                 descriptor.to().minus(Duration.ofHours(24)),
                 descriptor.to(),
                 "Asia/Ho_Chi_Minh",
@@ -60,6 +66,12 @@ public class AuthorAnalyticsService {
                 new Capabilities(available, available),
                 defaults,
                 available ? new Bounds(descriptor.from(), descriptor.to()) : null));
+  }
+
+  /** The demo topic, or the first live topic; null when no topic exists yet. */
+  private String defaultTopicId() {
+    if (settings.mode().equals("fixture")) return "tech";
+    return source.catalogue().topics().stream().findFirst().map(Topic::id).orElse(null);
   }
 
   public AnalyticsEnvelope<Catalogue> catalogue(
@@ -101,7 +113,7 @@ public class AuthorAnalyticsService {
                 window.from(), window.to(), window.timezone(), window.bucket()),
         "author_activity",
         clock.instant(),
-        new AnalyticsMeta.Coverage(describe().available() ? "complete" : "unknown", List.of()),
+        new AnalyticsMeta.Coverage(settings.coverageOf(describe().available()), List.of()),
         null,
         null,
         null,

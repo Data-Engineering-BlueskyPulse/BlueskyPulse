@@ -38,6 +38,12 @@ class SharedAppTopologyTest(unittest.TestCase):
         self.assertIn('/var/lib/postgresql/data', config['services']['db']['tmpfs'])
         self.assertIn('db:5432/bluesky_test', config['services']['backend']['environment']['APP_DB_URL'])
         self.assertEqual(config['services']['frontend']['environment']['API_UPSTREAM'], 'backend:8080')
+        self.assertEqual(config['services']['backend']['environment']['APP_CLICKHOUSE_URL'], '')
+
+    def test_analytics_store_is_not_connected_unless_configured(self):
+        backend = compose_config('docker-compose.app.yml')['services']['backend']
+        self.assertEqual(backend['environment']['APP_CLICKHOUSE_URL'], '')
+        self.assertEqual(backend['environment']['APP_CLICKHOUSE_USER'], '')
 
     def test_frontend_can_start_independently_of_docker_backend(self):
         config = compose_config('docker-compose.app.yml')

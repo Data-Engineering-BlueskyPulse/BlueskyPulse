@@ -5,6 +5,7 @@ import java.time.*;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MultiValueMap;
+import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.dto.*;
 import vn.blueskypulse.backend.modules.analytics.service.AnalyticsSettings;
 import vn.blueskypulse.backend.modules.permission.dto.MembershipDto;
@@ -19,14 +20,19 @@ public class TopPostsService {
   private final Clock clock;
 
   public TopPostsService(
-      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, Clock clock) {
+      AnalyticsSettings settings,
+      WorkspaceAccess access,
+      ObjectMapper mapper,
+      Clock clock,
+      LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
     this.clock = clock;
     source =
-        settings.mode().equals("fixture")
-            ? new FixtureTopPostsDataSource(mapper)
-            : new UnavailableTopPostsDataSource();
+        settings.source(
+            () -> new FixtureTopPostsDataSource(mapper),
+            () -> new ClickHouseTopPostsDataSource(live),
+            UnavailableTopPostsDataSource::new);
   }
 
   public Descriptor describe() {
@@ -103,7 +109,7 @@ public class TopPostsService {
                 window.from(), window.to(), window.timezone(), window.bucket()),
         "interaction_event",
         clock.instant(),
-        new AnalyticsMeta.Coverage(describe().available() ? "complete" : "unknown", List.of()),
+        new AnalyticsMeta.Coverage(settings.coverageOf(describe().available()), List.of()),
         null,
         null,
         null,

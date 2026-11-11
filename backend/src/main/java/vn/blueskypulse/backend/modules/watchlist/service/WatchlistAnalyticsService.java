@@ -5,6 +5,7 @@ import java.time.*;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MultiValueMap;
+import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.dto.*;
 import vn.blueskypulse.backend.modules.analytics.service.AnalyticsSettings;
 import vn.blueskypulse.backend.modules.permission.dto.MembershipDto;
@@ -19,14 +20,19 @@ public class WatchlistAnalyticsService {
   private final Clock clock;
 
   public WatchlistAnalyticsService(
-      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, Clock clock) {
+      AnalyticsSettings settings,
+      WorkspaceAccess access,
+      ObjectMapper mapper,
+      Clock clock,
+      LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
     this.clock = clock;
     source =
-        settings.mode().equals("fixture")
-            ? new FixtureWatchlistDataSource(mapper)
-            : new UnavailableWatchlistDataSource();
+        settings.source(
+            () -> new FixtureWatchlistDataSource(mapper),
+            () -> new ClickHouseWatchlistDataSource(live),
+            UnavailableWatchlistDataSource::new);
   }
 
   public Descriptor describe() {
@@ -99,7 +105,7 @@ public class WatchlistAnalyticsService {
                 window.from(), window.to(), window.timezone(), window.bucket()),
         "post_mention",
         clock.instant(),
-        new AnalyticsMeta.Coverage(describe().available() ? "complete" : "unknown", List.of()),
+        new AnalyticsMeta.Coverage(settings.coverageOf(describe().available()), List.of()),
         null,
         null,
         null,

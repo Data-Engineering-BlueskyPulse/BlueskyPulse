@@ -9,6 +9,7 @@ import org.springframework.util.MultiValueMap;
 import vn.blueskypulse.backend.common.exception.ApiException;
 import vn.blueskypulse.backend.modules.activityhours.domain.*;
 import vn.blueskypulse.backend.modules.activityhours.dto.ActivityHourDtos.*;
+import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.dto.*;
 import vn.blueskypulse.backend.modules.analytics.service.AnalyticsSettings;
 import vn.blueskypulse.backend.modules.permission.service.*;
@@ -22,14 +23,19 @@ public class ActivityHourService {
   private final ActivityHourCalculator calculator = new ActivityHourCalculator();
 
   public ActivityHourService(
-      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, Clock clock) {
+      AnalyticsSettings settings,
+      WorkspaceAccess access,
+      ObjectMapper mapper,
+      Clock clock,
+      LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
     this.clock = clock;
     source =
-        settings.mode().equals("fixture")
-            ? new FixtureActivityHourDataSource(mapper)
-            : new UnavailableActivityHourDataSource();
+        settings.source(
+            () -> new FixtureActivityHourDataSource(mapper),
+            () -> new ClickHouseActivityHourDataSource(live),
+            UnavailableActivityHourDataSource::new);
   }
 
   public Descriptor describe() {

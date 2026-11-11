@@ -1,7 +1,5 @@
 package vn.blueskypulse.backend.modules.analytics.service;
 
-import java.time.Instant;
-import java.util.List;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import vn.blueskypulse.backend.modules.activityhours.service.ActivityHourService;
@@ -52,8 +50,8 @@ public class AnalyticsMetaService {
         available
             ? new Defaults(
                 "topic",
-                List.of("tech"),
-                Instant.parse("2026-11-01T00:00:00Z"),
+                br1.defaultTopicIds(),
+                br1.defaultWindowStart(),
                 descriptor.to(),
                 "hour",
                 "Asia/Ho_Chi_Minh",

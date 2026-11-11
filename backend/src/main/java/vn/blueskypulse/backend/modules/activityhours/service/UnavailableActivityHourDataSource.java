@@ -19,6 +19,6 @@ public final class UnavailableActivityHourDataSource implements ActivityHourData
 
   private ApiException unavailable() {
     return new ApiException(
-        409, "SOURCE_UNAVAILABLE", "Activity coverage source is not connected.");
+        409, "SOURCE_NOT_CONNECTED", "Activity coverage source is not connected.");
   }
 }

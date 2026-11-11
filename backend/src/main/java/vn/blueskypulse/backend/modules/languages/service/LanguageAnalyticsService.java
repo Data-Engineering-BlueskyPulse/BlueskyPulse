@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MultiValueMap;
 import vn.blueskypulse.backend.common.exception.ApiException;
+import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.dto.*;
 import vn.blueskypulse.backend.modules.analytics.service.AnalyticsSettings;
 import vn.blueskypulse.backend.modules.languages.domain.LanguageMetrics;
@@ -21,14 +22,19 @@ public class LanguageAnalyticsService {
   private final Clock clock;
 
   public LanguageAnalyticsService(
-      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, Clock clock) {
+      AnalyticsSettings settings,
+      WorkspaceAccess access,
+      ObjectMapper mapper,
+      Clock clock,
+      LiveAnalytics live) {
     this.settings = settings;
     this.access = access;
     this.clock = clock;
     source =
-        settings.mode().equals("fixture")
-            ? new FixtureLanguageDataSource(mapper)
-            : new UnavailableLanguageDataSource();
+        settings.source(
+            () -> new FixtureLanguageDataSource(mapper),
+            () -> new ClickHouseLanguageDataSource(live),
+            UnavailableLanguageDataSource::new);
   }
 
   public Descriptor describe() {
@@ -45,7 +51,7 @@ public class LanguageAnalyticsService {
             ? new Defaults(
                 "all",
                 null,
-                List.of("en", "vi", "unknown"),
+                defaultLanguages(),
                 descriptor.to().minus(Duration.ofHours(24)),
                 descriptor.to(),
                 "Asia/Ho_Chi_Minh")
@@ -60,6 +66,12 @@ public class LanguageAnalyticsService {
                 new Capabilities(available, available, available),
                 defaults,
                 available ? new Bounds(descriptor.from(), descriptor.to()) : null));
+  }
+
+  /** The demo languages, or up to three languages that have live activity. */
+  private List<String> defaultLanguages() {
+    if (settings.mode().equals("fixture")) return List.of("en", "vi", "unknown");
+    return source.catalogue().languages().stream().limit(3).map(Language::code).toList();
   }
 
   public AnalyticsEnvelope<Catalogue> catalogue(
@@ -109,7 +121,7 @@ public class LanguageAnalyticsService {
                 window.from(), window.to(), window.timezone(), window.bucket()),
         "language_activity",
         clock.instant(),
-        new AnalyticsMeta.Coverage(describe().available() ? "complete" : "unknown", List.of()),
+        new AnalyticsMeta.Coverage(settings.coverageOf(describe().available()), List.of()),
         null,
         null,
         null,

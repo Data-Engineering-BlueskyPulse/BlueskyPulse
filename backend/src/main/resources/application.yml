@@ -48,5 +48,13 @@ management:
 app:
   analytics:
     mode: ${APP_ANALYTICS_MODE:live}
+  # Read-only analytics store. A blank URL keeps live mode reporting "not connected".
+  clickhouse:
+    url: ${APP_CLICKHOUSE_URL:}
+    database: ${APP_CLICKHOUSE_DB:bluesky}
+    username: ${APP_CLICKHOUSE_USER:}
+    password: ${APP_CLICKHOUSE_PASSWORD:}
+    connect-timeout: 3s
+    query-timeout: 15s
   session:
     cookie-secure: ${APP_SESSION_COOKIE_SECURE:false}

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.util.MultiValueMap;
+import vn.blueskypulse.backend.modules.analytics.clickhouse.LiveAnalytics;
 import vn.blueskypulse.backend.modules.analytics.dto.*;
 import vn.blueskypulse.backend.modules.analytics.service.AnalyticsSettings;
 import vn.blueskypulse.backend.modules.br1.dto.Br1Dtos.*;
@@ -20,18 +21,34 @@ public class Br1Service {
       AnalyticsSettings settings,
       WorkspaceAccess access,
       ObjectMapper mapper,
-      java.time.Clock clock) {
+      java.time.Clock clock,
+      LiveAnalytics live) {
     this.clock = clock;
     this.settings = settings;
     this.access = access;
     source =
-        settings.mode().equals("fixture")
-            ? new FixtureBr1DataSource(mapper)
-            : new UnavailableBr1DataSource();
+        settings.source(
+            () -> new FixtureBr1DataSource(mapper),
+            () -> new ClickHouseBr1DataSource(live),
+            UnavailableBr1DataSource::new);
   }
 
   public Descriptor describe() {
     return source.describe();
+  }
+
+  /** The demo opens on its busiest day; live data opens on its latest 24 hours. */
+  public java.time.Instant defaultWindowStart() {
+    if (settings.mode().equals("fixture")) return java.time.Instant.parse("2026-11-01T00:00:00Z");
+    var descriptor = source.describe();
+    var dayBefore = descriptor.to().minus(java.time.Duration.ofHours(24));
+    return dayBefore.isBefore(descriptor.from()) ? descriptor.from() : dayBefore;
+  }
+
+  /** Topics a new viewer starts with: the demo topic, or the first live one. */
+  public List<String> defaultTopicIds() {
+    if (settings.mode().equals("fixture")) return List.of("tech");
+    return source.labels("topic").stream().limit(1).map(Label::id).toList();
   }
 
   public AnalyticsMeta meta(UUID workspace, Br1Query query) {
@@ -44,8 +61,7 @@ public class Br1Service {
             : new AnalyticsMeta.Window(query.from(), query.to(), query.timezone(), query.bucket()),
         query == null ? null : "post_create",
         clock.instant(),
-        new AnalyticsMeta.Coverage(
-            source.describe().available() ? "complete" : "unknown", List.of()),
+        new AnalyticsMeta.Coverage(settings.coverageOf(source.describe().available()), List.of()),
         null,
         null,
         null,
