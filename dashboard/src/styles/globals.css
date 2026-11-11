@@ -1439,6 +1439,9 @@ select:disabled {
 .tbl-wrap table {
   @apply min-w-[520px];
 }
+.members-table {
+  @apply overflow-x-auto max-w-full;
+}
 .members-table select {
   @apply min-h-[40px] min-w-[110px];
 }
@@ -1607,6 +1610,33 @@ select:disabled {
   .permission-rows-wrap {
     transition: none;
   }
+}
+
+/* Shared catalogue (Management page) */
+.catalogue-tabs {
+  @apply my-[16px];
+}
+.catalogue-toolbar {
+  @apply flex justify-end mb-[12px];
+}
+.chip-input .combobox-input {
+  @apply min-h-[32px];
+}
+.catalogue-id {
+  @apply block text-[12px] font-normal text-muted;
+}
+.catalogue-rules {
+  @apply flex flex-wrap gap-[6px];
+}
+.catalogue-table {
+  @apply overflow-x-auto max-w-full;
+}
+.catalogue-table th[scope='row'] {
+  @apply font-semibold;
+}
+.catalogue-status,
+.catalogue-changed {
+  @apply whitespace-nowrap;
 }
 
 /* Toasts sit in the top layer so they stay readable above an open dialog. */

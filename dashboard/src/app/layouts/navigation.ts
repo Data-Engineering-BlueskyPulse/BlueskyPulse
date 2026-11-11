@@ -53,7 +53,8 @@ export const navigationPages: NavigationPage[] = [
     path: '/manage',
     label: 'Management',
     mark: '⚙',
-    description: 'Manage topics, hashtags, and watchlists for your workspace.',
+    description:
+      'Topics, tracked hashtags and watchlists used to classify posts.',
   },
 ];
 

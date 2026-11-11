@@ -49,7 +49,7 @@ export const actions: ActionInfo[] = adminPermissions.map((code) => ({
   code,
   assignable: !/^(members|permissions)\./.test(code),
   requires: requires[code] ?? null,
-  available: !/^(topics|hashtags|watchlists)\.manage$/.test(code),
+  available: true,
 }));
 
 export const members: WorkspaceMember[] = [

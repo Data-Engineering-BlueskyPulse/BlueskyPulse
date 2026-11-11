@@ -42,11 +42,9 @@ public class PermissionPolicy {
               Permission.HASHTAGS_READ,
               Permission.WATCHLISTS_READ));
 
-  /** Actions defined in the policy whose management feature does not exist yet. */
+  /** Actions defined in the policy whose feature does not exist yet; none at present. */
   public static final Set<Permission> ACTIONS_WITHOUT_FEATURE =
-      Collections.unmodifiableSet(
-          EnumSet.of(
-              Permission.TOPICS_MANAGE, Permission.HASHTAGS_MANAGE, Permission.WATCHLISTS_MANAGE));
+      Collections.unmodifiableSet(EnumSet.noneOf(Permission.class));
 
   public Set<Permission> adminPermissions() {
     return Collections.unmodifiableSet(EnumSet.allOf(Permission.class));

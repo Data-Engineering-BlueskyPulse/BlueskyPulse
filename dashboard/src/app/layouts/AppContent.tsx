@@ -9,6 +9,7 @@ import { ViewingPreferencesPage } from '../../features/preferences/pages/Viewing
 import { WatchlistActivityPage } from '../../features/watchlists/pages/WatchlistActivityPage';
 import { TopicActivityPage } from '../../features/topics/pages/TopicActivityPage';
 import { WorkspaceSettingsPage } from '../../features/workspace/pages/WorkspaceSettingsPage';
+import { ManagementPage } from '../../features/catalogue/pages/ManagementPage';
 import { RolesPage } from '../../features/workspace/pages/RolesPage';
 import {
   canAccessPage,
@@ -55,6 +56,8 @@ export function AppContent({
   if (pathname === '/languages') return <LanguageAnalyticsPage />;
   if (pathname === '/hours') return <ActivityHoursPage />;
   if (pathname === '/authors') return <AuthorAnalyticsPage />;
+  if (pathname === '/manage')
+    return <ManagementPage permissions={permissions} />;
 
   return <PagePlaceholder page={page} />;
 }

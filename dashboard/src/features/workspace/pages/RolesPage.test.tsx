@@ -143,7 +143,8 @@ it('keeps management and read actions consistent and locks Admin-only actions', 
   expect(checkboxOf('Invite members')).toBeDisabled();
   expect(checkboxOf('Invite members')).not.toBeChecked();
   expect(screen.getAllByText('Admin only').length).toBe(6);
-  expect(screen.getAllByText('Feature not available yet')).toHaveLength(3);
+  // Every action now has its feature, so nothing is marked as unavailable.
+  expect(screen.queryByText('Feature not available yet')).toBeNull();
 });
 
 it('filters permissions by search and collapses groups', async () => {

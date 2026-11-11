@@ -28,7 +28,7 @@ class RoleApiTest extends CollaborationTestSupport {
     assertThat(actions).hasSize(16);
     assertThat(action(actions, "members.invite").get("assignable").asBoolean()).isFalse();
     assertThat(action(actions, "evidence.read").get("assignable").asBoolean()).isTrue();
-    assertThat(action(actions, "topics.manage").get("available").asBoolean()).isFalse();
+    assertThat(action(actions, "topics.manage").get("available").asBoolean()).isTrue();
     assertThat(action(actions, "topics.manage").get("requires").asText()).isEqualTo("topics.read");
   }
 

@@ -66,8 +66,7 @@ class PermissionPolicyTest {
 
   @Test
   void aWorkspaceNeverLosesTheRulesThatProtectItsOwnAdministration() {
-    assertThat(ACTIONS_WITHOUT_FEATURE)
-        .containsExactlyInAnyOrder(TOPICS_MANAGE, HASHTAGS_MANAGE, WATCHLISTS_MANAGE);
+    assertThat(ACTIONS_WITHOUT_FEATURE).isEmpty();
     assertThat(USER_DEFAULTS).doesNotContainAnyElementsOf(ADMIN_ONLY);
   }
 }
