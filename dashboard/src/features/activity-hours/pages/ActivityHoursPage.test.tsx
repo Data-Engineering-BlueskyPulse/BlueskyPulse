@@ -148,16 +148,6 @@ it('keeps 403 stable and retries explicitly without refreshing authentication', 
   );
   await screen.findByRole('table', { name: 'Activity cells' });
 });
-it('rejects altered ranking metric and invalid URL selections', async () => {
-  vi.mocked(api.getActivityHeatmap).mockResolvedValue(
-    envelope({ ...heatmap, metric: 'interaction_count' }),
-  );
-  show();
-  await screen.findByText(/Results must match/);
-  expect(
-    screen.queryByRole('table', { name: 'Activity cells' }),
-  ).not.toBeInTheDocument();
-});
 it('discards superseded results after Apply', async () => {
   let release!: (value: ReturnType<typeof envelope<typeof heatmap>>) => void;
   vi.mocked(api.getActivityHeatmap).mockImplementationOnce(
@@ -171,7 +161,12 @@ it('discards superseded results after Apply', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Apply filters' }));
   await screen.findByRole('table', { name: 'Activity cells' });
   await act(async () =>
-    release(envelope({ ...heatmap, metric: 'interaction_count' })),
+    release(
+      envelope({
+        ...heatmap,
+        coverage: { ...heatmap.coverage, covered_hours: 999 },
+      }),
+    ),
   );
-  expect(screen.queryByText(/Results must match/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/999 complete hours/)).not.toBeInTheDocument();
 });

@@ -128,7 +128,6 @@ export function LanguageAnalyticsPage() {
             <TopLanguageHashtags
               key={JSON.stringify(model.applied)}
               query={model.applied}
-              expectedMeta={comparison.meta}
               languages={model.catalogue.languages}
               reportError={model.reportError}
             />

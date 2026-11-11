@@ -124,9 +124,6 @@ a {
   border-bottom: 1px solid var(--line);
   @apply text-muted text-[13px];
 }
-.development-badge {
-  @apply text-[11px] text-warning bg-warning-bg border-[1px] border-solid border-[#705722] p-[5px_9px] rounded-[5px] whitespace-nowrap;
-}
 main {
   @apply max-w-[1400px] m-auto p-[38px_36px_20px];
 }
@@ -159,33 +156,8 @@ h1 {
 .empty-state .empty-note {
   @apply text-[12px] mt-[18px] text-muted;
 }
-.connection {
-  @apply mt-[22px] bg-surface border-[1px] border-solid border-line rounded-[9px] p-[22px_24px] flex items-center justify-between gap-[20px];
-}
-.connection h2 {
-  @apply text-[14px] m-[0_0_8px];
-  font-weight: 650;
-}
-.connection p {
-  @apply text-[12px] text-muted m-0 leading-[1.7] max-w-[60ch];
-}
-.status {
-  @apply inline-flex items-center gap-[7px] text-[12px] whitespace-nowrap;
-}
 .status-dot {
   @apply w-[7px] h-[7px] rounded-[50%] bg-[#8d99aa];
-}
-.status-success {
-  @apply text-[#77d7b0];
-}
-.status-success .status-dot {
-  @apply bg-[#258862];
-}
-.status-error {
-  @apply text-[#ffadb3];
-}
-.status-error .status-dot {
-  @apply bg-[#bd4141];
 }
 .button {
   @apply inline-flex items-center justify-center min-h-[40px] p-[9px_14px] bg-surface text-accent border-[1px] border-solid border-line rounded-[6px] no-underline text-[12px] font-semibold;
@@ -214,9 +186,6 @@ h1 {
   }
   .topbar {
     @apply px-[24px];
-  }
-  .connection {
-    @apply items-start flex-col;
   }
 }
 @media (max-width: 640px) {
@@ -253,9 +222,6 @@ h1 {
   .empty-state h2 {
     @apply text-[18px];
   }
-  .connection {
-    @apply p-[20px_18px];
-  }
 }
 
 /* Account and workspace flows share the foundation palette. */
@@ -278,8 +244,7 @@ h1 {
 .auth-card h2 {
   @apply text-[1.8rem] m-[0_0_1rem];
 }
-.auth-card > p,
-.settings-card > p {
+.auth-card > p {
   @apply leading-[1.7] text-muted;
 }
 fieldset {
@@ -329,9 +294,6 @@ button:disabled {
 }
 .session-screen > .button {
   @apply [justify-self:start];
-}
-.settings-card {
-  @apply max-w-[680px] bg-surface border-[1px] border-solid border-line rounded-[12px] p-[1.5rem];
 }
 .account-actions {
   @apply flex items-center;
@@ -752,15 +714,10 @@ input[type='checkbox'] {
 .overview-topic-choices {
   @apply flex flex-wrap min-w-0 max-w-full;
 }
-.overview-topic-choices label,
-.overview-refresh {
-  @apply flex items-center gap-[0.5rem] min-h-[44px];
-}
 .overview-topic-choices label {
-  @apply min-w-0 max-w-full wrap-anywhere;
+  @apply flex items-center gap-[0.5rem] min-h-[44px] min-w-0 max-w-full wrap-anywhere;
 }
-.overview-topic-choices input,
-.overview-refresh input {
+.overview-topic-choices input {
   @apply w-[1.1rem] h-[1.1rem] shrink-0;
 }
 .overview-filter-grid {
@@ -1181,8 +1138,7 @@ label.lbl,
 .overview-apply:hover {
   @apply bg-accent-hover;
 }
-.overview-filters .empty-note,
-.overview-refresh {
+.overview-filters .empty-note {
   @apply m-0 text-[13px] text-muted font-medium;
 }
 .kpis {
@@ -1455,9 +1411,6 @@ select:disabled {
 .pending-invitations li {
   @apply flex justify-between items-center gap-[12px] flex-wrap p-[10px_12px] border-[1px] border-solid border-line rounded-[10px] bg-surface-2 wrap-anywhere;
 }
-.group-row th {
-  @apply bg-surface-2 text-muted text-[12px] text-left;
-}
 .tbl-wrap table {
   @apply w-full border-collapse text-[13.5px];
 }
@@ -1466,30 +1419,6 @@ select:disabled {
   @apply p-[8px_12px] text-left;
   border-bottom: 1px solid var(--line);
   @apply align-middle;
-}
-
-.permission-group {
-  @apply border-[1px] border-solid border-line rounded-[10px] p-[12px_14px] m-0 flex flex-col gap-[12px];
-}
-.permission-group legend {
-  @apply p-[0_6px] text-[13px] font-semibold text-muted;
-}
-.permission-row {
-  @apply grid grid-cols-[minmax(0,_1fr)_auto_auto] gap-[12px_16px] items-center;
-}
-.permission-row p {
-  @apply m-[4px_0_0];
-}
-.permission-row .pill {
-  @apply [justify-self:end];
-}
-@media (max-width: 720px) {
-  .permission-row {
-    @apply grid-cols-[1fr];
-  }
-  .permission-row .pill {
-    @apply [justify-self:start];
-  }
 }
 
 .received-invitations {

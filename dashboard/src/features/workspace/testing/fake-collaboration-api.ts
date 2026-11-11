@@ -10,7 +10,7 @@ import type {
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status });
 
-export const adminPermissions = [
+const adminPermissions = [
   'analytics.read',
   'evidence.read',
   'workspace.read',
@@ -134,16 +134,14 @@ export const roleDetails: Record<string, RoleDetail> = {
   },
 };
 
-export const roleSummaries: RoleSummary[] = Object.values(roleDetails).map(
-  (role) => ({
-    id: role.id,
-    kind: role.kind,
-    name: role.name,
-    description: role.description,
-    member_count: role.assigned_users.length,
-    enabled_count: role.permissions.length,
-  }),
-);
+const roleSummaries: RoleSummary[] = Object.values(roleDetails).map((role) => ({
+  id: role.id,
+  kind: role.kind,
+  name: role.name,
+  description: role.description,
+  member_count: role.assigned_users.length,
+  enabled_count: role.permissions.length,
+}));
 
 type Calls = { method: string; path: string; body?: unknown }[];
 

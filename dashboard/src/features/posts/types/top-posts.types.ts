@@ -25,7 +25,7 @@ export type TopPostsSource = {
   defaults: TopPostsQuery | null;
   fixture_bounds: { from: string; to: string } | null;
 };
-export type PostPreview = {
+type PostPreview = {
   author_did: string;
   display_name: string | null;
   handle: string | null;

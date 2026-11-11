@@ -11,12 +11,22 @@ import {
 import { PreferencesContext } from '../../preferences/hooks/preferences-context';
 import { defaultPreferences } from '../../preferences/lib/preferences-storage';
 import type { ViewingPreferences } from '../../preferences/types/preferences.types';
-import { installOverviewFetch } from '../test-fixtures';
+import { PipelineStatusContext } from '../../pipeline/hooks/pipeline-context';
+import { pipelineStatus } from '../../pipeline/testing';
+import { defaults, installOverviewFetch } from '../test-fixtures';
 const noop = async () => {};
 function show(
   permissions = ['analytics.read', 'evidence.read', 'watchlists.read'],
   path = '/',
   goal: ViewingPreferences['goal'] = 'general',
+) {
+  return render(overview(permissions, path, goal, null));
+}
+function overview(
+  permissions: string[],
+  path: string,
+  goal: ViewingPreferences['goal'],
+  dataThrough: string | null,
 ) {
   const auth: AuthContextValue = {
     state: {
@@ -46,7 +56,7 @@ function show(
     acceptInvitation: noop,
     updateProfile: async () => {},
   };
-  return render(
+  return (
     <AuthContext.Provider value={auth}>
       <PreferencesContext.Provider
         value={{
@@ -55,11 +65,21 @@ function show(
           save: () => {},
         }}
       >
-        <MemoryRouter initialEntries={[path]}>
-          <OverviewPage />
-        </MemoryRouter>
+        <PipelineStatusContext.Provider
+          value={{
+            status: dataThrough
+              ? pipelineStatus('healthy', { data_through: dataThrough })
+              : null,
+            error: undefined,
+            refresh: () => {},
+          }}
+        >
+          <MemoryRouter initialEntries={[path]}>
+            <OverviewPage />
+          </MemoryRouter>
+        </PipelineStatusContext.Provider>
       </PreferencesContext.Provider>
-    </AuthContext.Provider>,
+    </AuthContext.Provider>
   );
 }
 it('renders four independent sources, topic counts and raw tables without a combined total', async () => {
@@ -83,7 +103,6 @@ it('renders four independent sources, topic counts and raw tables without a comb
       '3',
     ),
   ).toBeInTheDocument();
-  expect(screen.getByLabelText('Refresh every 60 seconds')).toBeDisabled();
 });
 it('keeps a failed posts panel local while peers are usable', async () => {
   const fetch = installOverviewFetch(),
@@ -189,4 +208,63 @@ it('keeps topic tiles first and orders analysis panels by the saved goal', async
   expect(
     screen.getByRole('region', { name: 'Applied overview filters' }),
   ).toHaveTextContent('Ordered for Research');
+});
+
+function installLiveOverviewFetch(latestEnd: () => string) {
+  const fetch = installOverviewFetch(),
+    fixture = fetch.getMockImplementation()!;
+  fetch.mockImplementation(async (...args) => {
+    const body = await (await fixture(...args)).json();
+    body.meta = { ...body.meta, source_mode: 'live', fixture_id: null };
+    if ('fixture_bounds' in body.data) body.data.fixture_bounds = null;
+    if (String(args[0]).endsWith('/analytics/meta'))
+      body.data.defaults = { ...body.data.defaults, to: latestEnd() };
+    return new Response(JSON.stringify(body));
+  });
+  return fetch;
+}
+const seriesRequests = (fetch: ReturnType<typeof installOverviewFetch>) =>
+  fetch.mock.calls
+    .map(([url]) => new URL(String(url), 'http://test'))
+    .filter((url) => url.pathname.includes('/br1/series'));
+
+it('moves a live window that ends at the latest data forward when new data is stored', async () => {
+  let latestEnd = defaults.to;
+  const nextEnd = '2026-11-02T01:00:00Z';
+  const fetch = installLiveOverviewFetch(() => latestEnd);
+  const permissions = ['analytics.read', 'evidence.read', 'watchlists.read'];
+  const view = render(
+    overview(permissions, '/', 'general', '2026-11-02T00:00:00Z'),
+  );
+  await screen.findByRole('table', { name: 'Overview authors' });
+  latestEnd = nextEnd;
+  view.rerender(overview(permissions, '/', 'general', nextEnd));
+  await waitFor(() =>
+    expect(screen.getByLabelText('To (UTC, exclusive)')).toHaveValue(nextEnd),
+  );
+  expect(screen.getByLabelText('From (UTC)')).toHaveValue(
+    '2026-11-01T01:00:00Z',
+  );
+  await waitFor(() =>
+    expect(
+      seriesRequests(fetch).some(
+        (url) => url.searchParams.get('to') === nextEnd,
+      ),
+    ).toBe(true),
+  );
+});
+
+it('reloads the current 24 hours when new data is stored', async () => {
+  const fetch = installLiveOverviewFetch(() => defaults.to);
+  const permissions = ['analytics.read', 'evidence.read', 'watchlists.read'];
+  const path = '/?range=last24h';
+  const view = render(
+    overview(permissions, path, 'general', '2026-11-02T00:00:00Z'),
+  );
+  await screen.findByRole('table', { name: 'Overview authors' });
+  const before = seriesRequests(fetch).length;
+  view.rerender(overview(permissions, path, 'general', '2026-11-02T01:00:00Z'));
+  await waitFor(() =>
+    expect(seriesRequests(fetch).length).toBeGreaterThan(before),
+  );
 });

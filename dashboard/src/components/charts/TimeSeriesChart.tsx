@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { seriesColors } from './series-colors';
 
-export type TimeSeriesPoint = {
+type TimeSeriesPoint = {
   id: string;
   value: number | null;
   description: string;
 };
 
-export type TimeSeries = {
+type TimeSeries = {
   id: string;
   label: string;
   points: TimeSeriesPoint[];

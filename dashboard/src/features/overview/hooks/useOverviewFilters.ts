@@ -123,7 +123,11 @@ export function useOverviewFilters({
       setError(failure);
     }
   }, [draft, topicSource, onParameters, commit]);
-  const refresh = useCallback(() => {
+  const followLatestWindow = useCallback(
+    (selection: OverviewSelection) => commit(selection, 'refresh'),
+    [commit],
+  );
+  const moveCurrentWindowToNow = useCallback(() => {
     const previous = appliedContext.current;
     if (
       !previous ||
@@ -160,7 +164,8 @@ export function useOverviewFilters({
     notices,
     changeDraft,
     apply,
-    refresh,
+    followLatestWindow,
+    moveCurrentWindowToNow,
     invalidateContext,
     reportFieldError,
   };

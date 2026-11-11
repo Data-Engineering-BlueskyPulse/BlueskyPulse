@@ -1,4 +1,4 @@
-export type RoleKind = 'ADMIN' | 'USER' | 'CUSTOM';
+type RoleKind = 'ADMIN' | 'USER' | 'CUSTOM';
 
 export type WorkspaceMember = {
   membership_id: string;
@@ -29,7 +29,7 @@ export type ActionInfo = {
 
 export type RoleCatalogue = { roles: RoleSummary[]; actions: ActionInfo[] };
 
-export type AssignedUser = {
+type AssignedUser = {
   membership_id: string;
   user_id: string;
   email: string;

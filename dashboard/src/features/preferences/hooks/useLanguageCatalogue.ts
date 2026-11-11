@@ -4,7 +4,7 @@ import {
   getLanguageMeta,
 } from '../../languages/api/language-analytics.api';
 
-export type LanguageChoice = { code: string; name: string };
+type LanguageChoice = { code: string; name: string };
 export type LanguageCatalogueState =
   | { status: 'loading' | 'unavailable'; languages: [] }
   | { status: 'available'; languages: LanguageChoice[] };

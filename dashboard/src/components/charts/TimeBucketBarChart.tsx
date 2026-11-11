@@ -1,4 +1,4 @@
-export type TimeBucketPoint = {
+type TimeBucketPoint = {
   id: string;
   value: number | null;
   description: string;

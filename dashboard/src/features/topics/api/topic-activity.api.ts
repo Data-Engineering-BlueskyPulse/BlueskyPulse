@@ -39,7 +39,7 @@ export const getTopicLabels = (kind: string, signal?: AbortSignal) =>
     undefined,
     signal,
   );
-export function topicQueryParams(q: TopicActivityQuery) {
+function topicQueryParams(q: TopicActivityQuery) {
   return new URLSearchParams({
     kind: q.kind,
     from: q.from,

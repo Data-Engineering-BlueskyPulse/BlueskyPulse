@@ -1,5 +1,4 @@
 import { ModalDialog } from '../../../components/shared/ModalDialog';
-import type { Meta } from '../../../types/analytics.types';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { useActivityHourOccurrences } from '../hooks/useActivityHourOccurrences';
 import {
@@ -11,20 +10,17 @@ import {
 export function ActivityHourDialog({
   query,
   cell,
-  expectedMeta,
   reportError,
   onClose,
 }: {
   query: HourQuery;
   cell: HourCell;
-  expectedMeta: Meta;
   reportError: (failure: unknown) => Promise<void>;
   onClose: () => void;
 }) {
   const { data, error, retry } = useActivityHourOccurrences({
     query,
     cell,
-    expectedMeta,
     reportError,
   });
   return (

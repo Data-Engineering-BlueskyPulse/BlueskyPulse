@@ -8,7 +8,7 @@ import {
 import { beforeAll, expect, it, vi } from 'vitest';
 import { ActivityHourDialog } from './ActivityHourDialog';
 import * as api from '../api/activity-hours.api';
-import { cell, meta, query, envelope, heatmap } from '../test-fixtures';
+import { cell, query, envelope, heatmap } from '../test-fixtures';
 import type { HourOccurrences } from '../types/activity-hours.types';
 vi.mock('../api/activity-hours.api');
 beforeAll(() => {
@@ -56,7 +56,6 @@ it('opens excluded occurrences, focuses Close and restores focus when unmounted'
     <ActivityHourDialog
       query={query}
       cell={unknown}
-      expectedMeta={meta}
       reportError={async () => {}}
       onClose={() => {}}
     />,
@@ -84,7 +83,6 @@ it('discards a late failure after closing and handles native Escape', async () =
     <ActivityHourDialog
       query={query}
       cell={unknown}
-      expectedMeta={meta}
       reportError={report}
       onClose={close}
     />,

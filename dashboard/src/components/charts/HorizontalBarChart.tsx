@@ -1,4 +1,4 @@
-export type HorizontalBarPoint = {
+type HorizontalBarPoint = {
   id: string;
   label: string;
   value: number | null;

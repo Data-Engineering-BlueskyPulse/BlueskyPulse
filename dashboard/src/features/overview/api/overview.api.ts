@@ -1,4 +1,4 @@
-import type { Meta, Envelope } from '../../../types/analytics.types';
+import type { Envelope } from '../../../types/analytics.types';
 import * as topics from '../../topics/api/topic-activity.api';
 import * as posts from '../../posts/api/top-posts.api';
 import * as languages from '../../languages/api/language-analytics.api';
@@ -15,13 +15,6 @@ import type {
   AuthorOptions,
   TopicSummary,
 } from '../types/overview.types';
-import {
-  assertOverviewSourcePair,
-  assertOverviewTopics,
-  assertOverviewPosts,
-  assertOverviewLanguageResponse,
-  assertOverviewAuthors,
-} from '../lib/overview-context';
 import { selectOverviewLanguages } from '../lib/overview-selection';
 function unavailable(
   response: Envelope<{
@@ -39,10 +32,8 @@ function unavailable(
 }
 function available<O>(
   response: Envelope<{ fixture_bounds: { from: string; to: string } | null }>,
-  catalogueMeta: Meta,
   options: O,
 ): OverviewSource<O> {
-  assertOverviewSourcePair(response.meta, catalogueMeta);
   return {
     available: true,
     options,
@@ -70,7 +61,7 @@ export const topicProvider: OverviewProvider<TopicOptions, TopicSummary> = {
     )
       return unavailable(response);
     const catalogue = await topics.getTopicLabels('topic', signal);
-    return available(response, catalogue.meta, {
+    return available(response, {
       defaults: response.data.defaults,
       labels: catalogue.data.labels,
     });
@@ -82,8 +73,8 @@ export const topicProvider: OverviewProvider<TopicOptions, TopicSummary> = {
       ? null
       : 'One selected topic is not supported by this panel.';
   },
-  async loadData(context, source, signal) {
-    const response = await topics.getPostVolumeSeries(
+  loadData(context, _source, signal) {
+    return topics.getPostVolumeSeries(
       {
         kind: 'topic',
         labels: [...context.topics],
@@ -95,8 +86,6 @@ export const topicProvider: OverviewProvider<TopicOptions, TopicSummary> = {
       },
       signal,
     );
-    assertOverviewTopics(response, { context, meta: source.meta });
-    return response;
   },
 };
 export const postProvider: OverviewProvider<PostsOptions, PostRanking> = {
@@ -110,7 +99,7 @@ export const postProvider: OverviewProvider<PostsOptions, PostRanking> = {
     )
       return unavailable(response);
     const catalogue = await posts.getPostCatalogue(signal);
-    return available(response, catalogue.meta, {
+    return available(response, {
       topics: catalogue.data.topics,
       canReadEvidence: response.data.capabilities.evidence,
     });
@@ -118,8 +107,8 @@ export const postProvider: OverviewProvider<PostsOptions, PostRanking> = {
   unsupported(context, options) {
     return unsupportedTopic(context.activeTopic, options);
   },
-  async loadData(context, source, signal) {
-    const response = await posts.getPostRanking(
+  loadData(context, _source, signal) {
+    return posts.getPostRanking(
       {
         from: context.from,
         to: context.to,
@@ -131,8 +120,6 @@ export const postProvider: OverviewProvider<PostsOptions, PostRanking> = {
       },
       signal,
     );
-    assertOverviewPosts(response, { context, meta: source.meta });
-    return response;
   },
 };
 export const languageProvider: OverviewProvider<
@@ -149,7 +136,7 @@ export const languageProvider: OverviewProvider<
     )
       return unavailable(response);
     const catalogue = await languages.getLanguageCatalogue(signal);
-    return available(response, catalogue.meta, {
+    return available(response, {
       topics: catalogue.data.topics,
       languages: catalogue.data.languages,
       defaultLangs: response.data.defaults.langs,
@@ -161,7 +148,7 @@ export const languageProvider: OverviewProvider<
       (options.languages.length ? null : 'No language groups are available.')
     );
   },
-  async loadData(context, source, signal) {
+  loadData(context, source, signal) {
     const selection = selectOverviewLanguages(
       context.preferredLanguages,
       source.options.languages,
@@ -175,13 +162,7 @@ export const languageProvider: OverviewProvider<
       timezone: context.timezone,
       langs: [...selection.langs],
     };
-    const response = await languages.getLanguageComparison(query, signal);
-    assertOverviewLanguageResponse(response, {
-      context,
-      meta: source.meta,
-      query,
-    });
-    return response;
+    return languages.getLanguageComparison(query, signal);
   },
 };
 export const authorProvider: OverviewProvider<AuthorOptions, AuthorRanking> = {
@@ -195,15 +176,15 @@ export const authorProvider: OverviewProvider<AuthorOptions, AuthorRanking> = {
     )
       return unavailable(response);
     const catalogue = await authors.getAuthorCatalogue(signal);
-    return available(response, catalogue.meta, {
+    return available(response, {
       topics: catalogue.data.topics,
     });
   },
   unsupported(context, options) {
     return unsupportedTopic(context.activeTopic, options);
   },
-  async loadData(context, source, signal) {
-    const response = await authors.getAuthorRanking(
+  loadData(context, _source, signal) {
+    return authors.getAuthorRanking(
       {
         topic_id: context.activeTopic,
         from: context.from,
@@ -214,7 +195,5 @@ export const authorProvider: OverviewProvider<AuthorOptions, AuthorRanking> = {
       },
       signal,
     );
-    assertOverviewAuthors(response, { context, meta: source.meta });
-    return response;
   },
 };

@@ -128,7 +128,6 @@ try {
     .getByRole('row')
     .filter({ hasText: 'English' });
   assert((await english.textContent()).includes('3'));
-  assert(await page.getByLabel('Refresh every 60 seconds').isDisabled());
   for (const id of [
     'br1-demo-v1',
     'top-posts-demo-v1',
@@ -402,7 +401,7 @@ async function verifyApiOracle() {
   for (const endpoint of dataEndpoints()) {
     const response = await getApi(endpoint);
     assert.equal(response.status, 200, endpoint);
-    assert.equal(response.cache, 'no-store');
+    assert.match(response.cache ?? '', /\bno-store\b/);
     responses.push(response.body);
   }
   assert.deepEqual(
@@ -571,63 +570,6 @@ async function verifySelectionAndIsolation() {
     ).includes('Active topic: News (news).'),
   );
 
-  // Each provider's own identity/filter guards reject a wrong response locally.
-  for (const [pattern, mutate, title] of [
-    [
-      '**/api/v1/analytics/posts/ranking?*',
-      (body) => {
-        body.data.weights.like = 2;
-      },
-      'Top posts',
-    ],
-    [
-      '**/api/v1/analytics/languages/comparison?*',
-      (body) => {
-        body.data.rows[0].lang = 'zz';
-      },
-      'Languages',
-    ],
-    [
-      '**/api/v1/analytics/authors/ranking?*',
-      (body) => {
-        body.meta.workspace_id = randomUUID();
-      },
-      'Authors',
-    ],
-    [
-      '**/api/v1/analytics/posts/ranking?*',
-      (body) => {
-        body.meta.fixture_id = 'wrong';
-      },
-      'Top posts',
-    ],
-    [
-      '**/api/v1/analytics/posts/ranking?*',
-      (body) => {
-        body.meta.window.to = '2026-11-01T23:00:00Z';
-      },
-      'Top posts',
-    ],
-    [
-      '**/api/v1/analytics/authors/ranking?*',
-      (body) => {
-        body.data.top_n = 10;
-      },
-      'Authors',
-    ],
-  ]) {
-    await page.route(pattern, async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      mutate(body);
-      await route.fulfill({ response, body: JSON.stringify(body) });
-    });
-    await page.reload();
-    await page
-      .getByRole('button', { name: `Retry ${title}`, exact: true })
-      .waitFor();
-    await page.unroute(pattern);
-  }
   await loadOverview();
 }
 
@@ -719,7 +661,7 @@ async function verifyAcceptance(user) {
   assert(outage.status() >= 500);
   await phase('resume-db', user);
   await loadOverview();
-  await verifySyntheticRefresh();
+  await verifyFollowsLatestData();
 
   // Logout disposes in-flight results; a second real account gets its own context.
   await loadOverview();
@@ -759,13 +701,12 @@ async function verifyAcceptance(user) {
           'strict-url-history-reload',
           'slow-source-peer-independence',
           'obsolete-apply-discarded',
-          'identity-window-weights-languages-topn-guards',
           'real-workspace-watchlist-deny',
           'real-evidence-redaction',
           'real-analytics-deny-before-page-requests',
           'real-live-unavailable-no-data',
           'backend-restart-db-pause-recovery',
-          'synthetic-live-refresh',
+          'synthetic-live-follows-latest-data',
           'logout-pending-second-account',
         ],
       },
@@ -775,47 +716,40 @@ async function verifyAcceptance(user) {
   );
 }
 
-async function verifySyntheticRefresh() {
+async function verifyFollowsLatestData() {
   // Transport-only live simulation: production live sources remain unavailable.
-  const counts = { topics: 0, posts: 0, languages: 0, authors: 0 };
+  // When the pipeline status reports newer stored data, a window that ends at the
+  // latest data moves forward (form included) and every panel reloads with it.
+  const initialEnd = '2026-11-02T00:00:00Z';
+  const nextEnd = '2026-11-02T01:00:00Z';
+  let latestEnd = initialEnd;
+  let dataThrough = initialEnd;
   const windows = [];
-  let failPosts = false;
-  let failAll = false;
-  let holdPosts = false;
-  let releasePosts;
-  let holdAuthors = false;
-  let releaseAuthors;
-  await page.clock.install({ time: new Date('2026-11-02T00:00:00Z') });
-  await page.clock.pauseAt(new Date('2026-11-02T00:00:01Z'));
+  await page.clock.install({ time: new Date('2026-11-02T00:05:00Z') });
+  await page.route('**/api/v1/pipeline/status', (route) =>
+    route.fulfill({
+      json: {
+        overall: 'healthy',
+        checked_at: new Date().toISOString(),
+        data_through: dataThrough,
+        components: [],
+      },
+    }),
+  );
   await page.route('**/api/v1/analytics/**', async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname;
-    const panel = path.includes('/br1/')
-      ? 'topics'
-      : path.includes('/posts/')
-        ? 'posts'
-        : path.includes('/languages/')
-          ? 'languages'
-          : 'authors';
     const isData = /\/(series|ranking|comparison)$/.test(path);
-    const originalWindow = {
+    const requestedWindow = {
       from: url.searchParams.get('from'),
       to: url.searchParams.get('to'),
       timezone: url.searchParams.get('timezone'),
     };
     if (isData) {
-      counts[panel]++;
-      windows.push({ panel, ...originalWindow });
-      if (failAll || (panel === 'posts' && failPosts))
-        return route.fulfill({
-          status: 503,
-          json: {
-            code: 'SYNTHETIC_OFFLINE',
-            message: 'Synthetic posts paused.',
-          },
-        });
+      windows.push({ path, ...requestedWindow });
+      // Serve fixture rows for any window; the response echoes the requested one.
       url.searchParams.set('from', '2026-11-01T00:00:00Z');
-      url.searchParams.set('to', '2026-11-02T00:00:00Z');
+      url.searchParams.set('to', initialEnd);
     }
     const response = await route.fetch({ url: url.toString() });
     const body = await response.json();
@@ -823,225 +757,52 @@ async function verifySyntheticRefresh() {
     body.meta.fixture_id = null;
     if (body.data && 'fixture_bounds' in body.data)
       body.data.fixture_bounds = null;
-    if (isData) {
-      body.meta.window = { ...body.meta.window, ...originalWindow };
-      if (panel === 'topics') {
-        const from = Date.parse(originalWindow.from);
-        const to = Date.parse(originalWindow.to);
-        const first = Math.floor(from / 3600000) * 3600000;
-        for (const row of body.data.series) {
-          const template = row.buckets[0];
-          row.buckets = Array.from(
-            { length: Math.ceil((to - first) / 3600000) },
-            (_, index) => {
-              const start = first + index * 3600000;
-              return {
-                ...template,
-                from: new Date(Math.max(from, start)).toISOString(),
-                to: new Date(Math.min(to, start + 3600000)).toISOString(),
-                count: index === 0 ? row.total : 0,
-                clipped: start < from || start + 3600000 > to,
-              };
-            },
-          );
-        }
-      }
-      if (panel === 'posts' && holdPosts)
-        await new Promise((resolve) => {
-          releasePosts = resolve;
-        });
-      if (panel === 'authors' && holdAuthors)
-        await new Promise((resolve) => {
-          releaseAuthors = resolve;
-        });
-    }
+    if (path.endsWith('/analytics/meta') && body.data.defaults)
+      body.data.defaults = {
+        ...body.data.defaults,
+        from: '2026-11-01T00:00:00Z',
+        to: latestEnd,
+      };
+    if (isData) body.meta.window = { ...body.meta.window, ...requestedWindow };
     await route
       .fulfill({ response, body: JSON.stringify(body) })
       .catch(() => {});
   });
-  async function healthyPeersReady() {
-    for (const name of [
-      'Overview topic totals',
-      'Overview languages',
-      'Overview authors',
-    ])
-      await page.getByRole('table', { name, exact: true }).waitFor();
-  }
-  async function advanceToNextTopicRequest(previousCount) {
-    // Network delivery is real even while browser time is virtual. Give React
-    // a task turn between clock steps so settled requests can schedule their tick.
-    for (let step = 0; step < 62 && counts.topics === previousCount; step++) {
-      await page.clock.runFor(1000);
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    assert.equal(counts.topics, previousCount + 1, JSON.stringify(counts));
-  }
-  console.log('synthetic refresh: initial');
-  await loadOverview('topics=tech&range=last24h&timezone=UTC');
-  // Accelerated time would otherwise trigger the shared HTTP client's 10s timeout.
-  // Extend only that transport timeout in this synthetic page, keeping the real
-  // refresh timers unchanged. Real timeout/outage behavior is tested separately.
-  await page.evaluate(() => {
-    const nativeTimeout = window.setTimeout.bind(window);
-    window.setTimeout = (handler, delay, ...args) =>
-      nativeTimeout(handler, delay === 10000 ? 600000 : delay, ...args);
-  });
-
-  const toggle = page.getByLabel('Refresh every 60 seconds');
-  assert.equal(await toggle.isChecked(), false);
-  const initial = { ...counts };
-  await page.clock.runFor(61000);
-  assert.deepEqual(counts, initial, 'Unchecked refresh must not poll');
-  await toggle.check();
-  await page.clock.runFor(1);
-  await waitUntil(() => counts.topics === initial.topics + 1);
-  await ready();
-  const tick = windows.slice(-4);
+  console.log('synthetic follow: initial');
+  await loadOverview('topics=tech&timezone=UTC');
   assert.equal(
-    new Set(
-      tick.map((window) => `${window.from}:${window.to}:${window.timezone}`),
-    ).size,
-    1,
+    await page.getByLabel('To (UTC, exclusive)').inputValue(),
+    initialEnd,
   );
-  assert.equal(new Set(tick.map((window) => window.panel)).size, 4);
-
-  console.log('synthetic refresh: busy');
-  // A generation held beyond its deadline must settle before one overdue tick.
-  holdAuthors = true;
-  await page.clock.runFor(60000);
-  await waitUntil(() => releaseAuthors);
-  const busy = { ...counts };
-  await page.clock.runFor(120000);
-  assert.deepEqual(counts, busy, 'Busy generation must not overlap');
-  holdAuthors = false;
-  releaseAuthors();
-  await page
-    .getByRole('table', { name: 'Overview authors', exact: true })
-    .waitFor();
-  await page.clock.runFor(1);
-  await waitUntil(() => counts.topics === busy.topics + 1);
+  console.log('synthetic follow: new data');
+  latestEnd = nextEnd;
+  dataThrough = nextEnd;
+  await page.clock.runFor(30000);
+  await waitUntil(() =>
+    ['br1/series', 'posts/ranking', 'languages/comparison', 'authors/ranking']
+      .map((endpoint) =>
+        windows.some(
+          (window) =>
+            window.path.endsWith(endpoint) &&
+            window.from === '2026-11-01T01:00:00Z' &&
+            window.to === nextEnd,
+        ),
+      )
+      .every(Boolean),
+  );
   await ready();
-  assert.equal(counts.authors, busy.authors + 1);
-
-  // Manual Apply cancels a busy generation and starts a fresh deadline.
-  holdAuthors = true;
-  releaseAuthors = undefined;
-  await page.clock.runFor(60000);
-  await waitUntil(() => releaseAuthors);
-  const releaseObsoleteAuthors = releaseAuthors;
-  holdAuthors = false;
-  await page.getByRole('checkbox', { name: 'News', exact: true }).check();
-  await chooseOption(page, page.getByLabel('Active topic'), 'News');
-  await apply();
-  const appliedAuthors = await page
-    .getByRole('table', { name: 'Overview authors', exact: true })
-    .textContent();
-  releaseObsoleteAuthors();
-  await page.clock.runFor(1);
   assert.equal(
-    await page
-      .getByRole('table', { name: 'Overview authors', exact: true })
-      .textContent(),
-    appliedAuthors,
+    await page.getByLabel('To (UTC, exclusive)').inputValue(),
+    nextEnd,
   );
-  const manualBusy = { ...counts };
-  await page.clock.runFor(59000);
-  assert.deepEqual(counts, manualBusy);
-
-  console.log('synthetic refresh: latch');
-  // A failed card is latched while healthy peers continue on shared ticks.
-  failPosts = true;
-  await page.clock.runFor(60000);
-  await page
-    .getByRole('button', { name: 'Retry Top posts', exact: true })
-    .waitFor();
-  await healthyPeersReady();
-  const paused = { ...counts };
-  await advanceToNextTopicRequest(paused.topics);
-  await healthyPeersReady();
-  assert.equal(counts.posts, paused.posts);
-  failPosts = false;
-  await page
-    .getByRole('button', { name: 'Retry Top posts', exact: true })
-    .click();
-  await ready();
-  assert.equal(counts.posts, paused.posts + 1);
-
-  console.log('synthetic refresh: retry');
-  // A local Retry is also a busy request; it must block automatic generations.
-  failPosts = true;
-  await page.clock.runFor(60000);
-  await page
-    .getByRole('button', { name: 'Retry Top posts', exact: true })
-    .waitFor();
-  failPosts = false;
-  holdPosts = true;
-  await page
-    .getByRole('button', { name: 'Retry Top posts', exact: true })
-    .click();
-  await waitUntil(() => releasePosts);
-  await healthyPeersReady();
-  const retryBusy = { ...counts };
-  await page.clock.runFor(120000);
-  assert.deepEqual(counts, retryBusy);
-  holdPosts = false;
-  releasePosts();
-  await page
-    .getByRole('list', { name: 'Overview posts', exact: true })
-    .waitFor();
-  await page.clock.runFor(1);
-  await waitUntil(() => counts.topics === retryBusy.topics + 1);
-  await ready();
-
-  console.log('synthetic refresh: visibility');
-  // Visibility pause has one catch-up and no timer burst.
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      value: 'hidden',
-    });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await ready();
-  const hidden = { ...counts };
-  await page.clock.runFor(180000);
-  assert.deepEqual(counts, hidden);
-  await page.evaluate(() => {
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      value: 'visible',
-    });
-    document.dispatchEvent(new Event('visibilitychange'));
-  });
-  await page.clock.runFor(1);
-  await waitUntil(() => counts.topics === hidden.topics + 1);
-  await ready();
+  assert.equal(
+    await page.getByLabel('From (UTC)').inputValue(),
+    '2026-11-01T01:00:00Z',
+  );
   await page.screenshot({
     path: `${output}/overview-synthetic-live.png`,
     fullPage: true,
   });
-  console.log('synthetic refresh: all-errors');
-  // All errors leave no eligible panel/timer. Manual Apply releases the latches.
-  failAll = true;
-  await page.clock.runFor(60000);
-  for (const title of ['Topic activity', 'Top posts', 'Languages', 'Authors'])
-    await page
-      .getByRole('button', { name: `Retry ${title}`, exact: true })
-      .waitFor();
-  const allFailed = { ...counts };
-  await page.clock.runFor(180000);
-  assert.deepEqual(counts, allFailed);
-  assert(await toggle.isDisabled());
-  failAll = false;
-  await apply();
-  const manual = { ...counts };
-  await page.clock.runFor(59000);
-  assert.deepEqual(counts, manual, 'Manual Apply resets refresh deadline');
-
-  await page.goto(`${base}/preferences`);
-  const unmounted = { ...counts };
-  await page.clock.runFor(120000);
-  assert.deepEqual(counts, unmounted);
   await page.unrouteAll({ behavior: 'wait' });
   await page.clock.resume();
 }

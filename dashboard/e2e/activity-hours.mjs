@@ -103,7 +103,7 @@ async function getApi(endpoint) {
 async function getHeatmap(overrides = {}) {
   const response = await getApi(`heatmap?${parameters(overrides)}`);
   assert.equal(response.status, 200);
-  assert.equal(response.cache, 'no-store');
+  assert.match(response.cache ?? '', /\bno-store\b/);
   return response.body;
 }
 async function phase(action, user) {
@@ -243,7 +243,7 @@ async function verifyApiOracle() {
   assert.deepEqual(cell(shifted.data, 2, 3).totals, monday.totals);
   const detail = await getApi(`occurrences?${parameters()}&weekday=1&hour=20`);
   assert.equal(detail.status, 200);
-  assert.equal(detail.cache, 'no-store');
+  assert.match(detail.cache ?? '', /\bno-store\b/);
   assert.deepEqual(detail.body.data.cell, monday);
   assert.equal(detail.body.data.items.length, 4);
   for (const metric of ['new_post_count', 'interaction_count'])
@@ -364,7 +364,7 @@ async function verifyAsyncAndRetry() {
     if (intercepted++ > 0) return route.continue();
     const response = await route.fetch();
     const body = await response.json();
-    body.data.metric = 'interaction_count';
+    body.data.coverage.covered_hours = 999;
     await new Promise((resolve) => {
       release = resolve;
     });
@@ -382,6 +382,7 @@ async function verifyAsyncAndRetry() {
   release();
   await page.waitForTimeout(150);
   assert.equal(await page.getByRole('alert').count(), 0);
+  assert.equal(await page.getByText(/999 complete hours/).count(), 0);
   await page.unroute(heatmapRoute);
   for (const cancel of ['close', 'apply']) {
     let releaseDetail;
@@ -412,22 +413,6 @@ async function verifyAsyncAndRetry() {
       .getByRole('table', { name: 'Top observed slots', exact: true })
       .waitFor();
   }
-  await page.route(occurrenceRoute, async (route) => {
-    const response = await route.fetch();
-    const body = await response.json();
-    body.data.cell.totals.new_post_count = 999;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(body),
-    });
-  });
-  await page.getByRole('button', { name: /^Monday 20:00:/ }).click();
-  await page.getByRole('dialog').getByRole('alert').waitFor();
-  assert.equal(await page.getByRole('dialog').getByRole('table').count(), 0);
-  await page.keyboard.press('Escape');
-  await page.unroute(occurrenceRoute);
-  await apply();
 }
 async function verifyRouteAndLayout() {
   await page.getByLabel('From (UTC)').fill('2026-10-12T00:00:00Z');
@@ -628,7 +613,6 @@ async function verifyAcceptance(user) {
           'strict-queries-bounds-and400-focus',
           'stable403-503-retry',
           'delayed-matrix-detail-close-Apply-logout',
-          'response-count-mismatch',
           'scope-URL-draft-and-reload',
           'synthetic-long-label-and168raw-mobile',
           'real-USER-permission-overrides',

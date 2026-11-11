@@ -6,23 +6,16 @@ import { ApiError } from '../../../lib/http';
 import type { Envelope } from '../../../types/analytics.types';
 import * as api from '../api/language-analytics.api';
 import { parseLanguageSelection } from '../lib/language-selection';
-import {
-  assertMatchingLanguageResults,
-  type LanguageResults,
-} from '../lib/language-context';
 import type {
   LanguageCatalogue,
   LanguageQuery,
+  LanguageResults,
   LanguageSource,
 } from '../types/language-analytics.types';
 import { useFollowLatestData } from '../../pipeline/hooks/useFollowLatestData';
 
 export function useLanguageAnalytics(parameters: URLSearchParams) {
-  const { refresh, state } = useAuth();
-  const accountKey =
-    state.status === 'authenticated'
-      ? `${state.session.user.id}:${state.workspace?.id}`
-      : state.status;
+  const { refresh } = useAuth();
   const preferredTimezone = useRef(
     useViewingPreferences()?.preferences?.timezone,
   );
@@ -83,10 +76,6 @@ export function useLanguageAnalytics(parameters: URLSearchParams) {
         ]);
         if (controller.signal.aborted) return;
         const next = { comparison, series };
-        assertMatchingLanguageResults(next, {
-          meta: source.meta,
-          query: normalized,
-        });
         setApplied(normalized);
         setResults(next);
       } catch (failure) {
@@ -138,7 +127,7 @@ export function useLanguageAnalytics(parameters: URLSearchParams) {
       sourceRequest.current?.abort();
       resultRequest.current?.abort();
     };
-  }, [reloadSource, accountKey]);
+  }, [reloadSource]);
   useEffect(() => {
     if (!source?.data.defaults || !catalogue) return;
     const shouldApply = !initialized.current;

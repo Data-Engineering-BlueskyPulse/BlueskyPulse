@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { useAuth } from '../../auth/hooks/auth-context';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { useActivityHours } from '../hooks/useActivityHours';
 import { scopeParameters } from '../lib/activity-hours-route';
@@ -10,14 +9,6 @@ import { ActivityHoursTable } from '../components/ActivityHoursTable';
 import { ActivityHourDialog } from '../components/ActivityHourDialog';
 import { hourMetrics, type HourCell } from '../types/activity-hours.types';
 export function ActivityHoursPage() {
-  const { state } = useAuth();
-  const key =
-    state.status === 'authenticated'
-      ? `${state.session.user.id}:${state.workspace?.id}`
-      : state.status;
-  return <ActivityHoursContent key={key} />;
-}
-function ActivityHoursContent() {
   const [parameters, setParameters] = useSearchParams();
   const model = useActivityHours(parameters);
   const [selected, setSelected] = useState<HourCell | null>(null);
@@ -139,7 +130,6 @@ function ActivityHoursContent() {
           key={`${selected.weekday}:${selected.hour}`}
           query={model.applied}
           cell={selected}
-          expectedMeta={model.result.meta}
           reportError={model.reportError}
           onClose={() => setSelected(null)}
         />

@@ -4,7 +4,6 @@ import { useViewingPreferences } from '../../preferences/hooks/preferences-conte
 import { ApiError } from '../../../lib/http';
 import type { Envelope } from '../../../types/analytics.types';
 import * as api from '../api/activity-hours.api';
-import { assertActivityHeatmap } from '../lib/activity-hours-context';
 import { parseActivityScope } from '../lib/activity-hours-route';
 import type {
   HourCatalogue,
@@ -61,7 +60,6 @@ export function useActivityHours(parameters: URLSearchParams) {
       try {
         const response = await api.getActivityHeatmap(query, controller.signal);
         if (controller.signal.aborted) return;
-        assertActivityHeatmap(response, source.meta, query);
         setResult(response);
         setApplied(query);
       } catch (failure) {

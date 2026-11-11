@@ -3,7 +3,7 @@ import type { ViewingPreferences } from '../types/preferences.types';
 export type ViewingGoal = ViewingPreferences['goal'];
 export type OverviewPanelId = 'topics' | 'posts' | 'authors' | 'languages';
 
-export const overviewPanelTitles: Record<OverviewPanelId, string> = {
+const overviewPanelTitles: Record<OverviewPanelId, string> = {
   topics: 'Topic activity',
   posts: 'Top posts',
   authors: 'Authors',

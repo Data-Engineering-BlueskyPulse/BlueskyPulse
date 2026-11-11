@@ -173,13 +173,5 @@ export function useOverviewPanel<O, R>(
       state.status === 'unavailable'
         ? retrySource
         : retryData,
-    hasRefreshableData: Boolean(
-      source?.available &&
-        context &&
-        source.meta.source_mode === 'live' &&
-        !unsupported &&
-        !sourceError &&
-        !errorLatch.current,
-    ),
   };
 }

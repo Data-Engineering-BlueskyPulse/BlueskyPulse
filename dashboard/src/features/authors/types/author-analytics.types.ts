@@ -26,7 +26,7 @@ export type AuthorSource = {
   defaults: AuthorRankingQuery | null;
   fixture_bounds: { from: string; to: string } | null;
 };
-export type AuthorTotals = {
+type AuthorTotals = {
   new_post_count: number;
   interaction_count: number;
   distinct_engagers: number;
@@ -38,7 +38,7 @@ export type AuthorRanking = {
   top_n: number;
   items: AuthorRow[];
 };
-export type AuthorBucket = {
+type AuthorBucket = {
   from: string;
   to: string;
   new_post_count: number;

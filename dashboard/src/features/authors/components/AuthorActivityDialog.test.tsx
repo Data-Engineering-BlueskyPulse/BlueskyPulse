@@ -76,7 +76,6 @@ it('opens the observed zero-post author and restores focus on close', async () =
     <AuthorActivityDialog
       query={query}
       row={row}
-      expectedMeta={meta}
       reportError={async () => {}}
       onClose={onClose}
     />,
@@ -93,43 +92,6 @@ it('opens the observed zero-post author and restores focus on close', async () =
   expect(origin).toHaveFocus();
   origin.remove();
 });
-it.each(['counts', 'author', 'window'])(
-  'rejects mismatched activity %s instead of displaying old context',
-  async (mismatch) => {
-    const response = {
-      data: {
-        ...data,
-        ...(mismatch === 'counts'
-          ? { totals: { ...data.totals, interaction_count: 999 } }
-          : {}),
-        ...(mismatch === 'author' ? { author_did: 'did:plc:other' } : {}),
-      },
-      meta: {
-        ...meta,
-        ...(mismatch === 'window'
-          ? { window: { ...meta.window, from: '2026-10-31T00:00:00Z' } }
-          : {}),
-      },
-    };
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify(response))),
-    );
-    render(
-      <AuthorActivityDialog
-        query={query}
-        row={row}
-        expectedMeta={meta}
-        reportError={async () => {}}
-        onClose={() => {}}
-      />,
-    );
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /selected author and applied/,
-    );
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  },
-);
 it('discards a delayed activity failure after closing', async () => {
   let release: ((response: Response) => void) | undefined;
   const reportError = vi.fn(async () => {});
@@ -146,7 +108,6 @@ it('discards a delayed activity failure after closing', async () => {
     <AuthorActivityDialog
       query={query}
       row={row}
-      expectedMeta={meta}
       reportError={reportError}
       onClose={() => {}}
     />,
@@ -179,7 +140,6 @@ it('keeps a missing author error stable and allows explicit retry', async () => 
     <AuthorActivityDialog
       query={query}
       row={row}
-      expectedMeta={meta}
       reportError={async () => {}}
       onClose={() => {}}
     />,

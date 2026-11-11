@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, useLocation } from 'react-router';
-import { HealthStatus } from '../../features/health/components/HealthStatus';
 import { useAuth } from '../../features/auth/hooks/auth-context';
 import { FormFeedback } from '../../components/shared/FormFeedback';
 import { AppNavigation } from './AppNavigation';
@@ -84,12 +83,9 @@ function WorkspaceShell() {
       .finally(() => setIsSigningOut(false));
   }
   const footer = (
-    <>
-      <HealthStatus />
-      <footer className="page-footer flex flex-wrap gap-[12px] justify-between text-muted text-[11px] p-[26px_0_0]">
-        BlueskyPulse<span>Bluesky activity analytics</span>
-      </footer>
-    </>
+    <footer className="page-footer flex flex-wrap gap-[12px] justify-between text-muted text-[11px] p-[26px_0_0]">
+      BlueskyPulse<span>Bluesky activity analytics</span>
+    </footer>
   );
 
   return (

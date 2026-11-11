@@ -1,3 +1,4 @@
+import type { Envelope } from '../../../types/analytics.types';
 export type LanguageQuery = {
   from: string;
   to: string;
@@ -59,7 +60,7 @@ export type LanguageComparison = {
   top_hashtags: null;
   top_hashtags_status: 'select_language' | 'unsupported_for_topic';
 };
-export type LanguageBucket = {
+type LanguageBucket = {
   from: string;
   to: string;
   new_post_count: number;
@@ -70,6 +71,10 @@ export type LanguageBucket = {
 export type LanguageSeries = {
   scope: LanguageScope;
   series: { lang: string; buckets: LanguageBucket[] }[];
+};
+export type LanguageResults = {
+  comparison: Envelope<LanguageComparison>;
+  series: Envelope<LanguageSeries>;
 };
 export type LanguageHashtags = {
   scope: LanguageScope;

@@ -9,8 +9,6 @@ const member = (id: string) => `/workspace/members/${encodeURIComponent(id)}`;
 
 export const getMembers = (signal?: AbortSignal) =>
   request<WorkspaceMember[]>('/workspace/members', 'GET', undefined, signal);
-export const changeMemberRole = (id: string, roleId: string) =>
-  request<WorkspaceMember>(`${member(id)}/role`, 'PUT', { role_id: roleId });
 export const removeMember = (id: string) => request<void>(member(id), 'DELETE');
 export const getWorkspaceInvitations = (signal?: AbortSignal) =>
   request<WorkspaceInvitation[]>(

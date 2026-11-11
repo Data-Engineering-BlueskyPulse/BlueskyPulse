@@ -12,11 +12,7 @@ import { WorkspaceSettingsPage } from '../../features/workspace/pages/WorkspaceS
 import { ManagementPage } from '../../features/catalogue/pages/ManagementPage';
 import { PipelineStatusPage } from '../../features/pipeline/pages/PipelineStatusPage';
 import { RolesPage } from '../../features/workspace/pages/RolesPage';
-import {
-  canAccessPage,
-  navigationPages,
-  type NavigationPage,
-} from './navigation';
+import { canAccessPage, navigationPages } from './navigation';
 
 export function AppContent({
   pathname,
@@ -61,46 +57,28 @@ export function AppContent({
   if (pathname === '/manage')
     return <ManagementPage permissions={permissions} />;
 
-  return <PagePlaceholder page={page} />;
+  return <PageNotFound />;
 }
 
-function PagePlaceholder({ page }: { page?: NavigationPage }) {
+function PageNotFound() {
   return (
     <>
       <header className="page-heading">
         <div className="page-title flex items-center gap-[12px]">
-          <h1>{page?.label ?? 'Page not found'}</h1>
+          <h1>Page not found</h1>
         </div>
-        <p>
-          {page?.description ?? 'This URL does not exist in the application.'}
-        </p>
+        <p>This URL does not exist in the application.</p>
       </header>
-      {page ? (
-        <section className="empty-state" aria-labelledby="empty-title">
-          <div className="empty-symbol" aria-hidden="true">
-            {page.mark}
-          </div>
-          <span className="availability">Coming soon</span>
-          <h2 id="empty-title">
-            {page.path === '/'
-              ? 'Your analytics workspace is being prepared'
-              : `${page.label} is being prepared`}
-          </h2>
-          <p>This feature will be added in a future release.</p>
-          <p className="empty-note">No analytics data is available yet.</p>
-        </section>
-      ) : (
-        <section className="empty-state">
-          <span className="empty-symbol" aria-hidden="true">
-            ?
-          </span>
-          <h2>Page does not exist</h2>
-          <p>Choose a menu item or return to Overview.</p>
-          <Link className="button" to="/">
-            Back to Overview
-          </Link>
-        </section>
-      )}
+      <section className="empty-state">
+        <span className="empty-symbol" aria-hidden="true">
+          ?
+        </span>
+        <h2>Page does not exist</h2>
+        <p>Choose a menu item or return to Overview.</p>
+        <Link className="button" to="/">
+          Back to Overview
+        </Link>
+      </section>
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { pipelineStatus } from '../features/pipeline/testing';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -29,8 +29,7 @@ beforeEach(() => {
   savePreferences('user', 'ws', defaultPreferences());
 });
 
-const healthy = { status: 'UP', service: 'blueskypulse-backend' };
-const response = () => new Response(JSON.stringify(healthy));
+const response = () => new Response(JSON.stringify({}));
 const workspace = {
   id: 'ws',
   name: 'Demo',
@@ -45,7 +44,7 @@ const workspace = {
   ],
   pipeline: { id: 'pipeline', status: 'pending' },
 };
-function mockFetch(health: typeof fetch) {
+function mockFetch(otherRequests: typeof fetch) {
   vi.stubGlobal('fetch', (url: string, options: RequestInit) => {
     if (url.endsWith('/auth/me'))
       return Promise.resolve(
@@ -85,7 +84,7 @@ function mockFetch(health: typeof fetch) {
       return Promise.resolve(new Response(JSON.stringify(workspace)));
     if (url.endsWith('/pipeline/status'))
       return Promise.resolve(new Response(JSON.stringify(pipelineStatus())));
-    return health(url, options);
+    return otherRequests(url, options);
   });
 }
 function renderApp(path = '/') {
@@ -120,8 +119,6 @@ describe('foundation shell', () => {
     await screen.findByRole('heading', {
       name: 'Language source is not connected',
     });
-    await screen.findByText('Connected');
-    expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
   });
 
   it('AC-03 shows not found and offers a route home', async () => {
@@ -139,7 +136,6 @@ describe('foundation shell', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: /^Hello, / }),
     ).toBeVisible();
-    await screen.findByText('Connected');
   });
 
   it('AC-04 toggles the mobile navigation and closes it on selection', async () => {
@@ -151,48 +147,6 @@ describe('foundation shell', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(screen.getByRole('link', { name: /Languages/ }));
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await screen.findByText('Connected');
-  });
-
-  it('AC-05 shows loading, failure, then successful manual retry', async () => {
-    let rejectFirst!: (reason: Error) => void;
-    const fetch = vi
-      .fn()
-      .mockImplementationOnce(
-        () =>
-          new Promise((_resolve, reject) => {
-            rejectFirst = reject;
-          }),
-      )
-      .mockResolvedValueOnce(response());
-    mockFetch(fetch);
-    renderApp();
-    expect(await screen.findByText('Connecting')).toBeVisible();
-    await act(async () => rejectFirst(new Error('offline')));
-    expect(await screen.findByText('Disconnected')).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('Connected')).toBeVisible();
-    expect(fetch).toHaveBeenCalledTimes(2);
-  });
-
-  it('AC-05 cancels the in-flight request when unmounted', async () => {
-    let requestSignal: AbortSignal | undefined;
-    mockFetch(
-      vi.fn((_url: RequestInfo | URL, options?: RequestInit) => {
-        requestSignal = options?.signal as AbortSignal;
-        return new Promise<Response>((_resolve, reject) => {
-          requestSignal!.addEventListener(
-            'abort',
-            () => reject(new DOMException('Aborted', 'AbortError')),
-            { once: true },
-          );
-        });
-      }),
-    );
-    const view = renderApp();
-    await waitFor(() => expect(requestSignal).toBeDefined());
-    view.unmount();
-    expect(requestSignal!.aborted).toBe(true);
   });
 });
 
@@ -299,187 +253,76 @@ it('keeps preferences usable when catalogue 403 persists after a valid session',
   expect(catalogueRequests).toBe(1);
 });
 
-it('renders the top-posts source state at the protected posts route', async () => {
-  mockFetch(vi.fn().mockResolvedValue(response()));
-  renderApp('/posts');
-  expect(
-    await screen.findByRole('heading', {
-      name: 'Top posts source is not connected',
-    }),
-  ).toBeVisible();
-  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
-});
+it.each([
+  ['/posts', 'Top posts source is not connected'],
+  ['/authors', 'Author source is not connected'],
+  ['/hours', 'Activity coverage source is not connected'],
+])(
+  'renders the source state at the protected %s route',
+  async (path, heading) => {
+    mockFetch(vi.fn().mockResolvedValue(response()));
+    renderApp(path);
+    expect(await screen.findByRole('heading', { name: heading })).toBeVisible();
+  },
+);
 
-it('blocks the languages route before fetching language data when analytics permission is absent', async () => {
-  const requests: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string) => {
-      requests.push(url);
-      const restricted = {
-        ...workspace,
-        role: 'USER',
-        effective_permissions: ['workspace.read'],
-      };
-      if (url.endsWith('/auth/me'))
-        return new Response(
-          JSON.stringify({
-            user: {
-              id: 'user',
-              email: 'user@example.com',
-              display_name: 'User',
-            },
-            workspace: restricted,
-          }),
-        );
-      if (url.endsWith('/workspace'))
-        return new Response(JSON.stringify(restricted));
-      return response();
-    }),
-  );
-  renderApp('/languages');
-  expect(
-    await screen.findByRole('heading', { name: 'Access denied' }),
-  ).toBeVisible();
-  expect(requests.some((url) => url.includes('/analytics/languages/'))).toBe(
-    false,
-  );
-});
+it.each([
+  ['/languages', ['/analytics/languages/']],
+  ['/authors', ['/analytics/authors/']],
+  ['/hours', ['/analytics/activity-hours/']],
+  [
+    '/',
+    [
+      '/analytics/posts/',
+      '/analytics/authors/',
+      '/analytics/languages/',
+      '/analytics/br1/',
+    ],
+  ],
+])(
+  'blocks %s before fetching its APIs when analytics permission is absent',
+  async (path, blockedApis) => {
+    const requests: string[] = [];
+    const restricted = {
+      ...workspace,
+      role: 'USER',
+      effective_permissions: ['workspace.read'],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        requests.push(url);
+        if (url.endsWith('/auth/me'))
+          return new Response(
+            JSON.stringify({
+              user: {
+                id: 'user',
+                email: 'user@example.com',
+                display_name: 'User',
+              },
+              workspace: restricted,
+            }),
+          );
+        if (url.endsWith('/workspace'))
+          return new Response(JSON.stringify(restricted));
+        return response();
+      }),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByRole('heading', { name: 'Access denied' }),
+    ).toBeVisible();
+    expect(
+      requests.filter((url) => blockedApis.some((api) => url.includes(api))),
+    ).toEqual([]);
+  },
+);
 
-it('renders the Authors source state at the protected route', async () => {
-  mockFetch(vi.fn().mockResolvedValue(response()));
-  renderApp('/authors');
-  expect(
-    await screen.findByRole('heading', {
-      name: 'Author source is not connected',
-    }),
-  ).toBeVisible();
-  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
-});
-it('blocks Authors before fetching its API when analytics permission is absent', async () => {
-  const requests: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string) => {
-      requests.push(url);
-      const restricted = {
-        ...workspace,
-        role: 'USER',
-        effective_permissions: ['workspace.read'],
-      };
-      if (url.endsWith('/auth/me'))
-        return new Response(
-          JSON.stringify({
-            user: {
-              id: 'user',
-              email: 'user@example.com',
-              display_name: 'User',
-            },
-            workspace: restricted,
-          }),
-        );
-      if (url.endsWith('/workspace'))
-        return new Response(JSON.stringify(restricted));
-      return response();
-    }),
-  );
-  renderApp('/authors');
-  await screen.findByRole('heading', { name: 'Access denied' });
-  expect(requests.some((url) => url.includes('/analytics/authors/'))).toBe(
-    false,
-  );
-});
-
-it('renders the Activity hours source state at the protected route', async () => {
-  mockFetch(vi.fn().mockResolvedValue(response()));
-  renderApp('/hours');
-  expect(
-    await screen.findByRole('heading', {
-      name: 'Activity coverage source is not connected',
-    }),
-  ).toBeVisible();
-  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
-});
-it('blocks Activity hours before fetching its API when analytics permission is absent', async () => {
-  const requests: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string) => {
-      requests.push(url);
-      const restricted = {
-        ...workspace,
-        role: 'USER',
-        effective_permissions: ['workspace.read'],
-      };
-      if (url.endsWith('/auth/me'))
-        return new Response(
-          JSON.stringify({
-            user: {
-              id: 'user',
-              email: 'user@example.com',
-              display_name: 'User',
-            },
-            workspace: restricted,
-          }),
-        );
-      if (url.endsWith('/workspace'))
-        return new Response(JSON.stringify(restricted));
-      return response();
-    }),
-  );
-  renderApp('/hours');
-  await screen.findByRole('heading', { name: 'Access denied' });
-  expect(
-    requests.some((url) => url.includes('/analytics/activity-hours/')),
-  ).toBe(false);
-});
-
-it('blocks Overview before fetching its APIs when analytics permission is absent', async () => {
-  const requests: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string) => {
-      requests.push(url);
-      const restricted = {
-        ...workspace,
-        role: 'USER',
-        effective_permissions: ['workspace.read'],
-      };
-      if (url.endsWith('/auth/me'))
-        return new Response(
-          JSON.stringify({
-            user: {
-              id: 'user',
-              email: 'user@example.com',
-              display_name: 'User',
-            },
-            workspace: restricted,
-          }),
-        );
-      if (url.endsWith('/workspace'))
-        return new Response(JSON.stringify(restricted));
-      return response();
-    }),
-  );
-  renderApp('/');
-  await screen.findByRole('heading', { name: 'Access denied' });
-  expect(
-    requests.some(
-      (url) =>
-        url.includes('/analytics/posts/') ||
-        url.includes('/analytics/authors/') ||
-        url.includes('/analytics/languages/') ||
-        url.includes('/analytics/br1/'),
-    ),
-  ).toBe(false);
-});
-
-it('renders the protected Overview panels instead of the root placeholder', async () => {
+it('renders the protected Overview panels', async () => {
   mockFetch(vi.fn().mockResolvedValue(response()));
   renderApp('/');
   await screen.findByRole('heading', { name: 'Topic activity' });
   await screen.findByRole('heading', { name: 'Authors' });
-  expect(screen.queryByText('Coming soon')).not.toBeInTheDocument();
 });
 
 it('starts the content scroller at the top after navigating to another page', async () => {

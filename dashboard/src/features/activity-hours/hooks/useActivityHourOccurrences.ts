@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { Envelope, Meta } from '../../../types/analytics.types';
+import type { Envelope } from '../../../types/analytics.types';
 import { getActivityHourOccurrences } from '../api/activity-hours.api';
-import { assertActivityOccurrences } from '../lib/activity-hours-context';
 import type {
   HourQuery,
   HourCell,
@@ -10,12 +9,10 @@ import type {
 export function useActivityHourOccurrences({
   query,
   cell,
-  expectedMeta,
   reportError,
 }: {
   query: HourQuery;
   cell: HourCell;
-  expectedMeta: Meta;
   reportError: (error: unknown) => Promise<void>;
 }) {
   const [data, setData] = useState<Envelope<HourOccurrences> | null>(null),
@@ -33,7 +30,6 @@ export function useActivityHourOccurrences({
     )
       .then((response) => {
         if (controller.signal.aborted) return;
-        assertActivityOccurrences(response, expectedMeta, query, cell);
         setData(response);
       })
       .catch(async (failure) => {
@@ -43,6 +39,6 @@ export function useActivityHourOccurrences({
         }
       });
     return () => controller.abort();
-  }, [query, cell, expectedMeta, reportError, attempt]);
+  }, [query, cell, reportError, attempt]);
   return { data, error, retry: () => setAttempt((value) => value + 1) };
 }

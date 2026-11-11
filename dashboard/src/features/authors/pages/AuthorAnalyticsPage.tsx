@@ -116,7 +116,6 @@ export function AuthorAnalyticsPage() {
           key={selectedAuthor.author_did}
           query={model.applied}
           row={selectedAuthor}
-          expectedMeta={model.result.meta}
           reportError={model.reportError}
           onClose={() => setSelectedAuthor(null)}
         />

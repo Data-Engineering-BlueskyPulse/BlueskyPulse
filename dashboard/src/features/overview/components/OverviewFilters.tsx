@@ -8,10 +8,6 @@ export function OverviewFilters({
   error,
   canUseCurrent,
   focusErrors,
-  refreshEnabled,
-  canRefresh,
-  disabledReason,
-  onRefreshToggle,
   onChange,
   onApply,
 }: {
@@ -20,10 +16,6 @@ export function OverviewFilters({
   error: unknown;
   canUseCurrent: boolean;
   focusErrors: boolean;
-  refreshEnabled: boolean;
-  canRefresh: boolean;
-  disabledReason: string | null;
-  onRefreshToggle: (enabled: boolean) => void;
   onChange: (selection: OverviewSelection) => void;
   onApply: () => void;
 }) {
@@ -157,16 +149,6 @@ export function OverviewFilters({
         Edits stay draft until Apply. Panels use one applied window; focused
         pages open with their own time filters.
       </p>
-      <label className="overview-refresh">
-        <input
-          type="checkbox"
-          checked={refreshEnabled}
-          disabled={!canRefresh}
-          onChange={(event) => onRefreshToggle(event.target.checked)}
-        />
-        Refresh every 60 seconds
-      </label>
-      {disabledReason && <p className="empty-note">{disabledReason}</p>}
     </form>
   );
 }

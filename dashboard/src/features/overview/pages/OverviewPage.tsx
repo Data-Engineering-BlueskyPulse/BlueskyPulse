@@ -25,7 +25,6 @@ export function OverviewPage() {
   if (state.status !== 'authenticated' || !state.session.workspace) return null;
   return (
     <OverviewContent
-      key={`${state.session.user.id}:${state.session.workspace.id}`}
       workspaceId={state.session.workspace.id}
       permissions={state.session.workspace.effective_permissions}
       name={state.session.user.display_name}
@@ -199,10 +198,6 @@ function OverviewContent({
           error={filters.error}
           focusErrors={filters.focusErrors}
           canUseCurrent={topics.source.meta.source_mode === 'live'}
-          refreshEnabled={model.refreshEnabled}
-          canRefresh={model.refresh.canRefresh}
-          disabledReason={model.refresh.disabledReason}
-          onRefreshToggle={model.setRefreshEnabled}
           onChange={filters.changeDraft}
           onApply={filters.apply}
         />

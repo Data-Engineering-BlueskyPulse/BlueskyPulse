@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { PipelineStatus } from '../types/pipeline.types';
 
-export type PipelineStatusValue = {
+type PipelineStatusValue = {
   status: PipelineStatus | null;
   // The last request failed; `status` still holds the previous answer, if any.
   error: unknown;

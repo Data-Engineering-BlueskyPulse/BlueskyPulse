@@ -13,7 +13,7 @@ import { isBad, rank, stateLabel } from '../lib/states';
 import type { PipelineStatus } from '../types/pipeline.types';
 import { PipelineStatusContext } from '../hooks/pipeline-context';
 
-export const POLL_MS = 30000;
+const POLL_MS = 30000;
 
 // One poll for the whole app, paused while the tab is hidden. Toasts report a change for the
 // worse and the way back to healthy, never the first reading.

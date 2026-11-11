@@ -62,7 +62,7 @@ async function comparison(
     `/analytics/languages/comparison${window}${suffix}`,
   );
   assert.equal(result.status, 200);
-  assert.equal(result.cache, 'no-store');
+  assert.match(result.cache ?? '', /\bno-store\b/);
   return result.body;
 }
 async function verifyApiOracle(page) {

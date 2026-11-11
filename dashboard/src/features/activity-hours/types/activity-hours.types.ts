@@ -43,7 +43,7 @@ export type HourCell = {
   avg_posts_per_occurrence: number | null;
   avg_interactions_per_occurrence: number | null;
 };
-export type HourCoverage = {
+type HourCoverage = {
   covered_hours: number;
   partial_hours: number;
   unknown_hours: number;

@@ -5,7 +5,6 @@ import { normalizeTimezone } from '../../preferences/lib/timezone';
 import { ApiError } from '../../../lib/http';
 import type { Envelope } from '../../../types/analytics.types';
 import * as api from '../api/author-analytics.api';
-import { assertAuthorRankingContext } from '../lib/author-context';
 import type {
   AuthorCatalogue,
   AuthorRanking,
@@ -14,11 +13,7 @@ import type {
 } from '../types/author-analytics.types';
 import { useFollowLatestData } from '../../pipeline/hooks/useFollowLatestData';
 export function useAuthorRanking(parameters: URLSearchParams) {
-  const { refresh, state } = useAuth();
-  const accountKey =
-    state.status === 'authenticated'
-      ? `${state.session.user.id}:${state.workspace?.id}`
-      : state.status;
+  const { refresh } = useAuth();
   const preferredTimezone = useRef(
     useViewingPreferences()?.preferences?.timezone,
   );
@@ -78,10 +73,6 @@ export function useAuthorRanking(parameters: URLSearchParams) {
           controller.signal,
         );
         if (controller.signal.aborted) return;
-        assertAuthorRankingContext(response, {
-          meta: source.meta,
-          query: normalized,
-        });
         setApplied(normalized);
         setResult(response);
       } catch (failure) {
@@ -130,7 +121,7 @@ export function useAuthorRanking(parameters: URLSearchParams) {
       sourceRequest.current?.abort();
       rankingRequest.current?.abort();
     };
-  }, [reloadSource, accountKey]);
+  }, [reloadSource]);
   useEffect(() => {
     if (!source?.data.defaults || !catalogue) return;
     const shouldApply = !hasInitializedSelection.current;

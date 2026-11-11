@@ -2,7 +2,7 @@ import { actionDescription, actionGroups, actionLabel } from './action-labels';
 import type { ActionInfo } from '../types/collaboration.types';
 
 export type PermissionGroup = { title: string; codes: string[] };
-export type GroupSummary = {
+type GroupSummary = {
   title: string;
   codes: string[];
   enabled: number;

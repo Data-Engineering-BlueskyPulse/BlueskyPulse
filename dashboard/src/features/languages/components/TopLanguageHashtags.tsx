@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
-import type { Meta } from '../../../types/analytics.types';
 import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { Select } from '../../../components/shared/Select';
-import { matchesAppliedLanguageContext } from '../lib/language-context';
 import { getLanguageHashtags } from '../api/language-analytics.api';
 import {
   languageName,
@@ -18,10 +16,8 @@ export function TopLanguageHashtags({
   query,
   languages,
   reportError,
-  expectedMeta,
 }: {
   query: LanguageQuery;
-  expectedMeta: Meta;
   languages: LanguageCatalogue['languages'];
   reportError: (failure: unknown) => Promise<void>;
 }) {
@@ -41,18 +37,7 @@ export function TopLanguageHashtags({
     void getLanguageHashtags(query, lang, topN, controller.signal)
       .then((response) => {
         if (controller.signal.aborted) return;
-        const { data } = response;
-        if (
-          data.lang !== lang ||
-          !matchesAppliedLanguageContext(response, {
-            meta: expectedMeta,
-            query,
-          })
-        )
-          throw new Error(
-            'Hashtag results must match the applied language and window. Retry the request.',
-          );
-        setResult(data);
+        setResult(response.data);
       })
       .catch(async (failure) => {
         if (!controller.signal.aborted) {
@@ -64,7 +49,7 @@ export function TopLanguageHashtags({
         if (!controller.signal.aborted) setIsLoading(false);
       });
     return () => controller.abort();
-  }, [query, lang, topN, retry, reportError, expectedMeta]);
+  }, [query, lang, topN, retry, reportError]);
   return (
     <section className="analytics-panel">
       <h2>Top hashtags</h2>

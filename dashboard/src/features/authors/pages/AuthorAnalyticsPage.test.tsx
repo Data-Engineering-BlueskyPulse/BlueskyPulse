@@ -271,33 +271,6 @@ it('discards an old ranking after a later Apply', async () => {
     screen.getByRole('table', { name: 'Author rankings' }),
   ).not.toHaveTextContent('999');
 });
-it.each(['topic', 'metric', 'source'])(
-  'rejects mismatched ranking %s context',
-  async (mismatch) => {
-    mockSource((url) => {
-      if (!url.includes('/ranking?')) return undefined;
-      const query = new URL(url, 'http://test').searchParams;
-      return Promise.resolve(
-        envelope(
-          {
-            topic_id: mismatch === 'topic' ? 'news' : 'tech',
-            metric:
-              mismatch === 'metric' ? 'new_post_count' : 'interaction_count',
-            top_n: 10,
-            items: rows,
-          },
-          query,
-          mismatch === 'source' ? { fixture_id: 'wrong' } : {},
-        ),
-      );
-    });
-    show();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /applied topic and window/,
-    );
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  },
-);
 it('links API validation to the first invalid field', async () => {
   mockSource((url) =>
     url.includes('/ranking?')
@@ -367,58 +340,4 @@ it('accepts equivalent timestamp precision and keeps 503 retry on the edited dra
     '2026-11-01T00:30:00Z',
   );
   expect(requests.filter((url) => url.includes('/ranking?'))).toHaveLength(2);
-});
-it('discards a pending request when the authenticated account changes', async () => {
-  let resolveOld: ((response: Response) => void) | undefined;
-  let oldQuery: URLSearchParams | undefined;
-  let count = 0;
-  mockSource((url) => {
-    if (!url.includes('/ranking?') || count++ > 0) return undefined;
-    oldQuery = new URL(url, 'http://test').searchParams;
-    return new Promise((resolve) => {
-      resolveOld = resolve;
-    });
-  });
-  function account(id: string): AuthContextValue {
-    return {
-      ...auth,
-      state: {
-        status: 'authenticated',
-        session: {
-          user: { id, email: `${id}@example.com`, display_name: id },
-          workspace: null,
-        },
-        workspace: null,
-      },
-    };
-  }
-  function application(id: string) {
-    return (
-      <AuthContext.Provider value={account(id)}>
-        <MemoryRouter>
-          <AuthorAnalyticsPage />
-        </MemoryRouter>
-      </AuthContext.Provider>
-    );
-  }
-  const view = render(application('first'));
-  await waitFor(() => expect(resolveOld).toBeDefined());
-  view.rerender(application('second'));
-  await screen.findByRole('table', { name: 'Author rankings' });
-  await act(async () =>
-    resolveOld!(
-      envelope(
-        {
-          topic_id: 'tech',
-          metric: 'interaction_count',
-          top_n: 10,
-          items: [{ ...rows[0], interaction_count: 999 }],
-        },
-        oldQuery,
-      ),
-    ),
-  );
-  expect(
-    screen.getByRole('table', { name: 'Author rankings' }),
-  ).not.toHaveTextContent('999');
 });

@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -13,10 +14,15 @@ import {
   languageProvider,
   authorProvider,
 } from '../api/overview.api';
-import type { OverviewContext } from '../types/overview.types';
+import type {
+  OverviewContext,
+  OverviewSelection,
+} from '../types/overview.types';
 import { SourceWorkspaceError, useOverviewPanel } from './useOverviewPanel';
 import { useOverviewFilters } from './useOverviewFilters';
-import { useOverviewRefresh } from './useOverviewRefresh';
+import { getTopicAnalyticsMeta } from '../../topics/api/topic-activity.api';
+import { useFollowLatestData } from '../../pipeline/hooks/useFollowLatestData';
+import { usePipelineStatus } from '../../pipeline/hooks/pipeline-context';
 export function useOverviewDashboard({
   workspaceId,
   preferences,
@@ -31,7 +37,6 @@ export function useOverviewDashboard({
   refreshAuth: () => Promise<void>;
 }) {
   const [context, setContext] = useState<OverviewContext | null>(null);
-  const [refreshEnabled, setRefreshEnabled] = useState(false);
   const pendingAuth = useRef<Promise<void> | null>(null);
   const primaryIdentity = useRef<string | null>(null);
   const focusedErrorGeneration = useRef(-1);
@@ -89,7 +94,6 @@ export function useOverviewDashboard({
       retryPostsSource();
       retryLanguageSource();
       retryAuthorSource();
-      setRefreshEnabled(false);
     }
   }, [
     topics.source,
@@ -101,20 +105,35 @@ export function useOverviewDashboard({
     retryAuthorSource,
   ]);
   const panels = [topics, posts, languages, authors];
-  const isRefreshing = panels.some(
+  const isLoadingPanels = panels.some(
     (panel) =>
       panel.state.status === 'loadingSource' ||
       panel.state.status === 'loadingData',
   );
-  const hasRefreshablePanels = panels.some((panel) => panel.hasRefreshableData);
-  const refresh = useOverviewRefresh({
-    context,
-    source: topics.source,
-    enabled: refreshEnabled,
-    isRefreshing,
-    hasRefreshablePanels,
-    onRefresh: filters.refresh,
+  const latestTopicWindow = useMemo(
+    () =>
+      topics.source && {
+        meta: topics.source.meta,
+        data: {
+          available: topics.source.available,
+          defaults: topics.source.available
+            ? topics.source.options.defaults
+            : null,
+        },
+      },
+    [topics.source],
+  );
+  // A fixed window follows the topic source's latest window like the other pages do.
+  useFollowLatestData<OverviewSelection>({
+    source: latestTopicWindow,
+    draft: filters.draft,
+    applied: context?.range === 'custom' ? context : null,
+    isBusy: isLoadingPanels,
+    fetchMeta: getTopicAnalyticsMeta,
+    changeDraft: filters.changeDraft,
+    apply: filters.followLatestWindow,
   });
+  useMoveCurrentWindowOnNewData(filters.moveCurrentWindowToNow);
   useEffect(() => {
     if (
       context?.origin !== 'apply' ||
@@ -153,11 +172,19 @@ export function useOverviewDashboard({
     languages,
     authors,
     filters,
-    refresh,
-    refreshEnabled,
-    setRefreshEnabled,
-    isRefreshing,
   };
+}
+
+// "Current 24 hours" ends now, so it moves to the present whenever stored data advances.
+function useMoveCurrentWindowOnNewData(moveCurrentWindowToNow: () => void) {
+  const dataThrough = usePipelineStatus().status?.data_through ?? null;
+  const seenDataThrough = useRef(dataThrough);
+  useEffect(() => {
+    const before = seenDataThrough.current;
+    seenDataThrough.current = dataThrough;
+    if (before !== null && dataThrough !== null && before !== dataThrough)
+      moveCurrentWindowToNow();
+  }, [dataThrough, moveCurrentWindowToNow]);
 }
 
 const overviewFieldForApiField = new Map([

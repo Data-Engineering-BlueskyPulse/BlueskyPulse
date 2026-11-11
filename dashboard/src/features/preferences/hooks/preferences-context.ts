@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { ViewingPreferences } from '../types/preferences.types';
 
-export type PreferencesContextValue = {
+type PreferencesContextValue = {
   preferences: ViewingPreferences | null;
   persistent: boolean;
   save: (preferences: ViewingPreferences) => void;

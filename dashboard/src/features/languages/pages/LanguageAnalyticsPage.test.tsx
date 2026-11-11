@@ -281,22 +281,6 @@ it.each([401, 403, 503])(
     expect(refresh).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
   },
 );
-it('rejects comparison and timeline from different source snapshots', async () => {
-  mockSource((url) =>
-    url.includes('/comparison?')
-      ? Promise.resolve(
-          envelope(comparison, new URL(url, 'http://test').searchParams, {
-            fixture_id: 'wrong',
-          }),
-        )
-      : undefined,
-  );
-  show();
-  expect(await screen.findByRole('alert')).toHaveTextContent(
-    /same source and window/,
-  );
-  expect(screen.queryByRole('table')).not.toBeInTheDocument();
-});
 it('discards an older comparison after a newer Apply', async () => {
   let resolveOld: ((value: Response) => void) | undefined;
   let count = 0;
@@ -378,71 +362,6 @@ it('accepts equivalent UTC timestamps with normalized fractional precision', asy
   ).toBeVisible();
 });
 
-it.each(['scope', 'comparison-language', 'timeline-language'])(
-  'rejects results for the wrong %s instead of relabeling them',
-  async (mismatch) => {
-    mockSource((url) => {
-      const query = new URL(url, 'http://test').searchParams;
-      if (mismatch === 'scope' && url.includes('/comparison?'))
-        return Promise.resolve(
-          envelope(
-            { ...comparison, scope: { kind: 'topic', label: 'tech' } },
-            query,
-          ),
-        );
-      if (mismatch === 'comparison-language' && url.includes('/comparison?'))
-        return Promise.resolve(
-          envelope({ ...comparison, rows: [{ ...row, lang: 'vi' }] }, query),
-        );
-      if (mismatch === 'timeline-language' && url.includes('/series?'))
-        return Promise.resolve(
-          envelope(
-            { scope: comparison.scope, series: [{ lang: 'vi', buckets: [] }] },
-            query,
-          ),
-        );
-      return undefined;
-    });
-    show();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      /same source and window|selected languages/,
-    );
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  },
-);
-it('rejects a hashtag response for a different applied language', async () => {
-  mockSource((url) =>
-    url.includes('/top-hashtags?')
-      ? Promise.resolve(
-          envelope(
-            {
-              scope: comparison.scope,
-              lang: 'vi',
-              top_hashtags: [{ hashtag: 'wrong', active_post_count: 99 }],
-              top_hashtags_status: 'ready',
-            },
-            new URL(url, 'http://test').searchParams,
-          ),
-        )
-      : undefined,
-  );
-  show();
-  await screen.findByRole('table', { name: 'Language metrics' });
-  await chooseOption(
-    userEvent,
-    screen.getByRole('combobox', { name: 'Hashtag language' }),
-    'English',
-  );
-  await waitFor(() =>
-    expect(screen.getAllByRole('alert')[0]).toHaveTextContent(
-      /applied language and window/,
-    ),
-  );
-  expect(
-    screen.queryByRole('table', { name: 'Top language hashtags' }),
-  ).not.toBeInTheDocument();
-});
-
 it('discards a delayed hashtag response after changing the applied window', async () => {
   let resolveOld: ((value: Response) => void) | undefined;
   let oldQuery: URLSearchParams | undefined;
@@ -506,59 +425,6 @@ it('retries a 503 without resetting the draft window', async () => {
   expect(screen.getByLabelText('From (UTC)')).toHaveValue(
     '2026-11-01T00:30:00Z',
   );
-});
-
-it('aborts old account requests when the authenticated account changes', async () => {
-  let resolveOld: ((value: Response) => void) | undefined;
-  let oldQuery: URLSearchParams | undefined;
-  let count = 0;
-  mockSource((url) => {
-    if (!url.includes('/comparison?') || count++ > 0) return undefined;
-    oldQuery = new URL(url, 'http://test').searchParams;
-    return new Promise((resolve) => {
-      resolveOld = resolve;
-    });
-  });
-  function account(id: string): AuthContextValue {
-    return {
-      ...auth,
-      state: {
-        status: 'authenticated',
-        session: {
-          user: { id, email: `${id}@example.com`, display_name: id },
-          workspace: null,
-        },
-        workspace: null,
-      },
-    };
-  }
-  function application(id: string) {
-    return (
-      <AuthContext.Provider value={account(id)}>
-        <MemoryRouter>
-          <LanguageAnalyticsPage />
-        </MemoryRouter>
-      </AuthContext.Provider>
-    );
-  }
-  const view = render(application('first'));
-  await waitFor(() => expect(resolveOld).toBeDefined());
-  view.rerender(application('second'));
-  await screen.findByRole('table', { name: 'Language metrics' });
-  await act(async () =>
-    resolveOld!(
-      envelope(
-        {
-          ...comparisonFor(oldQuery!),
-          rows: [{ ...row, interaction_count: 999 }],
-        },
-        oldQuery,
-      ),
-    ),
-  );
-  expect(
-    screen.getByRole('table', { name: 'Language metrics' }),
-  ).not.toHaveTextContent('999');
 });
 
 it('limits selection to five languages and keeps draft changes pending Apply', async () => {

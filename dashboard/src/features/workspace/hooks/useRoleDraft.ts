@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { sameSet } from '../lib/permission-groups';
 import type { RoleDetail } from '../types/collaboration.types';
 
-export type RoleDraft = {
+type RoleDraft = {
   name: string;
   description: string;
   permissions: Set<string>;
   memberIds: string[];
 };
 
-export const draftFromDetail = (detail: RoleDetail | null): RoleDraft => ({
+const draftFromDetail = (detail: RoleDetail | null): RoleDraft => ({
   name: detail?.name ?? '',
   description: detail?.description ?? '',
   permissions: new Set(detail?.permissions ?? []),
