@@ -1,16 +1,16 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Data Collector
 
-**Phiên bản:** 1.0.2
+**Phiên bản:** 1.0.3
 
-**Ngày cập nhật:** 2026-11-10
+**Ngày cập nhật:** 2026-11-12
 
 **Tác giả:** Nhóm BlueskyPulse
 
-**Trạng thái:** Mô tả implementation hiện tại của `collector/` (đối chiếu commit `2c9eafe`) kèm các hạn chế đã biết ở [mục K](#k-hạn-chế-đã-biết-và-đề-xuất-cải-tiến).
+**Trạng thái:** Mô tả implementation hiện tại của `collector/` (đối chiếu commit `6ab176a`) kèm các hạn chế đã biết ở [mục K](#k-hạn-chế-đã-biết-và-đề-xuất-cải-tiến).
 
 Tài liệu [02 — Thu thập và tiếp nhận dữ liệu](02_ingestion_vi.md) trả lời câu hỏi **lấy dữ liệu gì và vì sao**. Tài liệu này trả lời câu hỏi **collector lấy và bàn giao dữ liệu đó như thế nào**: các thành phần, control plane trên PostgreSQL, hai luồng realtime và backfill, hợp đồng dữ liệu ghi vào Kafka, cách xử lý lỗi, cách vận hành và các hạn chế đã biết.
 
-Lệnh chạy từng bước nằm trong [collector/README.md](../collector/README.md); hạ tầng Docker và bản sao lưu raw vào MinIO nằm trong [infra/README.md](../infra/README.md). Khi README và mã nguồn mô tả khác nhau, tài liệu này theo **mã nguồn** và ghi lại điểm khác biệt ở [mục K](#k-hạn-chế-đã-biết-và-đề-xuất-cải-tiến).
+Lệnh chạy từng bước nằm trong [collector/README.md](../collector/README.md); hạ tầng Docker Compose (các profile `init`, `tools`, `pipeline`) nằm trong [infra/README.md](../infra/README.md). Collector dừng ở Kafka; hệ thống **không** dùng MinIO hay Kafka Connect, lớp raw Bronze do processing ghi (xem [F.6](#f6-bàn-giao-cho-processing)). Khi README và mã nguồn mô tả khác nhau, tài liệu này theo **mã nguồn** và ghi lại điểm khác biệt ở [mục K](#k-hạn-chế-đã-biết-và-đề-xuất-cải-tiến).
 
 ## Mục lục
 
@@ -35,6 +35,7 @@ Lệnh chạy từng bước nằm trong [collector/README.md](../collector/READ
 | 1.0.0 | 2026-10-30 | Nhóm BlueskyPulse | Tổng hợp thiết kế collector từ mã nguồn: kiến trúc, control plane, realtime, backfill, hợp đồng Kafka, lỗi/retry, vận hành, kiểm thử và danh sách hạn chế. |
 | 1.0.1 | 2026-10-30 | Nhóm BlueskyPulse | Sắp lại sơ đồ thành phần theo chiều đọc từ trên xuống: hai nhánh realtime và backfill song song, hội tụ tại Kafka. |
 | 1.0.2 | 2026-11-10 | Nhóm BlueskyPulse | Đồng bộ với mã tại `2c9eafe`: service Compose profile `collector`, staging `.part` (một phần), làm rõ poll job so với `LISTEN/NOTIFY` chưa triển khai. |
+| 1.0.3 | 2026-11-12 | Nhóm BlueskyPulse | Đồng bộ với mã tại `6ab176a`: bỏ MinIO/Kafka Connect (Bronze do processing ghi Parquet), retention Kafka 7 ngày, service `collector` (profile `tools`) và `collector-worker` (profile `pipeline`), realtime flush theo thời gian 1 giây và kiểm tra `desired_state` không phụ thuộc sự kiện, xử lý SIGTERM, backend đọc bảng `job`, L4 đã có ở processing, test mới, sửa link hỏng. |
 
 ## A. Mục tiêu, phạm vi và thuật ngữ
 
@@ -54,10 +55,9 @@ Lệnh chạy từng bước nằm trong [collector/README.md](../collector/READ
 |---|---|
 | Chuẩn hóa, khử trùng, liên kết bài–tương tác | Spark, xem [03](03_processing_vi.md). |
 | Tổng hợp số liệu nghiệp vụ | ClickHouse, xem [04](04_serving_vi.md). |
-| Sao lưu raw (Bronze) vào MinIO | Kafka Connect S3 sink, xem [infra/README.md](../infra/README.md). |
-| Bổ sung metadata bài đích qua AppView (luồng L4) | Đã thiết kế ở [02 mục B.3](02_ingestion_vi.md#b3-l4--bổ-sung-bài-đích-trước-khi-nạp-tương-tác), **chưa có mã**. |
-| HTTP API điều khiển, giao diện quản trị | Chưa có. CLI và bảng PostgreSQL là giao diện duy nhất. |
-| Chạy worker trong Docker Compose | `infra/docker-compose.yml` có service `collector` (profile `collector`): build từ `collector/Dockerfile`, lệnh mặc định `sleep infinity` để dev/exec; **không** tự chạy `worker run`. Luồng vận hành chính vẫn là worker trên host. Trong container dùng `KAFKA_BOOTSTRAP=kafka:9092` và `POSTGRES_DSN` trỏ `postgres:5432`. |
+| Lưu raw (Bronze) | Processing (Spark) đọc topic live và ghi Parquet cục bộ dưới `processing/data/bronze/jetstream/`, xem [F.6](#f6-bàn-giao-cho-processing) và [03](03_processing_vi.md). Không dùng MinIO hay Kafka Connect. |
+| Bổ sung metadata bài đích qua AppView (luồng L4) | Processing gọi AppView `app.bsky.feed.getPosts` (tối đa 25 URI một request), cache metadata bài trong Hazelcast và ghi tương tác đã bổ sung vào topic `bsky.enriched.interactions`. Collector không tham gia. Thiết kế nghiệp vụ ở [02 mục B.3](02_ingestion_vi.md#b3-l4--bổ-sung-bài-đích-trước-khi-nạp-tương-tác). |
+| HTTP API điều khiển, giao diện quản trị | Collector không có HTTP API. Backend Spring Boot chỉ **đọc** bảng `job` (job realtime, `lease_expires_at`, `last_error`) để trả `GET /api/v1/pipeline/status`; tạo, dừng, chạy lại job vẫn qua CLI hoặc ghi thẳng bảng. |
 
 ### A.3. Thuật ngữ
 
@@ -112,7 +112,7 @@ flowchart TB
     end
     subgraph Out["Bàn giao"]
         direction TB
-        KAFKA[("Kafka<br/>live · backfill · dlq")] --> CONN["Kafka Connect<br/>S3 sink"] --> MINIO[("MinIO Bronze<br/>gzip JSONL theo giờ")]
+        KAFKA[("Kafka<br/>live · backfill · dlq")] -->|chỉ topic live| PROC["Processing Spark<br/>stream"] --> BRONZE[("Bronze Parquet<br/>processing/data/bronze")]
     end
     CLI --> PG
     UI -.-> PG
@@ -125,7 +125,7 @@ flowchart TB
     class CLI,UI iface
     class SCH,RT,BF,PUB internal
     class WS,HTTP actor
-    class PG,KAFKA,CONN,MINIO store
+    class PG,KAFKA,PROC,BRONZE store
     style Control fill:#FBE7C1,stroke:#595959,color:#222222
     style Plane fill:#DCEBFC,stroke:#595959,color:#222222
     style Worker fill:#D8F8F1,stroke:#595959,color:#222222
@@ -137,7 +137,7 @@ flowchart TB
 
 </div>
 
-Đọc từ trên xuống. CLI hoặc UI chỉ ghi job vào PostgreSQL. Scheduler trong worker nhận job và chạy một trong hai nhánh đặt cạnh nhau: realtime đọc WebSocket, backfill đọc HTTP archive (Jetstream chuyển tiếp sang CDN). Hai nhánh hội tụ ở KafkaPublisher rồi ghi vào Kafka. Collector không gọi Kafka Connect hay MinIO; hai thành phần đó đọc Kafka độc lập. Mũi tên đứt nét là đường chưa có trong mã hiện tại.
+Đọc từ trên xuống. CLI hoặc UI chỉ ghi job vào PostgreSQL. Scheduler trong worker nhận job và chạy một trong hai nhánh đặt cạnh nhau: realtime đọc WebSocket, backfill đọc HTTP archive (Jetstream chuyển tiếp sang CDN). Hai nhánh hội tụ ở KafkaPublisher rồi ghi vào Kafka. Collector dừng ở Kafka: processing đọc topic `bsky.raw.jetstream.live` độc lập và tự lưu Bronze; hiện chưa có thành phần nào đọc topic `backfill` và `dlq`. Mũi tên đứt nét là đường chưa có trong mã hiện tại (backend hiện chỉ đọc bảng `job` để báo trạng thái, không ghi).
 
 ### B.2. Mô hình xử lý trong một worker
 
@@ -147,18 +147,19 @@ flowchart TB
 - Một task nền gửi heartbeat mỗi 15 giây: cập nhật `worker.heartbeat_at` và gia hạn lease của mọi job đang chạy.
 - Toàn bộ worker dùng chung **một** `KafkaPublisher` (một `confluent_kafka.Producer` chạy trong một thread executor) và **một** connection pool PostgreSQL (1–10 kết nối).
 - Một job backfill xử lý các task của nó **tuần tự**. Song song chỉ xảy ra giữa các job khác nhau, hoặc giữa các worker khác nhau.
+- `worker run` đăng ký handler SIGTERM (tín hiệu Docker gửi khi `stop`) để hủy task chính, giống Ctrl+C. Scheduler khi đó dừng heartbeat, hủy mọi runner, chờ chúng dọn dẹp rồi đóng producer và connection pool (hành vi của từng runner ở D.7 và G.2).
 
 ### B.3. Bản đồ mã nguồn
 
 | Module | Trách nhiệm |
 |---|---|
-| `cli.py` | Lệnh Typer: `db migrate`, `job *`, `worker run`, `jss`. Kiểm tra tham số trước khi ghi job. |
+| `cli.py` | Lệnh Typer: `db migrate`, `job *`, `worker run`, `jss`. Kiểm tra tham số trước khi ghi job; `worker run` chuyển SIGTERM thành hủy task để worker dọn dẹp như khi Ctrl+C. |
 | `config.py` | `Settings` (pydantic-settings) đọc file `.env` ở gốc repo, kể cả khi chạy từ `collector/`. |
 | `logging_setup.py` | structlog: hiển thị dạng console khi chạy trong terminal, dạng JSON khi không có TTY. |
 | `jobs/params.py` | `validate_params`: luật kiểm tra `job.params`, dùng chung cho CLI và UI tương lai. |
 | `jobs/repository.py` | `JobRepository`: toàn bộ truy vấn SQL (job, task, rate_limit, worker, job_log) và chạy migration. |
 | `jobs/scheduler.py` | `Scheduler`: claim job (poll), giới hạn concurrency, heartbeat, tạo runner theo `job_type`; `LISTEN/NOTIFY` chưa triển khai. |
-| `jobs/realtime.py` | `RealtimeRunner`: WebSocket → lọc operation → envelope → Kafka, lưu cursor. |
+| `jobs/realtime.py` | `RealtimeRunner`: WebSocket → lọc operation → envelope → Kafka theo batch (đủ 50 hoặc mỗi 1 giây), lưu cursor. |
 | `jobs/backfill.py` | `BackfillRunner`: lập kế hoạch → tạo task → tải → giải mã → lọc → Kafka. |
 | `jetstream/ws.py` | `JetstreamWsClient`: kết nối WebSocket, tự kết nối lại, xử lý frame lỗi. |
 | `jetstream/http_api.py` | `JetstreamHttpClient`: bốn endpoint archive, phân loại lỗi HTTP, retry 5xx/mạng. |
@@ -174,16 +175,23 @@ Thư viện chính: `websockets`, `httpx`, `confluent-kafka`, `psycopg` 3 (kèm 
 
 ### B.4. Triển khai cục bộ
 
-| Thành phần | Chạy ở đâu | Địa chỉ worker dùng |
-|---|---|---|
-| PostgreSQL 16 | Docker (`infra/docker-compose.yml`) | `localhost:5432`, database `bluesky` |
-| Kafka 3.8 (KRaft, một broker) | Docker | `localhost:9094` (listener `EXTERNAL`) |
-| Kafka UI | Docker | http://localhost:8080 |
-| Kafka Connect, MinIO | Docker | Collector không gọi trực tiếp |
-| Collector (dev) | Docker, profile `collector` (`docker compose --profile collector up`) | `kafka:9092`, `postgres:5432`; mount `collector/src`, `data/staging`; chạy `worker run` thủ công trong container |
-| Worker (mặc định) | Host, trong virtualenv | — |
+Mọi service nằm trong `infra/docker-compose.yml`. Bảng chỉ liệt kê phần collector dùng; ClickHouse, Hazelcast và các service `processing*` trong cùng file phục vụ processing.
 
-Kafka có hai listener: `kafka:9092` cho container và `localhost:9094` cho tiến trình trên host. Worker trên host phải dùng `9094`; nếu dùng `localhost:9092`, broker trả về địa chỉ `kafka:9092` mà host không phân giải được. Giá trị mặc định trong `config.py` là `localhost:9092`, vì vậy `.env` trên host bắt buộc phải đặt `KAFKA_BOOTSTRAP=localhost:9094`. Service `collector` trong Compose đã set `KAFKA_BOOTSTRAP=kafka:9092`.
+| Thành phần | Service, profile | Địa chỉ worker dùng |
+|---|---|---|
+| PostgreSQL 16 | `postgres`, mặc định | Host: `localhost:5432`; container: `postgres:5432`. Database `bluesky`. |
+| Kafka 3.8 (KRaft, một broker) | `kafka`, mặc định | Host: `localhost:9094` (listener `EXTERNAL`); container: `kafka:9092`. |
+| Tạo topic | `kafka-init`, profile `init`, chạy một lần | — |
+| Kafka UI | `kafka-ui`, profile `tools` | http://localhost:8080 |
+| Collector shell | `collector`, profile `tools` | `kafka:9092`, `postgres:5432`. Lệnh `sleep infinity`; chạy CLI qua `exec collector bluesky-collector …` hoặc `run --rm --no-deps collector bluesky-collector …`. |
+| Collector worker nền | `collector-worker`, profile `pipeline` | `kafka:9092`, `postgres:5432`. Tự chạy `worker run --types realtime --concurrency 1`, `restart: unless-stopped`. |
+| Worker trên host | Virtualenv trong `collector/` | `localhost:9094`, `localhost:5432` |
+
+Hai service collector dùng chung image `blueskypulse-collector:local` build từ `collector/Dockerfile` (Python 3.11). Dockerfile có `ENTRYPOINT ["bluesky-collector"]` và `CMD ["worker", "run"]`, nhưng Compose ghi đè `entrypoint: []` nên lệnh phải ghi đầy đủ `bluesky-collector …`. Service chạy với `init: true` và `stop_grace_period: 45s`: `docker compose stop` gửi SIGTERM rồi chờ tối đa 45 giây trước khi SIGKILL. Mount: `collector/src` → `/app/src`, `collector/migrations` → `/app/migrations` (chỉ đọc), `collector/data` → `/app/data`; vì `WORKDIR` là `/app`, `STAGING_DIR` mặc định trở thành `/app/data/staging`. `infra/up.sh --with-pipeline` khởi động hạ tầng, profile `tools`, rồi lần lượt processing stream, sink và `collector-worker`.
+
+`collector-worker` chỉ nhận job `realtime`. Job backfill (kể cả gap-fill do `CursorTooOld` sinh ra) cần một worker khác có `--types backfill`. Compose chỉ truyền `KAFKA_BOOTSTRAP`, `POSTGRES_DSN` và `JETSTREAM_HOST` vào container, còn `.env` không được mount hay copy vào image, nên container không có `JETSTREAM_API_KEY` và backfill chạy trong container sẽ thất bại với `auth_error` (xem K mục 29). Hiện nên chạy worker backfill trên host.
+
+Kafka có hai listener: `kafka:9092` cho container và `localhost:9094` cho tiến trình trên host. Worker trên host phải dùng `9094`; nếu dùng `localhost:9092`, broker trả về địa chỉ `kafka:9092` mà host không phân giải được. Giá trị mặc định trong `config.py` là `localhost:9092`, vì vậy `.env` trên host phải đặt `KAFKA_BOOTSTRAP=localhost:9094` (`.env.example` đã đặt sẵn). Hai service collector trong Compose tự đặt `KAFKA_BOOTSTRAP=kafka:9092` và `POSTGRES_DSN` trỏ `postgres:5432`, không đọc giá trị host trong `.env`.
 
 ## C. Control plane trên PostgreSQL
 
@@ -387,16 +395,22 @@ sequenceDiagram
     end
     Runner->>WsClient: Mở kết nối với bộ lọc và cursor
     WsClient->>Jetstream: wss://host/xrpc/...subscribeEvents?collections&dids&kinds&cursor
-    loop Mỗi frame
-        Jetstream-->>WsClient: Frame JSON
-        WsClient-->>Runner: Message dict hoặc CursorTooOldEvent
-        Runner->>Runner: Lọc operation, dựng envelope
-        opt Đủ 50 envelope
-            Runner->>Kafka: Produce batch + flush, chờ ack
+    loop Mỗi vòng, chờ frame tối đa 1 giây
+        opt Có frame
+            Jetstream-->>WsClient: Frame JSON
+            WsClient-->>Runner: Message dict hoặc CursorTooOldEvent
+            Runner->>Runner: Lọc operation, dựng envelope
+            opt Đủ 50 envelope
+                Runner->>Kafka: Produce batch + flush, chờ ack
+            end
+            opt Đã thấy 100 sự kiện từ checkpoint trước
+                Runner->>Kafka: Flush batch còn lại
+                Runner->>Postgres: UPDATE job.cursor_seq = seq cuối đã thấy
+            end
         end
-        opt Đã thấy 100 sự kiện từ checkpoint trước
+        opt Đã qua 1 giây từ lần flush theo thời gian trước
             Runner->>Kafka: Flush batch còn lại
-            Runner->>Postgres: UPDATE job.cursor_seq = seq cuối đã thấy
+            Runner->>Postgres: UPDATE job.cursor_seq nếu có sự kiện mới
         end
         opt Đã qua 30 giây
             Runner->>Postgres: Đọc desired_state, gia hạn lease
@@ -405,6 +419,8 @@ sequenceDiagram
 ```
 
 </div>
+
+Runner không dùng `async for` trực tiếp trên WebSocket. Mỗi vòng nó chờ lệnh nhận frame đang treo với timeout `FLUSH_INTERVAL` (1 giây); hết giờ mà chưa có frame thì vẫn chạy các bước theo thời gian. Lệnh nhận frame được giữ nguyên qua các vòng chứ không bị hủy, vì hủy sẽ đóng async generator của `JetstreamWsClient` và làm rớt kết nối.
 
 ### D.2. Kết nối WebSocket
 
@@ -423,13 +439,13 @@ sequenceDiagram
 
 **Cursor khi kết nối lại trong cùng tiến trình:** client tự nhớ `seq` lớn nhất đã nhận và dùng nó làm cursor. Cursor của Jetstream là **bao gồm**, nên sự kiện cuối cùng trước khi rớt kết nối có thể được nhận lại.
 
-**Checkpoint:** cứ mỗi 100 sự kiện **đã thấy** (gồm cả sự kiện bị lọc bỏ vì operation), runner flush batch đang chờ rồi mới ghi `job.cursor_seq`. Thứ tự flush trước, ghi cursor sau bảo đảm cursor không bao giờ vượt qua một sự kiện chưa được Kafka xác nhận. Lưu `seq` đã thấy thay vì `seq` đã publish giúp job lọc bỏ phần lớn sự kiện vẫn tiến cursor đúng.
+**Checkpoint:** cứ mỗi 100 sự kiện **đã thấy** (gồm cả sự kiện bị lọc bỏ vì operation), hoặc ở mỗi lần flush theo thời gian (khoảng 1 giây) nếu đã thấy sự kiện mới từ lần ghi trước, runner flush batch đang chờ rồi mới ghi `job.cursor_seq`. Thứ tự flush trước, ghi cursor sau bảo đảm cursor không bao giờ vượt qua một sự kiện chưa được Kafka xác nhận. Lưu `seq` đã thấy thay vì `seq` đã publish giúp job lọc bỏ phần lớn sự kiện vẫn tiến cursor đúng.
 
 ### D.4. Batch và flush
 
-- Envelope được gom vào batch trong bộ nhớ. Đủ 50 envelope thì gọi `publish_batch_and_flush`: produce từng message rồi `flush` và chờ broker ack.
+- Envelope được gom vào batch trong bộ nhớ. Batch được gửi bằng `publish_batch_and_flush` (produce từng message rồi `flush` và chờ broker ack) khi đủ 50 envelope, hoặc khi đã qua khoảng 1 giây (`FLUSH_INTERVAL`) kể từ lần flush theo thời gian trước, kể cả khi không có frame mới. Nhờ vậy nguồn ít sự kiện (ví dụ job lọc theo vài DID) không bị giữ trong RAM tới khi đủ 50 sự kiện.
 - `flush` ném `KafkaDeliveryError` nếu còn message trong hàng đợi sau 30 giây hoặc có callback báo lỗi. Lỗi này làm runner dừng và job chuyển `failed`; cursor chưa vượt qua batch lỗi nên chạy lại không mất dữ liệu.
-- Khi runner kết thúc (pause, cancel, tắt worker), khối `finally` flush phần còn lại và ghi cursor lần cuối.
+- Khi runner kết thúc (pause, cancel, tắt worker), khối `finally` dừng client WebSocket, hủy lệnh nhận frame đang chờ, đóng iterator, rồi flush phần còn lại và ghi cursor lần cuối.
 
 ### D.5. Frame lỗi và kết nối lại
 
@@ -453,13 +469,14 @@ Phải có một worker nhận loại `backfill` thì khoảng trống mới đ�
 
 ### D.7. Pause, cancel và tắt worker
 
-- Runner đọc `desired_state` mỗi 30 giây, và chỉ khi đang có sự kiện đến (việc kiểm tra nằm trong vòng lặp nhận frame).
+- Runner đọc `desired_state` mỗi 30 giây. Vì vòng lặp thức dậy ít nhất mỗi 1 giây kể cả khi không có frame, việc kiểm tra này không còn phụ thuộc sự kiện đến.
 - Khi thấy `paused` hoặc `cancelled`: flush batch, ghi `status` và `cursor_seq`, đóng socket, kết thúc.
-- Khi worker nhận SIGINT/SIGTERM: runner nuốt `CancelledError`, flush, ghi cursor rồi kết thúc bình thường. Job giữ `status = running`; khi lease hết hạn, worker khác (hoặc chính worker khởi động lại) nhận tiếp từ cursor.
+- Khi worker nhận SIGINT (Ctrl+C) hoặc SIGTERM (`docker compose stop`, xem B.2): runner nuốt `CancelledError`, flush, ghi cursor rồi kết thúc bình thường. Job giữ `status = running` và lease **không** được giải phóng; worker khác (hoặc chính `collector-worker` sau khi khởi động lại) chỉ nhận tiếp từ cursor sau khi lease hết hạn, tối đa `WORKER_LEASE_SECONDS` (xem K mục 28).
+- Nếu tiến trình bị kill cưỡng bức (SIGKILL sau 45 giây, máy sập), batch trong RAM chưa tới Kafka. Cursor chưa vượt qua các sự kiện đó, nên lần chạy sau đọc lại từ `cursor_seq` nếu vẫn còn trong cửa sổ phát lại của Jetstream.
 
 ### D.8. Ngữ nghĩa giao nhận
 
-Realtime là **at-least-once**. Sự kiện có thể lặp khi: kết nối lại với cursor bao gồm; worker chết sau khi flush nhưng trước khi ghi cursor (tối đa khoảng 100 sự kiện); hoặc producer gửi lại. Downstream phải khử trùng (xem H).
+Realtime là **at-least-once**. Sự kiện có thể lặp khi: kết nối lại với cursor bao gồm; worker chết sau khi flush nhưng trước khi ghi cursor (các sự kiện từ checkpoint trước: tối đa khoảng 100 sự kiện hoặc khoảng 1 giây dữ liệu, tùy điều kiện nào đến trước); hoặc producer gửi lại. Downstream phải khử trùng (xem H).
 
 Frame WebSocket được parse thành dict rồi serialize lại bằng `json.dumps(ensure_ascii=False)`. Nội dung và thứ tự khóa được giữ, nhưng chuỗi byte có thể khác frame gốc (khoảng trắng, cách escape).
 
@@ -631,20 +648,20 @@ Quy ước chuyển DAG-CBOR sang JSON theo chuẩn AT Protocol: byte string th�
 
 ### F.1. Topic
 
-| Topic | Nguồn ghi | Partition | Replication | Retention | Kích thước message tối đa |
-|---|---|---|---|---|---|
-| `bsky.raw.jetstream.live` | Job realtime | 6 | 1 (local) | 1 ngày | 8 MB |
-| `bsky.raw.jetstream.backfill` | Job backfill, kể cả gap-fill | 6 | 1 | 1 ngày | 8 MB |
-| `bsky.raw.jetstream.dlq` | Cả hai, khi không ghi được topic chính | 6 | 1 | 1 ngày | 8 MB |
+| Topic | Nguồn ghi | Consumer hiện tại | Partition | Replication | Retention | Kích thước message tối đa |
+|---|---|---|---|---|---|---|
+| `bsky.raw.jetstream.live` | Job realtime | Processing `stream` (Spark) | 6 | 1 (local) | 7 ngày | 8 MB |
+| `bsky.raw.jetstream.backfill` | Job backfill, kể cả gap-fill | Chưa có | 6 | 1 | 7 ngày | 8 MB |
+| `bsky.raw.jetstream.dlq` | Cả hai, khi không ghi được topic chính | Chưa có | 6 | 1 | 7 ngày | 8 MB |
 
-Topic được tạo bởi container `kafka-init` với `--if-not-exists`. Mỗi job có thể ghi vào topic khác qua `params.topic`.
+Topic được tạo bởi service `kafka-init` (profile `init`) với `--if-not-exists`, `retention.ms=604800000` và `max.message.bytes=8388608`; broker cũng đặt `KAFKA_LOG_RETENTION_HOURS=168`. Cùng service này tạo topic `bsky.enriched.interactions` của processing, collector không dùng topic đó. Mỗi job có thể ghi vào topic khác qua `params.topic`, nhưng `kafka-init` chỉ tạo ba tên raw cố định ở trên, và job realtime muốn vào processing phải ghi đúng topic mà `KAFKA_TOPIC_LIVE` của processing đang đọc.
 
 ### F.2. Key, header và value
 
 - **Key:** `payload.did` dạng UTF-8. Mọi sự kiện của một DID vào cùng partition, nên thứ tự theo DID được giữ trong một topic.
 - **Header:** `mode` (`realtime`/`backfill`), `kind` (suy từ hậu tố `$type`), `collection` (chuỗi rỗng nếu không phải commit).
 - **Value:** envelope JSON UTF-8, theo schema [`contracts/schemas/raw_jetstream_event.schema.json`](../contracts/schemas/raw_jetstream_event.schema.json).
-- **Timestamp Kafka:** thời điểm producer gửi (CreateTime). Kafka Connect dùng timestamp này để chia thư mục `dt=`/`hour=` trong MinIO.
+- **Timestamp Kafka:** thời điểm producer gửi (CreateTime). Processing lưu nguyên giá trị này vào cột `kafka_timestamp` của Bronze.
 
 Cấu hình producer: `enable.idempotence=true`, `acks=all`, `retries=10`, `max.in.flight.requests.per.connection=5`, `linger.ms=5`, `batch.size=512 KB`, `message.max.bytes=8 MB`.
 
@@ -704,9 +721,9 @@ Cấu hình producer: `enable.idempotence=true`, `acks=all`, `retries=10`, `max.
 | `payload.witnessedAt` | Lúc Jetstream thấy sự kiện. Luôn có ở backfill; realtime có nếu server gửi. | Jetstream |
 | `payload.record.createdAt` | Giờ tạo do client người dùng khai báo; có thể sai hoặc bị giả. | Client Bluesky |
 | `ingest.ingest_time` | Lúc collector xử lý sự kiện. Với backfill, có thể muộn hơn `payload.time` nhiều ngày. | Collector |
-| Timestamp Kafka | Lúc produce, gần `ingest_time`. Quyết định thư mục giờ trong MinIO. | Producer |
+| Timestamp Kafka | Lúc produce, gần `ingest_time`. Processing lưu thành `kafka_timestamp` trong Bronze. | Producer |
 
-Phân tích theo thời gian sự kiện phải dùng `payload.time`; không dùng `ingest_time` hay thư mục `dt`/`hour` của MinIO.
+Phân tích theo thời gian sự kiện phải dùng `payload.time`; không dùng `ingest_time`, timestamp Kafka hay phân vùng `ingest_date` của Bronze (phân vùng này lấy theo lúc Spark xử lý).
 
 ### F.5. DLQ
 
@@ -720,15 +737,21 @@ Message được chuyển vào `bsky.raw.jetstream.dlq` khi:
 
 Value DLQ là `{"error": "<lý do>", "original": <envelope>}`, không có key và header. Task/job vẫn tiếp tục sau khi chuyển DLQ. Lỗi giao nhận phát hiện lúc `flush` **không** đi vào DLQ mà làm batch thất bại (xem G).
 
-### F.6. Bàn giao Bronze
+### F.6. Bàn giao cho processing
 
-Kafka Connect sao chép nguyên byte value của cả ba topic vào MinIO:
+Collector không ghi dữ liệu ra ngoài Kafka. Hệ thống không có MinIO, object storage hay Kafka Connect; điểm bàn giao duy nhất là topic Kafka.
+
+- Lệnh `python -m bluesky_processing stream` (Spark Structured Streaming, chạy tay trong container `processing` hoặc qua service `processing-stream` của profile `pipeline`) subscribe topic `KAFKA_TOPIC_LIVE`, mặc định `bsky.raw.jetstream.live`. Run mới bắt đầu từ offset `latest`; `--checkpoint` tiếp tục từ offset đã lưu của run gần nhất.
+- Mỗi micro-batch được ghi nguyên vẹn thành **Bronze Parquet** trên đĩa cục bộ trước mọi bước parse:
 
 ```text
-s3://bluesky-raw/bronze/<topic>/dt=YYYY-MM-DD/hour=HH/<topic>+<partition>+<start offset>.json.gz
+processing/data/bronze/jetstream/run_id=<run>/batch_id=<batch>/ingest_date=YYYY-MM-DD/*.parquet
 ```
 
-Mỗi dòng của object là một envelope. Key và header Kafka không được lưu vì envelope đã chứa đủ thông tin. Kafka chỉ giữ dữ liệu 1 ngày, nên backlog của connector phải luôn nhỏ hơn mức đó. Chi tiết ở [infra/README.md](../infra/README.md).
+- Mỗi dòng Bronze giữ `kafka_key`, `raw_value` (byte gốc), `raw_json`, `kafka_topic`, `kafka_partition`, `kafka_offset`, `kafka_timestamp`, `kafka_headers` và `ingested_at`. Envelope của collector nằm nguyên trong `raw_value`/`raw_json`.
+- Topic `backfill` và `dlq` chưa có consumer. Dữ liệu backfill, kể cả job gap-fill, hiện chưa đi vào processing và chỉ nằm trong Kafka tới khi hết retention 7 ngày.
+
+Vì run processing mới đọc từ `latest`, processing phải được bật **trước** collector, nếu không các message ghi trong khoảng giữa sẽ bị bỏ qua. Chi tiết ở [processing/README.md mục F](../processing/README.md#f-chạy-kafka--bronze-parquet) và [infra/README.md](../infra/README.md).
 
 ## G. Xử lý lỗi, retry và quota
 
@@ -756,7 +779,7 @@ Trường hợp xấu nhất một task có thể gửi tới 8 × 8 request tr�
 | `flush` timeout hoặc broker từ chối | Producer | `KafkaDeliveryError`. Realtime: job `failed`. Backfill: task `retry_wait` 30 giây. |
 | 429, 5xx hoặc lỗi mạng khi đang lập kế hoạch | Scheduler | Không có xử lý riêng; job `failed`, cần `job retry` (xem K). |
 | Lỗi không bắt được trong runner | Scheduler | Job `failed`, ghi `last_error`. |
-| Worker bị dừng (SIGINT/SIGTERM) | Scheduler | Realtime: giữ `running`, worker khác nhận lại sau khi lease hết hạn. Backfill: job chuyển `cancelled` (xem K). |
+| Worker bị dừng (SIGINT, hoặc SIGTERM từ `docker compose stop`) | Scheduler | Realtime: flush, ghi cursor, giữ `running`; worker khác nhận lại sau khi lease hết hạn. Backfill: job chuyển `cancelled` (xem K). |
 
 ### G.3. Quota byte
 
@@ -781,11 +804,10 @@ Collector bảo đảm **at-least-once**, không bảo đảm exactly-once. Các
 | Nguồn | Phạm vi |
 |---|---|
 | Cursor WebSocket bao gồm | Sự kiện cuối trước mỗi lần kết nối lại. |
-| Worker realtime chết giữa hai checkpoint | Tối đa khoảng 100 sự kiện. |
+| Worker realtime chết giữa hai checkpoint | Tối đa khoảng 100 sự kiện hoặc khoảng 1 giây dữ liệu. |
 | Task backfill chết giữa chừng | Toàn bộ phần đã publish của task đó. |
 | Gap-fill chồng lên phần realtime đã có | Phụ thuộc khoảng `seq`. |
 | Hai job có bộ lọc chồng nhau | Không giới hạn; collector không kiểm tra. |
-| Replay object MinIO vào Kafka | Theo thao tác của người vận hành. |
 
 Producer idempotent chỉ loại trùng do producer tự gửi lại trong một phiên; nó không loại được các trường hợp trên.
 
@@ -804,14 +826,15 @@ Producer idempotent chỉ loại trùng do producer tự gửi lại trong một
 | Block hoặc header segment không giải mã được | Chỉ có log; không có DLQ, task vẫn `done`. |
 | Task `failed` (404, hết lượt thử) | Có `task.last_error`; job vẫn `completed`. |
 | Tải lại segment sau khi bị ngắt giữa chừng | Không phát hiện được; xem K. |
-| Kafka Connect chậm hơn retention 1 ngày | Message chưa sao lưu bị Kafka xóa. |
+| Message nằm trong Kafka quá retention 7 ngày mà chưa được đọc | Không; Kafka xóa và không có bản sao nào khác. Topic `backfill`/`dlq` hiện không có consumer. |
+| Processing chạy run mới (đọc từ `latest`) sau khi collector đã ghi | Không; các message ghi trước lúc stream khởi động không vào Bronze. |
 | Đoạn giữa sealed tip và live tip khi `CursorTooOld` | Cần kiểm chứng. |
 
 ## I. Cấu hình và vận hành
 
 ### I.1. Biến môi trường
 
-`Settings` đọc `.env` ở gốc repo. Mọi field của `Settings` đều đặt được qua biến môi trường cùng tên viết hoa.
+`Settings` đọc `.env` ở gốc repo (tìm theo vị trí `config.py`, nếu không có thì thử `.env` trong thư mục chạy lệnh). Mọi field của `Settings` đều đặt được qua biến môi trường cùng tên viết hoa. Trong container không có `.env`; chỉ các biến khai báo trong `environment:` của service Compose có hiệu lực, còn lại dùng mặc định trong mã.
 
 | Biến | Mặc định trong mã | Ý nghĩa |
 |---|---|---|
@@ -824,7 +847,7 @@ Producer idempotent chỉ loại trùng do producer tự gửi lại trong một
 | `WORKER_CONCURRENCY` | `4` | Số job chạy đồng thời trong một worker. |
 | `WORKER_LEASE_SECONDS` | `60` | Thời hạn lease job/task. |
 | `WORKER_POLL_INTERVAL` | `2.0` | Giây giữa hai lần thử claim. |
-| `STAGING_DIR` | `data/staging` | Đường dẫn **tương đối với thư mục chạy lệnh**. |
+| `STAGING_DIR` | `data/staging` | Đường dẫn **tương đối với thư mục chạy lệnh**. Trong container là `/app/data/staging`, mount từ `collector/data/staging`. |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`. |
 
 ### I.2. Hằng số trong mã
@@ -833,8 +856,9 @@ Producer idempotent chỉ loại trùng do producer tự gửi lại trong một
 |---|---|---|
 | Heartbeat worker và gia hạn lease job | 15 giây | `scheduler.py` |
 | Batch realtime | 50 envelope | `realtime.py` |
-| Checkpoint realtime | 100 sự kiện đã thấy | `realtime.py` |
-| Kiểm tra `desired_state` realtime | 30 giây | `realtime.py` |
+| Flush realtime theo thời gian (`FLUSH_INTERVAL`) | 1 giây | `realtime.py` |
+| Checkpoint realtime | 100 sự kiện đã thấy, hoặc ở mỗi lần flush theo thời gian | `realtime.py` |
+| Kiểm tra `desired_state` realtime | 30 giây, không phụ thuộc sự kiện đến | `realtime.py` |
 | Backoff WebSocket | 0,25 → 30 giây, full jitter | `ws.py` |
 | Ping WebSocket, frame tối đa | 20 giây / 20 giây, 32 MB | `ws.py` |
 | HTTP timeout | 30 giây; **không** có timeout đọc | `http_api.py` |
@@ -842,7 +866,7 @@ Producer idempotent chỉ loại trùng do producer tự gửi lại trong một
 | Retry task sau lỗi chung | 30 giây | `backfill.py` |
 | Flush backfill segment | 500 envelope | `backfill.py` |
 | Flush producer | timeout 30 giây | `producer.py` |
-| Message tối đa | 8 MB | `producer.py`, broker, topic, connector |
+| Message tối đa | 8 MB | `producer.py`, broker (`KAFKA_MESSAGE_MAX_BYTES`), topic (`max.message.bytes`) |
 
 ### I.3. CLI
 
@@ -860,17 +884,19 @@ bluesky-collector worker run [--types backfill,realtime] [--concurrency N]
 bluesky-collector jss FILE [--info] [--limit N] [--collection NSID] [--kind K] [--did DID] [--out FILE]
 ```
 
+Trong Docker, chạy cùng lệnh qua service `collector`, ví dụ `docker compose --env-file .env -f infra/docker-compose.yml run --rm --no-deps collector bluesky-collector job list`, hoặc `exec collector bluesky-collector …` khi container đã bật bằng profile `tools`.
+
 `job show` in dòng job cùng toàn bộ task: nơi xem `cursor_seq`, `planned_through_seq`, `sealed_tip_seq`, `last_error`, `bytes_downloaded`, `last_published_seq`. `jss` giải mã một segment hoặc frame block trên đĩa và in JSONL dạng dòng thô (chưa chuyển sang v2), không ghi Kafka. Hiện chỉ `--info` dùng được; in sự kiện sẽ lỗi (xem K).
 
 Pipeline chính không nên dùng `--operations` để bỏ `delete`: bước xử lý cần delete để gỡ bài, like và repost (xem [02](02_ingestion_vi.md)). Bộ lọc operation dành cho job phân tích hoặc thử nghiệm riêng. Bộ lọc này cũng không giảm băng thông hay quota vì việc lọc diễn ra sau khi tải.
 
 ### I.4. Quan sát
 
-**Log.** structlog xuất JSON khi không chạy trong terminal. Các sự kiện log quan trọng:
+**Log.** structlog xuất JSON khi không chạy trong terminal, ví dụ ở `collector-worker` (xem bằng `docker compose --env-file .env -f infra/docker-compose.yml --profile pipeline logs -f collector-worker`). Các sự kiện log quan trọng:
 
 | Nhóm | Tên sự kiện |
 |---|---|
-| Scheduler | `scheduler_start`, `job_claimed`, `job_cancelled`, `job_unhandled_error`, `heartbeat_error` |
+| Scheduler | `scheduler_start`, `scheduler_shutdown`, `job_claimed`, `job_cancelled`, `job_unhandled_error`, `heartbeat_error` |
 | Realtime | `realtime_start`, `realtime_stopped` (kèm `published`, `skipped`), `realtime_cursor_too_old`, `realtime_gap_backfill_created`, `realtime_final_flush_error` |
 | WebSocket | `ws_connect`, `ws_error_frame`, `ws_consumer_too_slow`, `ws_connection_closed`, `ws_error`, `ws_reconnect_wait` |
 | Backfill | `backfill_start`, `backfill_planning`, `backfill_plan_page`, `backfill_planning_done`, `backfill_task_start`, `backfill_task_done`, `backfill_rate_limited`, `backfill_segment_not_found`, `backfill_task_error`, `backfill_completed`, `backfill_suspended` |
@@ -898,15 +924,30 @@ SELECT id, job_id, segment_name, lease_owner, lease_expires_at FROM task
 WHERE status = 'running' AND lease_expires_at < now();
 ```
 
-Kafka UI (http://localhost:8080) cho xem message, offset theo partition và trạng thái connector `raw-backup-s3`.
+Kafka UI (http://localhost:8080, bật bằng profile `tools`) cho xem message và offset theo partition.
+
+**Trạng thái trên backend.** `GET /api/v1/pipeline/status` của backend đọc job realtime "đáng quan tâm" trong bảng `job` (ưu tiên job `running`, bỏ qua `completed`/`cancelled`) và suy ra trạng thái collector:
+
+| Điều kiện trong bảng `job` | Trạng thái | Lý do |
+|---|---|---|
+| Chưa có bảng `job` | `UNKNOWN` | `NOT_INITIALISED` |
+| Không có job realtime phù hợp | `UNKNOWN` | `NO_REALTIME_JOB` |
+| `status = failed` | `STOPPED` | `JOB_FAILED`, kèm `last_error` rút gọn |
+| `status` hoặc `desired_state` là `paused` | `PAUSED` | `PAUSED` |
+| `lease_expires_at` trống hoặc đã qua | `STOPPED` | `WORKER_STOPPED` |
+| Lease còn hạn | `HEALTHY` | — |
+
+Vì lease là bằng chứng worker còn sống, heartbeat 15 giây và `WORKER_LEASE_SECONDS` quyết định độ trễ phát hiện worker dừng trên dashboard.
 
 ### I.5. Xử lý sự cố thường gặp
 
 | Triệu chứng | Nguyên nhân thường gặp | Cách xử lý |
 |---|---|---|
-| `getBlock` lỗi `nodename nor servname provided` sau `307` | DNS cục bộ không phân giải host CDN (ví dụ `headwind-pop1.b-cdn.net`). | Đổi sang DNS công cộng; xem [collector/README.md](../collector/README.md#troubleshooting-jetstream-backfill-dns). |
-| Worker không kết nối được Kafka | Dùng `localhost:9092` thay vì `9094`. | Sửa `KAFKA_BOOTSTRAP`. |
-| Job `failed` với `auth_error` | API key sai hoặc thiếu. | Sửa `.env`, chạy `job retry <id>`. |
+| `getBlock` lỗi `nodename nor servname provided` sau `307` | DNS cục bộ không phân giải host CDN (ví dụ `headwind-pop1.b-cdn.net`). | Đổi sang DNS công cộng; xem [collector/README.md](../collector/README.md#backfill-lỗi-dns-sau-redirect-307). |
+| Worker không kết nối được Kafka | Worker trên host dùng `localhost:9092` thay vì `9094`. | Sửa `KAFKA_BOOTSTRAP`. |
+| Job `failed` với `auth_error` | API key sai hoặc thiếu; worker backfill chạy trong container luôn thiếu key (B.4). | Sửa `.env`, chạy worker backfill trên host, rồi `job retry <id>`. |
+| Dashboard báo collector `WORKER_STOPPED` | Không worker nào giữ lease job realtime: `collector-worker` chưa bật hoặc vừa dừng. | Bật `collector-worker` (profile `pipeline`) hoặc chạy `worker run --types realtime`; kiểm tra `job list`. |
+| Processing không thấy message mới | Job realtime ghi vào topic khác `KAFKA_TOPIC_LIVE` của processing, hoặc stream mới bật sau collector và bắt đầu từ `latest`. | Đối chiếu `params.topic`; bật stream trước collector. |
 | Backfill `cancelled` sau khi tắt worker | Hành vi hiện tại khi dừng worker giữa backfill. | `job retry <id>`, rồi xử lý task kẹt (dòng dưới). |
 | Job backfill không bao giờ `completed`, log lặp `backfill_suspended` | Task kẹt `running` sau khi worker chết. | Chạy câu lệnh SQL bên dưới. |
 | 429 liên tục | Hết quota byte. | Thu hẹp khoảng `seq`/bộ lọc, giảm số job backfill song song, chờ quota nạp lại. |
@@ -931,10 +972,12 @@ Chạy từ `collector/`: `python3.11 -m pytest tests/ -v`. Các test hiện có
 | `test_http_api.py` | `planSnapshot` thành công, 401, 429; `getBlock` thành công, 404, 5xx retry rồi lỗi; hành vi `ByteTokenBucket`. |
 | `test_kafka_producer.py` | Cấu hình kích thước tối đa, `flush` báo lỗi khi còn message hoặc có delivery error, produce lỗi chuyển DLQ. |
 | `test_scheduler.py` | Claim và dispatch, pause dừng runner, lọc operation vẫn tiến cursor. |
+| `test_realtime_idle.py` | Nguồn ít sự kiện: một sự kiện đơn lẻ vẫn được flush trong khi WebSocket còn mở; pause được nhận ra khi không có sự kiện nào đến. |
+| `test_worker_shutdown.py` | Gửi SIGTERM cho tiến trình `worker run` thật (subprocess): phần dọn dẹp của scheduler chạy hết và tiến trình thoát mã 0. Bỏ qua trên Windows. |
 
-**Kiểm tra đối chiếu (oracle check)** với client Go chính thức: chạy `jetstream-client subscribe --backfill-only` trên một khoảng `seq` nhỏ, chạy job backfill cùng khoảng, so sánh tập `payload.seq`. Nên chạy lại mỗi khi sửa `jss.py` hoặc `convert.py`. Lệnh cụ thể ở [collector/README.md](../collector/README.md#oracle-check).
+**Kiểm tra đối chiếu (oracle check)** với client Go chính thức: chạy `jetstream-client subscribe --backfill-only` trên một khoảng `seq` nhỏ, chạy job backfill cùng khoảng, so sánh tập `payload.seq`. Nên chạy lại mỗi khi sửa `jss.py` hoặc `convert.py`. README hiện chưa có lệnh mẫu cho bước này.
 
-**Khoảng trống kiểm thử:** chưa có test cho `BackfillRunner` (lập kế hoạch nhiều trang, tiếp tục task, chế độ `segment`), cho kết nối lại và `CursorTooOld` của WebSocket, cho câu SQL claim/lease trên PostgreSQL thật, và cho việc envelope khớp JSON Schema trong `contracts/`.
+**Khoảng trống kiểm thử:** chưa có test cho `BackfillRunner` (lập kế hoạch nhiều trang, tiếp tục task, chế độ `segment`), cho kết nối lại và `CursorTooOld` của WebSocket, cho câu SQL claim/lease trên PostgreSQL thật, và cho việc envelope khớp JSON Schema trong `contracts/`. Luồng Jetstream → collector live chưa được benchmark.
 
 ## K. Hạn chế đã biết và đề xuất cải tiến
 
@@ -946,7 +989,7 @@ Các mục dưới đây rút ra khi đối chiếu mã với thiết kế và R
 |---|---|---|---|
 | 1 | Task ở `running` không bao giờ được claim lại: `claim_task` chỉ chọn `pending`/`retry_wait`, còn `job retry` chỉ đặt lại task `failed`. | Worker chết giữa task thì job backfill không bao giờ `completed`; worker khác nhận job, không có task để chạy, log `backfill_suspended`, lặp lại mỗi lần lease hết hạn. | Cho `claim_task` chọn cả `running` có `lease_expires_at < now()`; gia hạn lease task trong lúc tải; cho `job retry` đặt lại cả task `running` hết lease. |
 | 2 | Resume segment chưa an toàn **(README khác)**. Đã có đường dẫn `.part` và đọc file khi tồn tại, nhưng stream **không** append chunk ra đĩa (`staging_path` chưa được dùng trong `http_api.py`). `bytes_downloaded` vẫn được lưu mỗi ~10 MB trong DB. Nếu worker chết sau khi cập nhật DB mà không có `.part` tương ứng, lần sau có thể gửi `Range` sai, header JSS lỗi và task vẫn `done` mà không publish. Retry nội bộ khi stream bị `ReadError` có thể nối dữ liệu trùng vào bộ đệm. | Mất dữ liệu âm thầm cho cả segment hoặc phần sau điểm ngắt. | Ghi từng chunk vào `.part` trong `get_segment_stream` hoặc `BackfillRunner`; chỉ gửi `Range` khi offset khớp kích thước file; kiểm tra checksum/độ dài trước giải mã; coi lỗi header là `failed` thay vì `done`. |
-| 3 | Dừng worker (SIGINT/SIGTERM) trong lúc chạy backfill làm job chuyển `cancelled`. Job `cancelled` không được claim lại kể cả sau `job resume`. | Khởi động lại worker không tự chạy tiếp backfill; kết hợp với mục 1, task đang chạy cũng bị kẹt. | Khi tắt worker, giải phóng lease và giữ `status`; chỉ ghi `cancelled` khi `desired_state = cancelled`. |
+| 3 | Dừng worker (SIGINT/SIGTERM) trong lúc chạy backfill làm job chuyển `cancelled`. Job `cancelled` không được claim lại kể cả sau `job resume`. | Khởi động lại worker không tự chạy tiếp backfill; kết hợp với mục 1, task đang chạy cũng bị kẹt. `docker compose stop` cũng gửi SIGTERM nên gây hiệu ứng như vậy với worker backfill chạy trong container. | Khi tắt worker, giải phóng lease và giữ `status`; chỉ ghi `cancelled` khi `desired_state = cancelled`. |
 | 4 | Lập kế hoạch bị ngắt sau khi đã chèn một phần task sẽ không được tiếp tục: runner bỏ qua lập kế hoạch khi đã có task chưa xong. | Các trang kế hoạch còn lại không bao giờ được tạo; job `completed` nhưng thiếu dữ liệu. | Quyết định lập kế hoạch dựa trên `planned_through_seq < sealed_tip_seq`, không dựa trên số task đang chờ. |
 | 5 | Lỗi giải mã block/header chỉ ghi log, task vẫn `done`. | Mất dữ liệu không để lại dấu vết trong database hay Kafka. | Ghi DLQ hoặc `job_log` kèm `segment`/`block_index`; tùy mức độ, đánh task `failed`. |
 | 6 | Message lớn hơn 8 MB không vào được DLQ: value DLQ chứa nguyên envelope nên còn lớn hơn giới hạn, `produce` vào DLQ thất bại và ném lỗi. | Realtime: job `failed` và kẹt lại ở sự kiện đó mỗi lần chạy lại. Backfill: task lặp lỗi tới `failed`. | Với `too_large`, chỉ ghi định danh (`seq`, `did`, `collection`, `rkey`, kích thước) vào DLQ thay vì toàn bộ envelope. |
@@ -964,10 +1007,10 @@ Các mục dưới đây rút ra khi đối chiếu mã với thiết kế và R
 | 13 | Segment được giữ toàn bộ trong bộ nhớ (danh sách chunk rồi nối lại, tốn khoảng 2 lần kích thước file). | Nhiều job song song với segment lớn có thể gây thiếu bộ nhớ. | Giải mã dần từng frame khi đọc stream hoặc đọc từ file `.part`. |
 | 14 | `last_published_seq` chỉ được lưu khi task xong. | Task chết giữa chừng sẽ publish lại toàn bộ, tạo trùng lặp lớn. | Lưu `last_published_seq` sau mỗi lần flush. |
 | 15 | Ràng buộc `UNIQUE (job_id, segment_name, block_first)` không chặn trùng task `segment` vì `block_first` là `NULL` và PostgreSQL coi `NULL` là khác nhau. | Lập kế hoạch lại có thể tạo task trùng, tải và publish trùng. | Dùng `UNIQUE NULLS NOT DISTINCT` (PostgreSQL 15+) hoặc `COALESCE(block_first, -1)` trong unique index. |
-| 16 | Pause/cancel phản hồi chậm: realtime kiểm tra 30 giây một lần và chỉ khi có sự kiện; backfill chỉ kiểm tra giữa các task. LISTEN/NOTIFY được nhắc trong docstring nhưng chưa làm. | Một task segment lớn có thể chạy nhiều phút sau khi pause. | Thêm LISTEN/NOTIFY trên kênh `collector_job_change`, hoặc kiểm tra `desired_state` theo thời gian độc lập với luồng sự kiện. |
+| 16 | Pause/cancel phản hồi chậm: realtime kiểm tra 30 giây một lần (đã độc lập với luồng sự kiện); backfill chỉ kiểm tra giữa các task. LISTEN/NOTIFY được nhắc trong docstring nhưng chưa làm. | Realtime dừng chậm tối đa khoảng 30 giây; một task segment lớn có thể chạy nhiều phút sau khi pause. | Thêm LISTEN/NOTIFY trên kênh `collector_job_change`, hoặc cho backfill kiểm tra `desired_state` trong lúc tải/giải mã. |
 | 17 | `CursorTooOld` tạo gap-fill tới sealed tip, còn realtime tiếp từ live tip. | Có thể hở dữ liệu nằm trong segment chưa sealed. | Kiểm chứng với Jetstream; nếu có hở, đặt `before_seq` cho gap-fill và cho realtime bắt đầu từ sealed tip thay vì live tip. |
 | 18 | Một `KafkaPublisher` và một thread executor dùng chung cho mọi job; `flush` chờ message của mọi job, danh sách lỗi giao nhận cũng dùng chung. | Lỗi của job này có thể được báo cho job khác; job chậm làm chậm job khác. | Theo dõi kết quả giao nhận theo từng batch, hoặc tách producer cho từng loại job. |
-| 19 | Realtime flush đồng bộ mỗi 50 sự kiện và gọi executor cho từng message; chưa đo với tải dự kiến khoảng 1.250 message/s. | Có thể không theo kịp, dẫn tới `ConsumerTooSlow`. | Benchmark; nếu cần, tăng batch, produce cả batch trong một lần gọi executor, flush theo thời gian. |
+| 19 | Realtime flush đồng bộ mỗi 50 sự kiện (hoặc mỗi 1 giây) và gọi executor cho từng message; chưa đo với tải dự kiến khoảng 1.250 message/s. | Có thể không theo kịp, dẫn tới `ConsumerTooSlow`. | Benchmark; nếu cần, tăng batch, produce cả batch trong một lần gọi executor, flush theo thời gian. |
 | 20 | Lỗi trong lúc lập kế hoạch (429 từ `planSnapshot`/`listSegments`, 5xx hoặc lỗi mạng sau khi hết retry nội bộ) không được xử lý ở mức runner. | Cả job chuyển `failed`; 429 khi lập kế hoạch không được chờ `Retry-After`. | Xử lý 429 khi lập kế hoạch giống như ở task: ngủ `Retry-After` rồi gọi lại trang đó. |
 
 ### K.3. Mức thấp — hiển thị, tài liệu, phần chưa dùng
@@ -981,13 +1024,16 @@ Các mục dưới đây rút ra khi đối chiếu mã với thiết kế và R
 | 25 | `STAGING_DIR` là đường dẫn tương đối với thư mục chạy lệnh. | Neo theo thư mục `collector/` giống cách `config.py` tìm `.env`. |
 | 26 | Docstring `ws.py` ghi backoff được đặt lại sau khi có tiến triển; mã đặt lại sau mỗi lần kết nối thành công. Server đóng kết nối ngay sau khi mở sẽ làm client kết nối lại liên tục với độ trễ nhỏ. | Chỉ đặt lại backoff sau khi đã nhận được sự kiện mới. |
 | 27 | Lệnh `jss` serialize dòng thô có `payload_raw` kiểu `bytes` (kể cả `b""` của delete), nên lỗi `TypeError` ngay ở sự kiện đầu tiên. | In qua `row_to_v2_message`, hoặc mã hóa `payload_raw` thành base64 trước khi in. |
+| 28 | Tắt worker bình thường không giải phóng lease job realtime. Worker mới, kể cả `collector-worker` vừa khởi động lại, phải chờ lease hết hạn (tối đa `WORKER_LEASE_SECONDS` cộng một chu kỳ poll) mới claim lại; trong khoảng đó backend vẫn báo collector `HEALTHY`. | Khi tắt, đặt `lease_owner = NULL` và `lease_expires_at = NULL` cho các job worker đang giữ. |
+| 29 | Compose không truyền `JETSTREAM_API_KEY` vào container collector và `.env` không có trong image, nên worker backfill trong container luôn lỗi `auth_error`. | Thêm `JETSTREAM_API_KEY: ${JETSTREAM_API_KEY:-}` vào `environment:` của service collector, hoặc ghi rõ backfill chỉ chạy trên host. |
+| 30 | Topic `backfill` và `dlq` chưa có consumer: dữ liệu backfill và gap-fill không vào processing, message DLQ không được ai xem lại. | Xem L mục 1. |
 
-Thứ tự sửa đề xuất: mục 1–4 trước (khôi phục sau crash và toàn vẹn backfill), sau đó 5–6 (không mất dữ liệu âm thầm), rồi 7–9 và 20 (quota), cuối cùng là phần còn lại. Mỗi bản sửa nên kèm một test vào khoảng trống đã nêu ở mục J.
+Thứ tự sửa đề xuất: mục 1–4 trước (khôi phục sau crash và toàn vẹn backfill), sau đó 5–6 (không mất dữ liệu âm thầm), rồi 7–9 và 20 (quota), cuối cùng là phần còn lại. Mục 29 nên sửa trước khi chạy backfill trong container. Mỗi bản sửa nên kèm một test vào khoảng trống đã nêu ở mục J.
 
 ## L. Hướng phát triển
 
-1. **Luồng L4 — AppView `getPosts`.** Gom URI bài đích theo đợt một phút, chia mỗi request tối đa 25 URI, ghi response nguyên văn vào một topic raw riêng (ví dụ `bsky.raw.appview.posts`) kèm `fetched_at` và danh sách URI đã yêu cầu. Có thể dùng lại mô hình job/worker hiện tại với `job_type` mới. Thiết kế nghiệp vụ ở [02 mục B.3](02_ingestion_vi.md#b3-l4--bổ-sung-bài-đích-trước-khi-nạp-tương-tác).
-2. **UI/backend điều khiển.** Ghi trực tiếp vào `job`, gọi lại luật `validate_params` (nên tách thành JSON Schema để Spring Boot dùng chung), đọc `worker` và `job_log` để hiển thị trạng thái.
+1. **Consumer cho topic backfill và DLQ.** Processing hiện chỉ đọc topic live. Cần một stream hoặc batch đọc `bsky.raw.jetstream.backfill` (cùng envelope, nên dùng lại parser), khử trùng với dữ liệu live theo `payload.seq` (xem H.1), và một công cụ xem/replay message DLQ. Luồng L4 (AppView `getPosts`) đã được làm ở processing nên không còn là việc của collector.
+2. **UI/backend điều khiển.** Backend hiện chỉ đọc bảng `job` cho `GET /api/v1/pipeline/status`. Bước tiếp: ghi trực tiếp vào `job` (tạo, pause, resume, retry), gọi lại luật `validate_params` (nên tách thành JSON Schema để Spring Boot dùng chung), đọc `worker` và `job_log` để hiển thị chi tiết.
 3. **Metrics.** Xuất Prometheus: số sự kiện publish/bỏ qua theo job, độ trễ `ingest_time - payload.time`, số byte tải, số lần 429, số lần kết nối lại, kích thước DLQ.
 4. **Kiểm tra schema khi publish.** Kiểm tra envelope với `contracts/schemas/raw_jetstream_event.schema.json` trong test, và tùy chọn khi chạy ở chế độ debug.
-5. **Chạy worker trong container.** Service `collector` (profile `collector`) đã có image và biến môi trường nội bộ; cần entrypoint mặc định chạy `worker run`, healthcheck, và hướng dẫn vận hành thay cho `sleep infinity`.
+5. **Chạy worker trong container.** Service `collector-worker` (profile `pipeline`) đã tự chạy `worker run` cho realtime với restart policy và dừng sạch bằng SIGTERM. Còn thiếu: healthcheck (ví dụ dựa trên `worker.heartbeat_at`), một service worker backfill có `JETSTREAM_API_KEY` (K mục 29), và giải phóng lease khi tắt (K mục 28).
