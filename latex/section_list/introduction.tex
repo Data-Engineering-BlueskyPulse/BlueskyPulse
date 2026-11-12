@@ -1,0 +1,111 @@
+% Version 1.0.0, 2026-11-11: Add project context, objectives, application domain and scope.
+\section{Giới thiệu đề tài}
+\label{sec:introduction}
+
+\subsection{Bối cảnh và mục tiêu của BlueskyPulse}
+
+Một công ty dịch vụ truyền thông số cần theo dõi thảo luận trên mạng xã hội
+để tư vấn nội dung, giám sát thương hiệu và tìm kiếm tác giả phù hợp cho
+khách hàng. Chẳng hạn, khi chuẩn bị nội dung về một chủ đề, đội phụ trách
+cần biết chủ đề đó đang được nhắc đến nhiều hay ít, bài nào nhận được sự
+quan tâm và thời điểm nào thường có nhiều hoạt động. Khi xuất hiện biến
+động liên quan đến thương hiệu, người phụ trách cũng cần nhanh chóng tìm
+được các bài đăng làm căn cứ để xem xét tình huống.
+
+Nếu chỉ tìm kiếm và đọc từng bài riêng lẻ, người dùng phải tự đối chiếu
+thời gian, tổng hợp tương tác và so sánh kết quả giữa các nhóm bài. Trong
+khi đó, bài đăng và tương tác phát sinh ở những thời điểm khác nhau: một
+bài đã đăng từ trước vẫn có thể tiếp tục nhận lượt thích, trả lời hoặc
+trích dẫn. Vì vậy, để trả lời các câu hỏi trên một cách nhất quán, cần
+chuẩn bị dữ liệu có liên kết giữa bài đăng, tác giả, tương tác và thời
+điểm phát sinh trước khi tạo số liệu phân tích.
+
+Từ bài toán này, nhóm thực hiện đề tài \textbf{BlueskyPulse --- Xây dựng
+hệ thống thu thập, xử lý và phân tích dữ liệu mạng xã hội Bluesky gần
+thời gian thực}. Hệ thống hướng tới việc chuyển dữ liệu công khai thu
+thập được thành số liệu, biểu đồ và danh sách bài đăng/tác giả có thể
+khai thác qua ứng dụng. Dữ liệu được tiếp nhận và xử lý liên tục để kết
+quả có thể cập nhật theo hoạt động mới đã thu thập.
+
+\textbf{Mục tiêu nghiệp vụ của đề tài:}
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Phản ứng sớm với biến động truyền thông:} Nhận diện chủ
+    đề đang nổi lên và các thay đổi bất thường về mức nhắc đến thương hiệu,
+    giúp người phụ trách xác định nội dung cần theo dõi hoặc điều tra.
+    \item \textbf{Hỗ trợ lựa chọn nội dung và đối tượng ưu tiên:} Cung cấp
+    căn cứ về chủ đề, nhóm ngôn ngữ và khung giờ hoạt động để lập kế hoạch
+    nội dung và lựa chọn hướng phân tích tiếp theo.
+    \item \textbf{Giảm thời gian tìm kiếm thủ công:} Sắp xếp bài đăng và
+    tác giả theo các chỉ số có thể kiểm tra, hỗ trợ biên tập thông tin
+    và lập danh sách tác giả tiềm năng để hợp tác.
+\end{itemize}
+
+\textbf{Mục tiêu về kỹ thuật dữ liệu:}
+\begin{itemize}[leftmargin=*]
+    \item Xây dựng luồng thu thập, lưu trữ và xử lý dữ liệu từ sự kiện
+    nguồn đến dữ liệu phân tích phục vụ ứng dụng.
+    \item Chuẩn hóa dữ liệu, liên kết bài đăng với tương tác và tổng hợp
+    theo thời gian, chủ đề, ngôn ngữ hoặc tác giả để trả lời sáu yêu cầu
+    nghiệp vụ BR1--BR6.
+    \item Đánh giá tính đúng của dữ liệu sau xử lý, hiệu năng giải pháp
+    và hiệu quả hỗ trợ người dùng khai thác kết quả qua ứng dụng.
+\end{itemize}
+
+\subsection{Lĩnh vực ứng dụng và các bên liên quan}
+
+Đề tài thuộc lĩnh vực \textbf{truyền thông số và marketing}, tập trung vào
+hoạt động theo dõi và phân tích thảo luận trên mạng xã hội
+(\textit{social listening}). Bối cảnh ứng dụng được chọn là một công ty
+dịch vụ truyền thông số (\textit{digital media agency}) phục vụ khách hàng
+là thương hiệu và tòa soạn. Bluesky là nền tảng cung cấp dữ liệu công khai
+được sử dụng trong phạm vi đề tài.
+
+Các bên liên quan trong bối cảnh này gồm:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Công ty dịch vụ truyền thông số:} Đơn vị khai thác kết
+    quả phân tích để lập kế hoạch nội dung, theo dõi thảo luận và đề xuất
+    hoạt động truyền thông cho khách hàng.
+    \item \textbf{Khách hàng là thương hiệu:} Bên cần thông tin về mức độ
+    được nhắc đến, diễn biến thảo luận và các tác giả có thể phù hợp với
+    hoạt động hợp tác truyền thông.
+    \item \textbf{Khách hàng là tòa soạn:} Bên cần phát hiện chủ đề và
+    bài đăng đáng chú ý để tiếp tục kiểm tra, biên tập hoặc đưa tin.
+\end{itemize}
+
+Các vai trò sử dụng trực tiếp kết quả gồm đội chiến lược nội dung, quản
+lý thương hiệu và quan hệ công chúng, biên tập viên/nhà báo, nhà phân tích
+thị trường và quản lý hợp tác. Mô tả cùng yêu cầu thực tế của từng vai trò
+được trình bày tại Mục~\ref{subsec:business-stakeholders}.
+
+\subsection{Phạm vi đề tài}
+
+Phạm vi thực hiện tập trung vào dữ liệu công khai trên Bluesky và việc
+chuẩn bị dữ liệu cho sáu yêu cầu nghiệp vụ đã xác định:
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Dữ liệu sử dụng:} Thu thập sự kiện tạo mới của bài đăng
+    và tương tác từ Jetstream của Bluesky; bổ sung thông tin bài đích khi
+    cần để liên kết và phân loại tương tác. Dữ liệu phân tích được khai
+    thác theo khoảng thời gian thực tế đã quan sát.
+    \item \textbf{Chức năng nghiệp vụ:} Phát hiện chủ đề/hashtag nổi bật
+    (BR1), theo dõi thương hiệu và cảnh báo biến động (BR2), xếp hạng bài
+    đăng theo tương tác (BR3), so sánh hoạt động theo ngôn ngữ (BR4), phân
+    tích khung giờ hoạt động (BR5) và xếp hạng tác giả theo chủ đề (BR6).
+    \item \textbf{Giải pháp kỹ thuật dữ liệu:} Thiết kế và xây dựng các
+    bước tiếp nhận, lưu dữ liệu thô, chuẩn hóa, bổ sung thông tin, tổng
+    hợp và truy vấn dữ liệu phục vụ các chức năng trên; giới thiệu giải
+    pháp thay thế làm cơ sở so sánh.
+    \item \textbf{Ứng dụng khai thác:} Hướng tới cung cấp bộ lọc, số liệu,
+    biểu đồ, bảng xếp hạng và bài đăng làm căn cứ, giúp người dùng xem xét
+    kết quả theo nhu cầu của từng vai trò.
+    \item \textbf{Thực nghiệm và đánh giá:} Kiểm tra tính đúng của kết
+    quả sau xử lý, đo hiệu năng trong điều kiện thực nghiệm và đánh giá
+    khả năng hỗ trợ khai thác dữ liệu qua ứng dụng.
+\end{itemize}
+
+Trong phạm vi xử lý hiện tại, hệ thống chỉ tính các hoạt động tạo mới đã
+thu thập, chưa điều chỉnh lại số liệu khi bài đăng hoặc tương tác bị sửa,
+xóa. Kết quả vì vậy phản ánh phần dữ liệu quan sát được, có thể chịu ảnh
+hưởng của gián đoạn thu thập hoặc thiếu thông tin, và không được diễn giải
+là thống kê đầy đủ của toàn bộ Bluesky. Các chức năng ứng dụng nêu trên
+là phạm vi hướng tới của đề tài; mức độ hoàn thành và kết quả kiểm chứng
+được trình bày trong các phần phát triển ứng dụng và thực nghiệm.

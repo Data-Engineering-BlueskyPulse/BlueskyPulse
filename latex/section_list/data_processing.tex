@@ -1,0 +1,918 @@
+% Version 1.4.0, 2026-11-12: Frame schema cells, list tables without BR sections and embed MV SQL.
+\subsection{Xử lý, chuẩn hóa và bổ sung dữ liệu}
+\label{subsec:data-processing}
+
+\begingroup
+\setlength{\LTcapwidth}{\textwidth}
+% Keep SQL formatting local to this subsection.
+\lstdefinestyle{bspProcessingSQL}{
+    style=mystyle,
+    language=SQL,
+    basicstyle=\ttfamily\scriptsize,
+    keywordstyle=\color{blue},
+    identifierstyle=\color{black},
+    stringstyle=\color{codepurple},
+    commentstyle=\color{codegreen},
+    numbers=none,
+    frame=single,
+    breaklines=true,
+    breakatwhitespace=false,
+    showstringspaces=false
+}
+% Add the indicated PDF under latex/figures/processing/ to replace each placeholder.
+\newcommand{\bspProcessingFigure}[4]{%
+    \begin{figure}[H]
+        \centering
+        \IfFileExists{figures/processing/#1.pdf}{%
+            \includegraphics[width=\linewidth,height=0.43\textheight,keepaspectratio]{figures/processing/#1.pdf}%
+        }{%
+            \fbox{%
+                \begin{minipage}[c][3.6cm][c]{0.93\linewidth}
+                    \centering
+                    \textbf{Vị trí chèn hình}\\[0.6em]
+                    #3\\[0.8em]
+                    {\footnotesize\path{figures/processing/#1.pdf}}
+                \end{minipage}%
+            }%
+        }
+        \caption{#2}
+        \label{#4}
+    \end{figure}
+}
+
+Processing chuyển các sự kiện tạo mới đã thu thập thành dữ liệu bài đăng,
+kết quả khớp từ khóa và tương tác đủ thông tin bài đích. Luồng xử lý sử dụng
+Spark Structured Streaming, bộ nhớ đệm Hazelcast và AppView; đầu ra được
+ghi vào ClickHouse để phục vụ tổng hợp nghiệp vụ.
+
+\bspProcessingFigure{01_processing_overview}
+{Luồng xử lý bài đăng và tương tác}
+{Kafka nguồn $\rightarrow$ Spark $\rightarrow$ dữ liệu bài đăng và watchlist\\[0.4em]
+Tương tác $\rightarrow$ bổ sung metadata $\rightarrow$ Kafka kết quả
+$\rightarrow$ Spark sink\\[0.4em]
+Hai nhánh cùng cung cấp dữ liệu chuẩn hóa cho ClickHouse}
+{fig:processing-overview}
+
+\textbf{Vai trò của các thành phần trong sơ đồ:}
+\begin{itemize}
+    \item \textbf{Kafka nguồn:} Tiếp nhận sự kiện từ collector, cung cấp
+    dữ liệu đầu vào cho Spark nguồn.
+    \item \textbf{Spark nguồn:} Đọc micro-batch, lưu bản thô, chuẩn hóa
+    bài đăng và chuyển các quan hệ tương tác sang bước bổ sung metadata.
+    \item \textbf{Bronze Parquet:} Lưu dữ liệu Kafka thô cùng thông tin
+    tiếp nhận để tra cứu và phục vụ xử lý lại khi cần.
+    \item \textbf{PostgreSQL:} Cung cấp danh sách hashtag đang bật,
+    từ điển chủ đề và watchlist cho bước đối chiếu cấu hình.
+    \item \textbf{Buffer bổ sung metadata:} Gom tương tác chờ tra thông
+    tin bài đích trong RAM và chuyển tương tác đủ thông tin sang Kafka kết quả.
+    \item \textbf{Hazelcast:} Lưu metadata bài đích theo URI để giảm
+    số lần phải gọi AppView.
+    \item \textbf{AppView:} Cung cấp metadata qua \texttt{getPosts}
+    khi bài đích chưa có trong cache.
+    \item \textbf{Kafka kết quả:} Chuyển các tương tác đã đủ metadata
+    sang luồng ghi dữ liệu riêng.
+    \item \textbf{Spark sink tương tác:} Đọc Kafka kết quả, kiểm tra
+    message và ghi các tương tác hợp lệ vào ClickHouse.
+    \item \textbf{ClickHouse:} Lưu dữ liệu chuẩn hóa và tạo các bảng
+    tổng hợp theo phút/giờ phục vụ truy vấn nghiệp vụ.
+\end{itemize}
+
+\subsubsection{Tiếp nhận lô dữ liệu và lưu bản thô}
+
+\begin{itemize}
+    \item Spark đọc Kafka theo các lô nhỏ (\textit{micro-batch}); đầu vào
+    nghiệp vụ đã được collector giới hạn ở hoạt động tạo mới.
+    \item Dữ liệu Kafka được lưu thành Bronze Parquet để giữ bản thô và
+    thông tin tiếp nhận; nhánh nghiệp vụ xử lý trực tiếp lô đang đọc.
+\end{itemize}
+
+\bspProcessingFigure{02_microbatch_bronze}
+{Từ một micro-batch Kafka đến bản thô và nhánh xử lý}
+{Kafka micro-batch\\[0.4em]
+Nhánh lưu: raw bytes, topic, partition, offset $\rightarrow$ Bronze Parquet\\[0.4em]
+Nhánh xử lý: đọc envelope và nội dung record $\rightarrow$ chuẩn hóa}
+{fig:processing-bronze}
+
+\subsubsection{Chuẩn hóa bài đăng và thời gian}
+
+Các quy tắc chính được minh họa trong
+Bảng~\ref{tab:processing-normalization}; các giá trị là ví dụ, không phải
+số liệu thực nghiệm.
+
+\begin{table}[H]
+    \centering
+    \caption{Chuẩn hóa bài đăng và thời gian sự kiện}
+    \label{tab:processing-normalization}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{@{}p{0.22\textwidth}XX@{}}
+        \toprule
+        \textbf{Dữ liệu nguồn} & \textbf{Xử lý} & \textbf{Kết quả} \\
+        \midrule
+        DID, collection, rkey & Dựng URI bản ghi và xác định tác giả. &
+        \texttt{record\_uri}, \texttt{author\_did}. \\
+        Văn bản bài đăng & Giữ nội dung gốc và tạo bản dùng đối chiếu từ khóa. &
+        \texttt{text\_raw}, \texttt{text\_match}. \\
+        \texttt{langs = [vi-VN]} & Lấy ngôn ngữ đầu tiên, chuẩn hóa mã. &
+        \texttt{lang = vi}; thiếu thông tin thì \texttt{unknown}. \\
+        Hashtag \texttt{SPARK, Spark} & Chuyển chữ thường, loại trùng trong bài. &
+        Một nhãn \texttt{spark} trước khi đối chiếu danh sách theo dõi. \\
+        \texttt{record.createdAt} & Đọc độ lệch múi giờ, chuyển về UTC. &
+        \texttt{event\_time}; ví dụ \texttt{09:00+07:00} thành \texttt{02:00Z}. \\
+        Giờ tiếp nhận, giờ xử lý & Phân biệt với thời gian hoạt động nguồn. &
+        Không dùng thay \texttt{event\_time} khi thống kê nghiệp vụ. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\subsubsection{Đối chiếu chủ đề, hashtag và watchlist}
+
+Cấu hình được đọc từ PostgreSQL. Ba phép đối chiếu trên cùng một bài
+có đầu vào và đầu ra khác nhau như Bảng~\ref{tab:processing-matching}.
+
+\begin{table}[H]
+    \centering
+    \caption{Đối chiếu cấu hình chủ đề, hashtag và watchlist}
+    \label{tab:processing-matching}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{@{}p{0.16\textwidth}XX@{}}
+        \toprule
+        \textbf{Nhóm} & \textbf{Dữ liệu và cấu hình đối chiếu} &
+        \textbf{Kết quả} \\
+        \midrule
+        Chủ đề & Văn bản, hashtag gốc và từ điển chủ đề. &
+        \texttt{topic\_ids}; một bài có thể thuộc nhiều chủ đề. \\
+        Hashtag & Hashtag đã chuẩn hóa và danh sách hashtag đang bật. &
+        \texttt{hashtags} chỉ giữ các nhãn đang theo dõi. \\
+        Watchlist & Văn bản dùng đối chiếu và các bộ từ khóa theo dõi. &
+        Các watchlist khớp cùng từ khóa làm căn cứ; chỉ kết quả khớp
+        được ghi sang \texttt{post\_watchlist\_checks}. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+Chủ đề được đối chiếu với hashtag gốc trước khi lọc nhãn theo dõi.
+Bài không khớp chủ đề/watchlist hoặc không có hashtag được giữ vẫn có
+thể được ghi vào \texttt{post\_changes}.
+
+\textbf{Thiết kế ba bảng cấu hình PostgreSQL.}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{tracked\_hashtags}}\label{tab:processing-pg-tracked-hashtags}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{hashtag} & \texttt{text} & Nhãn theo dõi đã chuẩn hóa, không rỗng và không bắt đầu bằng dấu \#. \\ \hline
+    \path{enabled} & \texttt{boolean} & Có giữ nhãn này trong kết quả của các lô mới hay không, mặc định true. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{PRIMARY KEY:} \path{hashtag}.
+    \item \textbf{Ràng buộc:} \path{hashtag} không rỗng, không có dấu \# ở đầu.
+\end{itemize}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{topic\_dictionary}}\label{tab:processing-pg-topic-dictionary}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{topic_id} & \texttt{text} & Mã chủ đề, bắt đầu bằng chữ thường và chỉ gồm chữ thường, số, gạch dưới hoặc gạch ngang. \\ \hline
+    \path{name} & \texttt{text} & Tên hiển thị của chủ đề, không được rỗng. \\ \hline
+    \path{keywords} & \texttt{text[]} & Danh sách từ/cụm từ đối chiếu nội dung, mặc định mảng rỗng. \\ \hline
+    \path{hashtags} & \texttt{text[]} & Danh sách hashtag đối chiếu nhãn gốc, mặc định mảng rỗng. \\ \hline
+    \path{enabled} & \texttt{boolean} & Cho phép rule tham gia phân loại, mặc định true. \\ \hline
+    \path{updated_at} & \texttt{timestamptz} & Thời điểm cập nhật rule, giá trị mặc định khi tạo dòng là \path{clock_timestamp()}. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{PRIMARY KEY:} \path{topic_id}.
+    \item \textbf{Ràng buộc:} \path{name} không rỗng. Tổng số phần tử của \path{keywords} và \path{hashtags} phải lớn hơn 0.
+\end{itemize}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{watchlist\_dictionary}}\label{tab:processing-pg-watchlist-dictionary}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{watchlist_id} & \texttt{text} & Mã watchlist, cùng quy tắc định dạng với mã chủ đề. \\ \hline
+    \path{name} & \texttt{text} & Tên hiển thị của watchlist, không được rỗng. \\ \hline
+    \path{keywords} & \texttt{text[]} & Danh sách từ/cụm từ theo dõi, phải có ít nhất một phần tử. \\ \hline
+    \path{enabled} & \texttt{boolean} & Cho phép rule tham gia so khớp, mặc định true. \\ \hline
+    \path{updated_at} & \texttt{timestamptz} & Thời điểm cập nhật rule, giá trị mặc định khi tạo dòng là \path{clock_timestamp()}. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{PRIMARY KEY:} \path{watchlist_id}.
+    \item \textbf{Ràng buộc:} \path{name} không rỗng, \path{keywords} có ít nhất một phần tử.
+\end{itemize}
+
+\subsubsection{Tách các quan hệ tương tác}
+
+\begin{itemize}
+    \item Like/repost tham chiếu đến bài đích; reply/quote được tách từ quan
+    hệ trong bài đăng nguồn.
+    \item Mỗi tương tác giữ người thực hiện, loại hoạt động, bài đích và
+    thời gian sự kiện nguồn; tác giả bài đích là thông tin cần bổ sung.
+    \item Bài reply/quote vẫn đóng góp một bài mới ở nhánh bài đăng và
+    một quan hệ tương ứng ở nhánh tương tác.
+\end{itemize}
+
+\bspProcessingFigure{05_interaction_extraction}
+{Phân biệt bản ghi nguồn, người tương tác và bài nhận tương tác}
+{Bài thường $\rightarrow$ bản ghi bài đăng\\[0.4em]
+Bài reply/quote $\rightarrow$ bản ghi bài đăng và quan hệ tương tác\\[0.4em]
+Like/repost $\rightarrow$ quan hệ tương tác\\[0.4em]
+Mỗi quan hệ: người thực hiện $\rightarrow$ bài đích $\rightarrow$ tác giả bài đích}
+{fig:processing-interactions}
+
+\subsubsection{Bổ sung thông tin bài đích}
+
+\begin{itemize}
+    \item Tra metadata theo URI bài đích trong Hazelcast; nếu có, tái sử
+    dụng tác giả, thời điểm tạo, ngôn ngữ, hashtag và chủ đề.
+    \item Nếu chưa có, gom các URI cần tra trong bộ nhớ rồi gọi AppView
+    \texttt{getPosts}; metadata hợp lệ được đưa vào cache và gắn vào tương tác.
+    \item Bài lấy bổ sung chỉ cung cấp ngữ cảnh cho tương tác: không tạo
+    thêm bài mới và không cộng bộ đếm tương tác của API vào số liệu stream.
+\end{itemize}
+
+\bspProcessingFigure{06_target_post_enrichment}
+{Tra cache và bổ sung metadata bằng AppView}
+{URI bài đích $\rightarrow$ Hazelcast\\[0.4em]
+Có metadata: gắn trực tiếp vào tương tác\\[0.4em]
+Chưa có metadata: gom URI trong RAM $\rightarrow$ AppView \texttt{getPosts}
+$\rightarrow$ cập nhật cache\\[0.4em]
+Kết quả: tương tác đủ thông tin bài nhận tương tác}
+{fig:processing-enrichment}
+
+\subsubsection{Chuyển giao và ghi dữ liệu chuẩn hóa}
+
+\begin{itemize}
+    \item Spark nguồn ghi \texttt{post\_changes} và
+    \texttt{post\_watchlist\_checks} trực tiếp vào ClickHouse.
+    \item Tương tác đủ metadata được publish sang Kafka kết quả; một Spark
+    stream riêng đọc, kiểm tra message và ghi \texttt{interaction\_changes}.
+    \item Silver là dữ liệu chuẩn hóa trong ClickHouse; Bronze giữ bản thô
+    Parquet. Các bảng chuẩn hóa là đầu vào của bước tổng hợp ở phần sau.
+\end{itemize}
+
+\bspProcessingFigure{07_normalized_outputs}
+{Hai đường ghi vào ba nhóm dữ liệu chuẩn hóa}
+{Spark nguồn $\rightarrow$ \texttt{post\_changes}\\[0.4em]
+Spark nguồn $\rightarrow$ \texttt{post\_watchlist\_checks}\\[0.4em]
+Tương tác đủ metadata $\rightarrow$ Kafka kết quả $\rightarrow$ Spark sink
+$\rightarrow$ \texttt{interaction\_changes}}
+{fig:processing-outputs}
+
+\textbf{Ba bảng dữ liệu chuẩn hóa.}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{post\_changes}}\label{tab:processing-ch-post-changes}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{record_uri} & \texttt{String} & URI bài đăng nguồn. \\ \hline
+    \path{operation} & \texttt{LowCardinality(\allowbreak String)} & Loại hoạt động, luôn là \texttt{create} trong phạm vi hiện tại. \\ \hline
+    \path{author_did} & \texttt{String} & DID tác giả bài đăng. \\ \hline
+    \path{event_time} & \texttt{DateTime64(\allowbreak 6,\allowbreak 'UTC')} & Thời gian tạo hoạt động nguồn, chuẩn hóa UTC và giữ microsecond. \\ \hline
+    \path{post_created_at} & \texttt{Nullable(\allowbreak DateTime64(\allowbreak 6,\allowbreak 'UTC'))} & Giờ tạo bài đăng, bằng thời gian sự kiện của post-create. \\ \hline
+    \path{text_raw} & \texttt{Nullable(\allowbreak String)} & Văn bản bài đăng gốc. \\ \hline
+    \path{text_match} & \texttt{Nullable(\allowbreak String)} & Văn bản dùng so khớp sau khi lowercase và chuẩn hóa Unicode NFC. \\ \hline
+    \path{lang} & \texttt{Nullable(\allowbreak String)} & Mã ngôn ngữ đã chuẩn hóa. \\ \hline
+    \path{hashtags} & \texttt{Array(\allowbreak String)} & Hashtag được giữ theo danh sách đang bật. \\ \hline
+    \path{topic_ids} & \texttt{Array(\allowbreak String)} & Danh sách mã chủ đề khớp bài đăng, không lặp. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{MergeTree}. \textbf{ORDER BY:} \path{(record_uri, event_time)}.
+    \item \textbf{PARTITION BY:} Không khai báo. \textbf{GROUP BY:} Không áp dụng ở bảng chi tiết.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{interaction\_changes}}\label{tab:processing-ch-interaction-changes}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{source_record_uri} & \texttt{String} & URI bản ghi nguồn sinh ra quan hệ tương tác. \\ \hline
+    \path{operation} & \texttt{LowCardinality(\allowbreak String)} & Loại hoạt động, luôn là \texttt{create} trong phạm vi hiện tại. \\ \hline
+    \path{interaction_type} & \texttt{LowCardinality(\allowbreak String)} & Loại tương tác: like, repost, reply hoặc quote. \\ \hline
+    \path{actor_did} & \texttt{String} & DID tài khoản thực hiện tương tác. \\ \hline
+    \path{subject_uri} & \texttt{String} & URI bài nhận tương tác. \\ \hline
+    \path{event_time} & \texttt{DateTime64(\allowbreak 6,\allowbreak 'UTC')} & Thời gian tạo hoạt động nguồn, chuẩn hóa UTC và giữ microsecond. \\ \hline
+    \path{subject_author_did} & \texttt{String} & DID tác giả bài nhận tương tác. \\ \hline
+    \path{subject_created_at} & \texttt{DateTime64(\allowbreak 6,\allowbreak 'UTC')} & Giờ tạo bài đích, không thay thế giờ phát sinh tương tác. \\ \hline
+    \path{subject_text} & \texttt{String} & Văn bản bài đích dùng cung cấp ngữ cảnh. \\ \hline
+    \path{subject_lang} & \texttt{LowCardinality(\allowbreak String)} & Ngôn ngữ đã chuẩn hóa của bài đích. \\ \hline
+    \path{subject_hashtags} & \texttt{Array(\allowbreak String)} & Hashtag bài đích được giữ theo cấu hình theo dõi. \\ \hline
+    \path{subject_topic_ids} & \texttt{Array(\allowbreak String)} & Danh sách chủ đề của bài đích, không lặp. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{MergeTree}. \textbf{ORDER BY:} \path{(source_record_uri, interaction_type, event_time)}.
+    \item \textbf{PARTITION BY:} Không khai báo. \textbf{GROUP BY:} Không áp dụng ở bảng chi tiết.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{post\_watchlist\_checks}}\label{tab:processing-ch-post-watchlist-checks}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{record_uri} & \texttt{String} & URI bài đăng nguồn. \\ \hline
+    \path{operation} & \texttt{LowCardinality(\allowbreak String)} & Loại hoạt động, luôn là \texttt{create} trong phạm vi hiện tại. \\ \hline
+    \path{event_time} & \texttt{DateTime64(\allowbreak 6,\allowbreak 'UTC')} & Thời gian tạo hoạt động nguồn, chuẩn hóa UTC và giữ microsecond. \\ \hline
+    \path{matches} & \texttt{Array(\allowbreak Tuple(\allowbreak watchlist\_id String,\allowbreak matched\_keywords Array(\allowbreak String)))} & Mảng watchlist khớp, mỗi phần tử chứa mã watchlist và các từ khóa khớp. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{MergeTree}. \textbf{ORDER BY:} \path{(record_uri, event_time)}.
+    \item \textbf{PARTITION BY:} Không khai báo. \textbf{GROUP BY:} Không áp dụng ở bảng chi tiết.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\textbf{Các bảng tổng hợp và materialized view.}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{tag\_minute} và \texttt{tag\_hour}}\label{tab:processing-ch-tag}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{tag} & \texttt{String} & Hashtag đã chuẩn hóa. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{post_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số bài tạo mới trong nhóm. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(tag, bucket_time)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_tag_minute
+TO tag_minute AS
+SELECT arrayJoin(hashtags) AS tag, toStartOfMinute(event_time) AS bucket_time,
+       sumState(toUInt64(1)) AS post_count_state
+FROM post_changes
+WHERE operation = 'create'
+GROUP BY tag, bucket_time;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_tag_hour
+TO tag_hour AS
+SELECT tag, toStartOfHour(bucket_time) AS bucket_time,
+       sumMergeState(post_count_state) AS post_count_state
+FROM tag_minute
+GROUP BY tag, bucket_time;
+\end{lstlisting}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{topic\_minute} và \texttt{topic\_hour}}\label{tab:processing-ch-topic}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{topic_id} & \texttt{String} & Mã chủ đề được đối chiếu từ cấu hình. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{post_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số bài tạo mới trong nhóm. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(topic_id, bucket_time)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_topic_minute
+TO topic_minute AS
+SELECT arrayJoin(topic_ids) AS topic_id, toStartOfMinute(event_time) AS bucket_time,
+       sumState(toUInt64(1)) AS post_count_state
+FROM post_changes
+WHERE operation = 'create'
+GROUP BY topic_id, bucket_time;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_topic_hour
+TO topic_hour AS
+SELECT topic_id, toStartOfHour(bucket_time) AS bucket_time,
+       sumMergeState(post_count_state) AS post_count_state
+FROM topic_minute
+GROUP BY topic_id, bucket_time;
+\end{lstlisting}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{watchlist\_minute} và \texttt{watchlist\_hour}}\label{tab:processing-ch-watchlist}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{watchlist_id} & \texttt{String} & Mã watchlist có bài khớp. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{mention_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số bài khớp watchlist. Mỗi bài/watchlist đóng góp một mention. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(watchlist_id, bucket_time)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_watchlist_minute
+TO watchlist_minute AS
+SELECT matched.watchlist_id AS watchlist_id, toStartOfMinute(event_time) AS bucket_time,
+       sumState(toUInt64(1)) AS mention_count_state
+FROM post_watchlist_checks ARRAY JOIN matches AS matched
+WHERE operation = 'create'
+GROUP BY watchlist_id, bucket_time;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_watchlist_hour
+TO watchlist_hour AS
+SELECT watchlist_id, toStartOfHour(bucket_time) AS bucket_time,
+       sumMergeState(mention_count_state) AS mention_count_state
+FROM watchlist_minute
+GROUP BY watchlist_id, bucket_time;
+\end{lstlisting}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{post\_interaction\_minute} và \texttt{post\_interaction\_hour}}\label{tab:processing-ch-post-interaction}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{subject_uri} & \texttt{String} & URI bài nhận tương tác. \\ \hline
+    \path{interaction_type} & \texttt{LowCardinality(\allowbreak String)} & Loại tương tác dùng tách các số đếm. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{interaction_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số tương tác phát sinh trong cửa sổ. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(bucket_time, subject_uri, interaction_type)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_post_interaction_minute
+TO post_interaction_minute AS
+SELECT subject_uri, interaction_type,
+       toStartOfMinute(event_time) AS bucket_time,
+       sumState(toUInt64(1)) AS interaction_count_state
+FROM interaction_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, subject_uri, interaction_type;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_post_interaction_hour
+TO post_interaction_hour AS
+SELECT subject_uri, interaction_type,
+       toStartOfHour(bucket_time) AS bucket_time,
+       sumMergeState(interaction_count_state) AS interaction_count_state
+FROM post_interaction_minute
+GROUP BY bucket_time, subject_uri, interaction_type;
+\end{lstlisting}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{post\_interaction\_by\_hashtag\_minute} và \texttt{post\_interaction\_by\_hashtag\_hour}}\label{tab:processing-ch-post-interaction-by-hashtag}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{hashtag} & \texttt{String} & Hashtag của bài hoặc bài nhận tương tác. \\ \hline
+    \path{subject_uri} & \texttt{String} & URI bài nhận tương tác. \\ \hline
+    \path{interaction_type} & \texttt{LowCardinality(\allowbreak String)} & Loại tương tác dùng tách các số đếm. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{interaction_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số tương tác phát sinh trong cửa sổ. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(bucket_time, hashtag, subject_uri, interaction_type)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_post_interaction_by_hashtag_minute
+TO post_interaction_by_hashtag_minute AS
+SELECT arrayJoin(subject_hashtags) AS hashtag, subject_uri, interaction_type,
+       toStartOfMinute(event_time) AS bucket_time,
+       sumState(toUInt64(1)) AS interaction_count_state
+FROM interaction_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, hashtag, subject_uri, interaction_type;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_post_interaction_by_hashtag_hour
+TO post_interaction_by_hashtag_hour AS
+SELECT hashtag, subject_uri, interaction_type,
+       toStartOfHour(bucket_time) AS bucket_time,
+       sumMergeState(interaction_count_state) AS interaction_count_state
+FROM post_interaction_by_hashtag_minute
+GROUP BY bucket_time, hashtag, subject_uri, interaction_type;
+\end{lstlisting}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{post\_interaction\_by\_topic\_minute} và \texttt{post\_interaction\_by\_topic\_hour}}\label{tab:processing-ch-post-interaction-by-topic}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{topic_id} & \texttt{String} & Mã chủ đề được đối chiếu từ cấu hình. \\ \hline
+    \path{subject_uri} & \texttt{String} & URI bài nhận tương tác. \\ \hline
+    \path{interaction_type} & \texttt{LowCardinality(\allowbreak String)} & Loại tương tác dùng tách các số đếm. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{interaction_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số tương tác phát sinh trong cửa sổ. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(bucket_time, topic_id, subject_uri, interaction_type)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_post_interaction_by_topic_minute
+TO post_interaction_by_topic_minute AS
+SELECT arrayJoin(subject_topic_ids) AS topic_id, subject_uri, interaction_type,
+       toStartOfMinute(event_time) AS bucket_time,
+       sumState(toUInt64(1)) AS interaction_count_state
+FROM interaction_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, topic_id, subject_uri, interaction_type;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_post_interaction_by_topic_hour
+TO post_interaction_by_topic_hour AS
+SELECT topic_id, subject_uri, interaction_type,
+       toStartOfHour(bucket_time) AS bucket_time,
+       sumMergeState(interaction_count_state) AS interaction_count_state
+FROM post_interaction_by_topic_minute
+GROUP BY bucket_time, topic_id, subject_uri, interaction_type;
+\end{lstlisting}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{language\_minute} và \texttt{language\_hour}}\label{tab:processing-ch-language}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{lang} & \texttt{LowCardinality(\allowbreak String)} & Ngôn ngữ của bài hoặc bài nhận tương tác. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{new_post_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số bài tạo mới. \\ \hline
+    \path{active_post_count_state} & \texttt{AggregateFunction(\allowbreak uniqExact,\allowbreak String)} & Trạng thái tập URI bài tạo mới hoặc nhận tương tác để đếm số bài có hoạt động khác nhau. \\ \hline
+    \path{author_count_state} & \texttt{AggregateFunction(\allowbreak uniqExact,\allowbreak String)} & Trạng thái tập DID tác giả của các bài có hoạt động. \\ \hline
+    \path{interaction_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số tương tác phát sinh trong cửa sổ. \\ \hline
+    \path{responded_post_count_state} & \texttt{AggregateFunction(\allowbreak uniqExact,\allowbreak Nullable(\allowbreak String))} & Trạng thái tập URI bài nhận ít nhất một reply/quote. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(bucket_time, lang)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_language_interactions_minute
+TO language_minute AS
+SELECT
+    subject_lang AS lang,
+    toStartOfMinute(event_time) AS bucket_time,
+    sumState(toUInt64(0)) AS new_post_count_state,
+    uniqExactState(subject_uri) AS active_post_count_state,
+    uniqExactState(subject_author_did) AS author_count_state,
+    sumState(toUInt64(1)) AS interaction_count_state,
+    uniqExactState(if(
+        interaction_type IN ('reply', 'quote'),
+        CAST(subject_uri AS Nullable(String)),
+        CAST(NULL AS Nullable(String))
+    )) AS responded_post_count_state
+FROM interaction_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, lang;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_language_posts_minute
+TO language_minute AS
+SELECT
+    ifNull(nullIf(lang, ''), 'unknown') AS lang,
+    toStartOfMinute(event_time) AS bucket_time,
+    sumState(toUInt64(1)) AS new_post_count_state,
+    uniqExactState(record_uri) AS active_post_count_state,
+    uniqExactState(author_did) AS author_count_state,
+    sumState(toUInt64(0)) AS interaction_count_state,
+    uniqExactState(CAST(NULL AS Nullable(String))) AS responded_post_count_state
+FROM post_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, lang;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_language_hour
+TO language_hour AS
+SELECT
+    lang,
+    toStartOfHour(m.bucket_time) AS bucket_time,
+    sumMergeState(m.new_post_count_state) AS new_post_count_state,
+    uniqExactMergeState(m.active_post_count_state) AS active_post_count_state,
+    uniqExactMergeState(m.author_count_state) AS author_count_state,
+    sumMergeState(m.interaction_count_state) AS interaction_count_state,
+    uniqExactMergeState(m.responded_post_count_state) AS responded_post_count_state
+FROM language_minute AS m
+GROUP BY bucket_time, lang;
+\end{lstlisting}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{language\_hashtag\_minute} và \texttt{language\_hashtag\_hour}}\label{tab:processing-ch-language-hashtag}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{lang} & \texttt{LowCardinality(\allowbreak String)} & Ngôn ngữ của bài hoặc bài nhận tương tác. \\ \hline
+    \path{hashtag} & \texttt{String} & Hashtag của bài hoặc bài nhận tương tác. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{active_post_count_state} & \texttt{AggregateFunction(\allowbreak uniqExact,\allowbreak String)} & Trạng thái tập URI bài có hoạt động mang hashtag trong nhóm ngôn ngữ. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(bucket_time, lang, hashtag)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_language_hashtag_interactions_minute
+TO language_hashtag_minute AS
+SELECT
+    subject_lang AS lang,
+    arrayJoin(subject_hashtags) AS hashtag,
+    toStartOfMinute(event_time) AS bucket_time,
+    uniqExactState(subject_uri) AS active_post_count_state
+FROM interaction_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, lang, hashtag;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_language_hashtag_posts_minute
+TO language_hashtag_minute AS
+SELECT
+    ifNull(nullIf(lang, ''), 'unknown') AS lang,
+    arrayJoin(hashtags) AS hashtag,
+    toStartOfMinute(event_time) AS bucket_time,
+    uniqExactState(record_uri) AS active_post_count_state
+FROM post_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, lang, hashtag;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_language_hashtag_hour
+TO language_hashtag_hour AS
+SELECT
+    lang, hashtag,
+    toStartOfHour(m.bucket_time) AS bucket_time,
+    uniqExactMergeState(m.active_post_count_state) AS active_post_count_state
+FROM language_hashtag_minute AS m
+GROUP BY bucket_time, lang, hashtag;
+\end{lstlisting}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{language\_topic\_minute} và \texttt{language\_topic\_hour}}\label{tab:processing-ch-language-topic}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{topic_id} & \texttt{String} & Mã chủ đề được đối chiếu từ cấu hình. \\ \hline
+    \path{lang} & \texttt{LowCardinality(\allowbreak String)} & Ngôn ngữ của bài hoặc bài nhận tương tác. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{new_post_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số bài tạo mới. \\ \hline
+    \path{active_post_count_state} & \texttt{AggregateFunction(\allowbreak uniqExact,\allowbreak String)} & Trạng thái tập URI bài tạo mới hoặc nhận tương tác để đếm số bài có hoạt động khác nhau. \\ \hline
+    \path{author_count_state} & \texttt{AggregateFunction(\allowbreak uniqExact,\allowbreak String)} & Trạng thái tập DID tác giả của các bài có hoạt động. \\ \hline
+    \path{interaction_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số tương tác phát sinh trong cửa sổ. \\ \hline
+    \path{responded_post_count_state} & \texttt{AggregateFunction(\allowbreak uniqExact,\allowbreak Nullable(\allowbreak String))} & Trạng thái tập URI bài nhận ít nhất một reply/quote. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(bucket_time, topic_id, lang)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_language_topic_interactions_minute
+TO language_topic_minute AS
+SELECT
+    arrayJoin(subject_topic_ids) AS topic_id,
+    subject_lang AS lang,
+    toStartOfMinute(event_time) AS bucket_time,
+    sumState(toUInt64(0)) AS new_post_count_state,
+    uniqExactState(subject_uri) AS active_post_count_state,
+    uniqExactState(subject_author_did) AS author_count_state,
+    sumState(toUInt64(1)) AS interaction_count_state,
+    uniqExactState(if(
+        interaction_type IN ('reply', 'quote'),
+        CAST(subject_uri AS Nullable(String)),
+        CAST(NULL AS Nullable(String))
+    )) AS responded_post_count_state
+FROM interaction_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, topic_id, lang;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_language_topic_posts_minute
+TO language_topic_minute AS
+SELECT
+    arrayJoin(topic_ids) AS topic_id,
+    ifNull(nullIf(lang, ''), 'unknown') AS lang,
+    toStartOfMinute(event_time) AS bucket_time,
+    sumState(toUInt64(1)) AS new_post_count_state,
+    uniqExactState(record_uri) AS active_post_count_state,
+    uniqExactState(author_did) AS author_count_state,
+    sumState(toUInt64(0)) AS interaction_count_state,
+    uniqExactState(CAST(NULL AS Nullable(String))) AS responded_post_count_state
+FROM post_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, topic_id, lang;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_language_topic_hour
+TO language_topic_hour AS
+SELECT
+    topic_id, lang,
+    toStartOfHour(m.bucket_time) AS bucket_time,
+    sumMergeState(m.new_post_count_state) AS new_post_count_state,
+    uniqExactMergeState(m.active_post_count_state) AS active_post_count_state,
+    uniqExactMergeState(m.author_count_state) AS author_count_state,
+    sumMergeState(m.interaction_count_state) AS interaction_count_state,
+    uniqExactMergeState(m.responded_post_count_state) AS responded_post_count_state
+FROM language_topic_minute AS m
+GROUP BY bucket_time, topic_id, lang;
+\end{lstlisting}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế cặp bảng \texttt{author\_topic\_minute} và \texttt{author\_topic\_hour}}\label{tab:processing-ch-author-topic}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{topic_id} & \texttt{String} & Mã chủ đề được đối chiếu từ cấu hình. \\ \hline
+    \path{author_did} & \texttt{String} & DID tác giả bài đăng hoặc tác giả bài nhận tương tác. \\ \hline
+    \path{bucket_time} & \texttt{DateTime(\allowbreak 'UTC')} & Đầu phút hoặc đầu giờ UTC của hoạt động. \\ \hline
+    \path{new_post_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số bài tạo mới. \\ \hline
+    \path{interaction_count_state} & \texttt{AggregateFunction(\allowbreak sum,\allowbreak UInt64)} & Trạng thái cộng số tương tác phát sinh trong cửa sổ. \\ \hline
+    \path{engager_count_state} & \texttt{AggregateFunction(\allowbreak uniqExact,\allowbreak Nullable(\allowbreak String))} & Trạng thái tập DID người tương tác, loại self-engagement ở nhánh tương tác. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{ENGINE:} \texttt{AggregatingMergeTree}. \textbf{PARTITION BY:} \path{toYYYYMMDD(bucket_time)}.
+    \item \textbf{ORDER BY:} \path{(bucket_time, topic_id, author_did)}.
+    \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
+\end{itemize}
+
+\begin{lstlisting}[style=bspProcessingSQL]
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_author_topic_interactions_minute
+TO author_topic_minute AS
+SELECT
+    arrayJoin(subject_topic_ids) AS topic_id,
+    subject_author_did AS author_did,
+    toStartOfMinute(event_time) AS bucket_time,
+    sumState(toUInt64(0)) AS new_post_count_state,
+    sumState(toUInt64(1)) AS interaction_count_state,
+    uniqExactState(CAST(actor_did AS Nullable(String))) AS engager_count_state
+FROM interaction_changes
+WHERE operation = 'create' AND actor_did != subject_author_did
+GROUP BY bucket_time, topic_id, author_did;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_author_topic_posts_minute
+TO author_topic_minute AS
+SELECT
+    arrayJoin(topic_ids) AS topic_id,
+    author_did,
+    toStartOfMinute(event_time) AS bucket_time,
+    sumState(toUInt64(1)) AS new_post_count_state,
+    sumState(toUInt64(0)) AS interaction_count_state,
+    uniqExactState(CAST(NULL AS Nullable(String))) AS engager_count_state
+FROM post_changes
+WHERE operation = 'create'
+GROUP BY bucket_time, topic_id, author_did;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS mv_author_topic_hour
+TO author_topic_hour AS
+SELECT
+    topic_id, author_did,
+    toStartOfHour(m.bucket_time) AS bucket_time,
+    sumMergeState(m.new_post_count_state) AS new_post_count_state,
+    sumMergeState(m.interaction_count_state) AS interaction_count_state,
+    uniqExactMergeState(m.engager_count_state) AS engager_count_state
+FROM author_topic_minute AS m
+GROUP BY bucket_time, topic_id, author_did;
+\end{lstlisting}
+
+\subsubsection{Khởi tạo luồng xử lý theo resume checkpoint -- latest}
+
+\begin{itemize}
+    \item \textbf{Lượt mới:} Lệnh \texttt{stream} tạo run mới từ latest
+    trên Kafka nguồn. Lệnh \texttt{stream-interactions} tạo run riêng từ
+    earliest trên Kafka kết quả để đọc cả tương tác đã được publish.
+    \item \textbf{Resume checkpoint:} Thêm \texttt{--checkpoint} để dùng
+    lại run gần nhất của đúng stream. Khi có tiến độ Spark, offset đã lưu
+    được ưu tiên hơn giá trị startingOffsets của lượt mới.
+\end{itemize}
+
+\bspProcessingFigure{08_stream_startup}
+{Khởi tạo lượt xử lý theo checkpoint hoặc latest}
+{Chèn sơ đồ C.1 --- Khởi tạo lượt xử lý và latest/resume\\[0.4em]
+Chọn root của stream $\rightarrow$ chọn run và kiểm tra manifest\\[0.4em]
+Có tiến độ Spark: tiếp tục offset đã lưu\\[0.4em]
+Chưa có tiến độ: nguồn dùng latest, sink tương tác dùng earliest}
+{fig:processing-startup}
+
+\textbf{Cách chạy trong môi trường processing đã cài đặt và cấu hình:}
+\begin{enumerate}
+    \item \textbf{Tạo lượt mới.} Chạy hai lệnh trong hai terminal riêng:
+\begin{verbatim}
+python -m bluesky_processing stream
+python -m bluesky_processing stream-interactions
+\end{verbatim}
+    Mỗi lệnh tạo run và checkpoint riêng. Luồng nguồn bắt đầu latest,
+    sink tương tác bắt đầu earliest.
+    \item \textbf{Tiếp tục lượt gần nhất.} Thêm \texttt{--checkpoint}
+    cho từng stream cần tiếp tục:
+\begin{verbatim}
+python -m bluesky_processing stream --checkpoint
+python -m bluesky_processing stream-interactions --checkpoint
+\end{verbatim}
+    Hai root mặc định là \path{data/checkpoints/processing-live} và
+    \path{data/checkpoints/interaction-sink} trong môi trường processing.
+    Mỗi root có \path{latest-run.json} trỏ tới run đã chuẩn bị gần nhất.
+    \item \textbf{Chọn root checkpoint riêng.} Truyền đường dẫn sau
+    \texttt{--checkpoint}, ví dụ:
+\begin{verbatim}
+python -m bluesky_processing stream --checkpoint data/checkpoints/demo
+\end{verbatim}
+    Đường dẫn là root quản lý các run, không phải thư mục run con.
+    Nếu chưa có latest-run thì tạo run mới và áp dụng điểm bắt đầu
+    tương ứng với loại stream.
+\end{enumerate}
+
+\endgroup

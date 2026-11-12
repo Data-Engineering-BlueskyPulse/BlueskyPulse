@@ -1,0 +1,343 @@
+% Version 1.1.0, 2026-11-11: Restructure stakeholders, BR tables and source overview.
+\section{Yêu cầu nghiệp vụ và dữ liệu}
+\label{sec:business-data-requirements}
+
+\subsection{Stakeholder}
+\label{subsec:business-stakeholders}
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Đội chiến lược nội dung}
+    \begin{itemize}
+        \item \textbf{Mô tả:} Nhóm lập kế hoạch nội dung và lịch đăng cho các
+        kênh truyền thông của khách hàng.
+        \item \textbf{Yêu cầu thực tế:} Biết chủ đề hoặc hashtag nào đang nổi
+        lên, có bài đăng làm căn cứ và nhận diện khung giờ thường có nhiều
+        hoạt động để lựa chọn nội dung, thời điểm đăng thử nghiệm.
+    \end{itemize}
+
+    \item \textbf{Quản lý thương hiệu và quan hệ công chúng}
+    \begin{itemize}
+        \item \textbf{Mô tả:} Người phụ trách theo dõi thông tin liên quan
+        đến thương hiệu và phối hợp phản ứng khi có biến động truyền thông.
+        \item \textbf{Yêu cầu thực tế:} Đăng ký từ khóa cần theo dõi, xem
+        diễn biến lượt nhắc đến, nhận cảnh báo khi vượt điều kiện đã đặt
+        và mở các bài liên quan để xác định tình huống cần xử lý.
+    \end{itemize}
+
+    \item \textbf{Biên tập viên, nhà báo}
+    \begin{itemize}
+        \item \textbf{Mô tả:} Người tìm kiếm, kiểm tra và lựa chọn thông tin
+        để biên tập nội dung hoặc đưa tin cho tòa soạn.
+        \item \textbf{Yêu cầu thực tế:} Tìm nhanh các bài được quan tâm trong
+        chủ đề đang theo dõi; xem từng loại tương tác, nội dung, tác giả và
+        liên kết gốc để kiểm tra trước khi trích dẫn hoặc khai thác.
+    \end{itemize}
+
+    \item \textbf{Nhà phân tích thị trường}
+    \begin{itemize}
+        \item \textbf{Mô tả:} Người phân tích mức độ thảo luận và quan tâm
+        của các nhóm bài viết theo ngôn ngữ để hỗ trợ định hướng nội dung.
+        \item \textbf{Yêu cầu thực tế:} So sánh số bài, số tác giả, mức
+        tương tác và hashtag nổi bật giữa các ngôn ngữ trong cùng khoảng
+        thời gian; biết phần dữ liệu thiếu thông tin ngôn ngữ để đánh giá
+        căn cứ của kết quả.
+    \end{itemize}
+
+    \item \textbf{Quản lý hợp tác}
+    \begin{itemize}
+        \item \textbf{Mô tả:} Người tìm kiếm và lập danh sách tác giả có
+        tiềm năng hợp tác truyền thông trong các chủ đề phù hợp với khách hàng.
+        \item \textbf{Yêu cầu thực tế:} Xem tác giả nào đăng nhiều bài hoặc
+        nhận nhiều tương tác trong chủ đề; phân biệt tổng tương tác với số
+        người tương tác khác nhau và mở các bài làm căn cứ trước khi liên hệ.
+    \end{itemize}
+\end{itemize}
+
+\subsection{Sáu yêu cầu nghiệp vụ của nhóm ba thành viên}
+
+Nhóm xác định sáu yêu cầu nghiệp vụ (\textit{Business Requirements}, viết
+tắt là BR), từ BR1 đến BR6, phục vụ các stakeholder tại
+Mục~\ref{subsec:business-stakeholders}.
+
+\subsubsection{BR1 — Phát hiện chủ đề và hashtag nổi bật}
+
+\textbf{Câu hỏi nghiệp vụ.} Chủ đề hoặc hashtag nào đang tăng mức độ thảo luận để đội nội dung cân nhắc sản xuất bài viết?
+
+\begingroup
+\small
+\begin{longtable}{@{}p{0.2\textwidth}p{\dimexpr0.8\textwidth-2\tabcolsep\relax}@{}}
+    \toprule
+    \textbf{Mục tiêu} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Phát hiện chủ đề và hashtag đang nổi lên trong khoảng thời gian được chọn.
+        \item Cung cấp căn cứ để ưu tiên chủ đề cần tìm hiểu và sản xuất nội dung.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Phục vụ} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Đội chiến lược nội dung.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Dữ liệu đầu vào} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Bài đăng, tác giả, thời điểm tạo, hashtag và chủ đề đã phân loại.
+        \item Số bài và số tác giả khác nhau trong cửa sổ hiện tại; lịch sử hoạt động để xác định mức nền (\textit{baseline}).
+        \item Khoảng quan sát, cửa sổ so sánh và ngưỡng số bài/tác giả tối thiểu được cấu hình.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Yêu cầu đầu ra} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Danh sách chủ đề/hashtag nổi bật kèm số bài, số tác giả, mức nền và hệ số tăng.
+        \item Biểu đồ diễn biến theo thời gian và các bài đăng làm căn cứ.
+        \item Thông báo khi thiếu lịch sử so sánh; hệ số tăng là không áp dụng khi mức nền bằng 0.
+    \end{itemize} \tabularnewline
+    \bottomrule
+\end{longtable}
+\endgroup
+
+\subsubsection{BR2 — Theo dõi thương hiệu và cảnh báo biến động}
+
+\textbf{Câu hỏi nghiệp vụ.} Các từ khóa hoặc thương hiệu đã đăng ký theo dõi có đang được nhắc đến nhiều bất thường hay không?
+
+\begingroup
+\small
+\begin{longtable}{@{}p{0.2\textwidth}p{\dimexpr0.8\textwidth-2\tabcolsep\relax}@{}}
+    \toprule
+    \textbf{Mục tiêu} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Theo dõi mức độ xuất hiện của các thương hiệu hoặc từ khóa người dùng đã chọn.
+        \item Phát hiện biến động cần điều tra để hỗ trợ phản ứng truyền thông kịp thời.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Phục vụ} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Quản lý thương hiệu và quan hệ công chúng.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Dữ liệu đầu vào} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Nội dung bài đăng, thời điểm tạo và các tương tác liên quan.
+        \item Danh sách theo dõi (\textit{watchlist}) gồm từ khóa/thương hiệu, quy tắc đối chiếu và điều kiện cảnh báo.
+        \item Số lượt nhắc đến theo phút/giờ và lịch sử làm mức nền cho từng watchlist; mỗi bài tính một lượt cho mỗi watchlist khớp.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Yêu cầu đầu ra} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Biểu đồ lượt nhắc đến theo thời gian và tổng tương tác của các bài liên quan.
+        \item Danh sách cảnh báo kèm watchlist, thời điểm, số liệu và điều kiện dẫn tới cảnh báo.
+        \item Các bài đăng làm căn cứ để người dùng kiểm tra nội dung và đánh giá tình huống.
+    \end{itemize} \tabularnewline
+    \bottomrule
+\end{longtable}
+\endgroup
+
+\subsubsection{BR3 — Xếp hạng bài đăng theo tương tác}
+
+\textbf{Câu hỏi nghiệp vụ.} Trong chủ đề, ngôn ngữ và khoảng thời gian được chọn, bài đăng nào nhận nhiều tương tác nhất?
+
+\begingroup
+\small
+\begin{longtable}{@{}p{0.2\textwidth}p{\dimexpr0.8\textwidth-2\tabcolsep\relax}@{}}
+    \toprule
+    \textbf{Mục tiêu} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Tìm nhanh các bài đăng nổi bật theo mức tương tác nhận được trong cửa sổ quan sát.
+        \item Hỗ trợ lựa chọn bài cần kiểm tra để tham khảo, biên tập hoặc trích dẫn.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Phục vụ} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Biên tập viên, nhà báo.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Dữ liệu đầu vào} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Thông tin bài đăng: nội dung, tác giả, thời gian tạo, chủ đề, ngôn ngữ và liên kết gốc.
+        \item Các lượt thích (\textit{like}), đăng lại (\textit{repost}), trả lời (\textit{reply}) và trích dẫn (\textit{quote}) hướng tới bài, kèm thời điểm phát sinh.
+        \item Bộ lọc và số lượng $N$ bài cần xem; trọng số xếp hạng mặc định bằng 1 cho mỗi loại, cho phép tùy chỉnh.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Yêu cầu đầu ra} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Danh sách $N$ bài đứng đầu, điểm xếp hạng và số lượng từng loại tương tác.
+        \item Điểm mặc định bằng tổng like, repost, reply và quote trong cửa sổ, tính cả tương tác của tác giả trên bài của mình.
+        \item Nội dung, tác giả, thời gian và liên kết bài gốc để mở kiểm tra; các số đếm dựa trên giờ phát sinh tương tác.
+    \end{itemize} \tabularnewline
+    \bottomrule
+\end{longtable}
+\endgroup
+
+\subsubsection{BR4 — So sánh hoạt động theo ngôn ngữ}
+
+\textbf{Câu hỏi nghiệp vụ.} Nhóm bài viết bằng ngôn ngữ nào có mức hoạt động và khả năng thu hút phản hồi cao hơn trong cùng khoảng quan sát?
+
+\begingroup
+\small
+\begin{longtable}{@{}p{0.2\textwidth}p{\dimexpr0.8\textwidth-2\tabcolsep\relax}@{}}
+    \toprule
+    \textbf{Mục tiêu} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item So sánh quy mô thảo luận và mức tương tác giữa các nhóm bài theo ngôn ngữ.
+        \item Hỗ trợ lựa chọn ngôn ngữ cần ưu tiên phân tích hoặc sản xuất nội dung.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Phục vụ} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Nhà phân tích thị trường.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Dữ liệu đầu vào} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Bài đăng có ngôn ngữ đã chuẩn hóa, tác giả, thời điểm tạo và hashtag.
+        \item Các tương tác nhận được trong cửa sổ, gắn với ngôn ngữ của bài nhận tương tác.
+        \item Khoảng thời gian và bộ lọc dùng chung cho các nhóm ngôn ngữ cần so sánh.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Yêu cầu đầu ra} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Số bài mới, số bài có hoạt động, số tác giả khác nhau và tổng tương tác theo từng ngôn ngữ.
+        \item Tương tác trung bình trên mỗi bài có hoạt động và tỷ lệ bài có ít nhất một reply/quote; bài có hoạt động gồm bài tạo mới hoặc nhận tương tác trong cửa sổ.
+        \item Hashtag nổi bật và tỷ lệ bài thuộc nhóm ngôn ngữ không xác định (\texttt{unknown}); các tỷ lệ dùng cùng tập bài làm mẫu số và là không áp dụng khi mẫu số bằng 0.
+    \end{itemize} \tabularnewline
+    \bottomrule
+\end{longtable}
+\endgroup
+
+\subsubsection{BR5 — Phân tích khung giờ hoạt động}
+
+\textbf{Câu hỏi nghiệp vụ.} Vào thứ và giờ nào, chủ đề, hashtag hoặc nhóm ngôn ngữ được chọn thường có nhiều bài mới hoặc tương tác hơn?
+
+\begingroup
+\small
+\begin{longtable}{@{}p{0.2\textwidth}p{\dimexpr0.8\textwidth-2\tabcolsep\relax}@{}}
+    \toprule
+    \textbf{Mục tiêu} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Nhận diện các khung giờ thường có mức hoạt động cao trong dữ liệu đã quan sát.
+        \item Cung cấp căn cứ lựa chọn thời điểm đăng bài để thử nghiệm.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Phục vụ} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Đội chiến lược nội dung.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Dữ liệu đầu vào} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Thời điểm tạo bài, thời điểm tương tác, chủ đề, hashtag và ngôn ngữ.
+        \item Khoảng quan sát tối thiểu 7 ngày, múi giờ người dùng chọn và thông tin độ đầy đủ của từng giờ thu thập.
+        \item Số bài mới, số tương tác và số lần mỗi khung thứ/giờ được quan sát đầy đủ.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Yêu cầu đầu ra} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Bản đồ nhiệt (\textit{heatmap}) thứ trong tuần $\times$ giờ trong ngày và danh sách khung giờ nổi bật theo múi giờ đã chọn.
+        \item Hai chỉ số riêng: số bài mới trung bình và số tương tác trung bình trên mỗi lần quan sát đầy đủ; kèm số lần quan sát.
+        \item Phân biệt giờ đủ dữ liệu nhưng không có hoạt động (0) với giờ thiếu dữ liệu; nêu rõ khung giờ hoạt động cao chưa bảo đảm đăng bài sẽ nhận nhiều tương tác hơn.
+    \end{itemize} \tabularnewline
+    \bottomrule
+\end{longtable}
+\endgroup
+
+\subsubsection{BR6 — Xếp hạng tác giả theo chủ đề}
+
+\textbf{Câu hỏi nghiệp vụ.} Tác giả nào trong một chủ đề đáng được đưa vào danh sách tìm hiểu để hợp tác?
+
+\begingroup
+\small
+\begin{longtable}{@{}p{0.2\textwidth}p{\dimexpr0.8\textwidth-2\tabcolsep\relax}@{}}
+    \toprule
+    \textbf{Mục tiêu} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Tìm các tác giả có hoạt động hoặc nhận được sự quan tâm trong chủ đề đã chọn.
+        \item Hỗ trợ lập danh sách tác giả cần xem xét trước khi đề xuất hợp tác.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Phục vụ} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Quản lý hợp tác.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Dữ liệu đầu vào} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Bài đăng theo chủ đề, tác giả và thời điểm tạo bài.
+        \item Các tương tác, thời điểm phát sinh, tác giả bài nhận tương tác và tài khoản thực hiện tương tác.
+        \item Chủ đề, khoảng thời gian và chỉ số dùng để sắp xếp; thông tin tên tác giả khi có.
+    \end{itemize} \tabularnewline
+    \midrule
+    \textbf{Yêu cầu đầu ra} &
+    \begin{itemize}[leftmargin=*,nosep]
+        \item Danh sách tác giả theo số bài mới, tổng tương tác nhận được hoặc số người tương tác khác nhau trong cửa sổ.
+        \item Loại tương tác do tác giả thực hiện trên bài của mình; một người tương tác nhiều lần chỉ được tính một lần trong chỉ số số người tương tác.
+        \item Định danh, tên hiển thị khi có và bài đăng làm căn cứ; không xem thứ hạng là kết luận về uy tín hoặc mức phù hợp thương hiệu.
+    \end{itemize} \tabularnewline
+    \bottomrule
+\end{longtable}
+\endgroup
+
+\subsection{Nguồn dữ liệu và đặc điểm dữ liệu}
+
+BlueskyPulse lấy dữ liệu công khai từ luồng sự kiện Jetstream của Bluesky.
+Dữ liệu được khai thác gồm:
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Bài đăng:} Nội dung, tác giả, thời điểm đăng, ngôn ngữ
+    và hashtag để phân tích thảo luận.
+    \item \textbf{Tương tác:} Hoạt động thích, đăng lại và thông tin trả
+    lời/trích dẫn trong bài đăng để đánh giá mức độ quan tâm tới bài và tác giả.
+\end{itemize}
+
+Trong phạm vi dự án hiện tại, hệ thống sử dụng các sự kiện tạo mới thu thập
+được từ luồng này. Chi tiết cấu trúc dữ liệu, cách thu thập, bổ sung thông tin
+và xử lý được trình bày trong các phần sau của báo cáo.
+
+\begin{figure}[H]
+    \centering
+    % Replace the framed placeholder with an includegraphics command when the image is ready.
+    \fbox{%
+        \begin{minipage}[c][4cm][c]{0.88\textwidth}
+            \centering
+            \textit{Vị trí chèn hình minh họa nguồn dữ liệu Jetstream của Bluesky}\\[0.5em]
+            Bài đăng và các hoạt động tương tác công khai
+        \end{minipage}%
+    }
+    \caption{Nguồn dữ liệu phục vụ phân tích của BlueskyPulse}
+    \label{fig:business-jetstream-source}
+\end{figure}
+
+\subsection{Vai trò của kỹ thuật dữ liệu đối với từng nghiệp vụ}
+
+Các câu hỏi nghiệp vụ cần tập dữ liệu đã liên kết và tổng hợp, trong khi
+đầu vào là những sự kiện rời rạc. Ví dụ, một lượt like chỉ tham chiếu tới
+bài đích; muốn biết lượt like thuộc chủ đề, ngôn ngữ hoặc tác giả nào phải
+chuẩn bị metadata của bài đó. Các số liệu sau xử lý vì vậy là đầu vào
+trực tiếp cho chức năng phân tích của ứng dụng.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Vai trò của kỹ thuật dữ liệu đối với BR1--BR6}
+    \label{tab:business-data-engineering}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{@{}p{0.1\textwidth}XX@{}}
+        \toprule
+        \textbf{BR} & \textbf{Dữ liệu cần chuẩn bị} & \textbf{Giá trị đối với nghiệp vụ} \\
+        \midrule
+        BR1 & Chuẩn hóa nhãn; phân loại chủ đề; đếm bài và tác giả theo cửa sổ; chuẩn bị lịch sử so sánh. & Phân biệt chủ đề có quy mô lớn với chủ đề tăng bất thường, cung cấp căn cứ chọn nội dung. \\
+        BR2 & Đối chiếu bài với watchlist; tổng hợp mention theo thời gian; cung cấp dữ liệu cho mức nền và điều kiện cảnh báo. & Giảm việc đọc luồng thủ công, giúp phát hiện biến động của từ khóa đã đăng ký. \\
+        BR3 & Liên kết tương tác với metadata bài đích; phân loại tương tác; đếm theo cửa sổ và tính điểm xếp hạng. & Tìm bài nổi bật theo bộ lọc và giải thích được từng thành phần điểm. \\
+        BR4 & Chuẩn hóa ngôn ngữ; xác định tập bài có hoạt động; gộp tập bài/tác giả khác nhau trên toàn cửa sổ. & So sánh các nhóm bằng cùng định nghĩa chỉ số, công khai phần ngôn ngữ chưa xác định. \\
+        BR5 & Chuẩn bị chuỗi số bài và tương tác theo giờ; kết hợp múi giờ, độ phủ và số lần quan sát. & So sánh khung giờ trên dữ liệu đủ điều kiện, phân biệt hoạt động bằng 0 với thiếu dữ liệu. \\
+        BR6 & Gán tương tác cho tác giả bài đích; loại self-engagement; gộp người tương tác khác nhau theo chủ đề. & Tạo danh sách tác giả có căn cứ về hoạt động và mức quan tâm nhận được. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+Để đáp ứng các yêu cầu này, dữ liệu chi tiết và dữ liệu tổng hợp phải dùng
+chung định danh, quy tắc phân loại và thời gian sự kiện. Số người hoặc số
+bài khác nhau phải được xác định trên toàn cửa sổ, tránh cộng các số đếm
+riêng từng phút/giờ khiến cùng đối tượng bị tính nhiều lần. Các tỷ lệ chỉ
+được tính sau khi đã gộp đúng tử số và mẫu số. Khi kiểm tra kết quả, cần
+đối chiếu số liệu tổng hợp với những bài và tương tác làm căn cứ trong cùng
+phạm vi quan sát; việc hiện thực và đánh giá các bước này được trình bày
+ở các phần tiếp theo của báo cáo.
