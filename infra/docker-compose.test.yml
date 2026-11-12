@@ -1,0 +1,56 @@
+name: bluesky-test
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: bluesky
+      POSTGRES_PASSWORD: test-only
+      POSTGRES_DB: bluesky_test
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bluesky -d bluesky_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+  backend-tests:
+    profiles: ["test"]
+    image: bluesky-backend:test
+    build:
+      context: ../backend
+      target: test
+    environment:
+      APP_DB_URL: jdbc:postgresql://db:5432/bluesky_test?currentSchema=app
+      APP_DB_USERNAME: bluesky
+      APP_DB_PASSWORD: test-only
+    depends_on:
+      db:
+        condition: service_healthy
+  backend:
+    profiles: ["runtime"]
+    extends:
+      file: docker-compose.app.yml
+      service: backend
+    environment:
+      APP_DB_URL: jdbc:postgresql://db:5432/bluesky_test?currentSchema=app
+      APP_DB_USERNAME: bluesky
+      APP_DB_PASSWORD: test-only
+      APP_ANALYTICS_MODE: fixture
+      APP_CLICKHOUSE_URL: ""
+    ports: !reset []
+    networks: !override
+      - default
+    depends_on:
+      db:
+        condition: service_healthy
+  frontend:
+    profiles: ["runtime"]
+    extends:
+      file: docker-compose.app.yml
+      service: frontend
+    ports: !reset []
+    environment:
+      API_UPSTREAM: backend:8080
+    depends_on:
+      backend:
+        condition: service_healthy

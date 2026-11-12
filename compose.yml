@@ -1,0 +1,3 @@
+name: blueskyapp
+include:
+  - path: ./infra/docker-compose.app.yml

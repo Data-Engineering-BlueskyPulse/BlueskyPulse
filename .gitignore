@@ -11,3 +11,21 @@ data/
 processing/.cache/
 processing/.pytest_cache/
 processing/build/
+.claude/
+/docs/prompts/
+/docs/features/
+# Local design history and superseded handoff; public guides live in docs/app.
+/docs/backend_dashboard_milestone1_plan_vi.md
+/docs/visualization_vi.md
+/docs/app/ui-handoff.md
+dashboard/coverage/
+AGENTS.md
+processing/.cache/
+processing/.pytest_cache/
+.agents/
+/skills-lock.json
+
+/artifacts/app-verification/
+
+# Optional local macOS JDK/Maven fallback; never commit tool binaries.
+/.local-tools/

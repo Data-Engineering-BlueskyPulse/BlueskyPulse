@@ -1,0 +1,97 @@
+{
+  "id": "activity-hours-demo-v1",
+  "from": "2026-10-05T00:00:00Z",
+  "to": "2026-11-02T00:00:00Z",
+  "catalogue": {
+    "languages": [
+      {
+        "id": "en",
+        "name": "English"
+      },
+      {
+        "id": "unknown",
+        "name": "Unknown language"
+      }
+    ],
+    "hashtags": [
+      {
+        "id": "ai",
+        "name": "#ai"
+      }
+    ],
+    "topics": [
+      {
+        "id": "tech",
+        "name": "Technology"
+      },
+      {
+        "id": "quiet",
+        "name": "Quiet topic"
+      },
+      {
+        "id": "unobserved",
+        "name": "Unobserved topic"
+      }
+    ]
+  },
+  "rows": [
+    {
+      "from": "2026-10-05T20:00:00Z",
+      "posts": 8,
+      "interactions": 20
+    },
+    {
+      "from": "2026-10-12T20:00:00Z",
+      "posts": 12,
+      "interactions": 40
+    },
+    {
+      "from": "2026-10-26T20:00:00Z",
+      "posts": 500,
+      "interactions": 900
+    },
+    {
+      "from": "2026-10-06T10:00:00Z",
+      "posts": 2,
+      "interactions": 3
+    }
+  ],
+  "tech_gaps": [
+    {
+      "from": "2026-10-05T21:00:00Z",
+      "to": "2026-10-05T22:00:00Z",
+      "status": "unknown",
+      "reason": "SOURCE_GAP"
+    },
+    {
+      "from": "2026-10-12T21:00:00Z",
+      "to": "2026-10-12T22:00:00Z",
+      "status": "unknown",
+      "reason": "SOURCE_GAP"
+    },
+    {
+      "from": "2026-10-19T21:00:00Z",
+      "to": "2026-10-19T22:00:00Z",
+      "status": "unknown",
+      "reason": "SOURCE_GAP"
+    },
+    {
+      "from": "2026-10-26T21:00:00Z",
+      "to": "2026-10-26T22:00:00Z",
+      "status": "unknown",
+      "reason": "SOURCE_GAP"
+    },
+    {
+      "from": "2026-10-26T20:00:00Z",
+      "to": "2026-10-26T21:00:00Z",
+      "status": "partial",
+      "reason": "PENDING_ENRICHMENT"
+    }
+  ],
+  "hashtag_tracking": [
+    {
+      "from": "2026-10-05T00:00:00Z",
+      "to": "2026-10-19T00:00:00Z"
+    }
+  ]
+}

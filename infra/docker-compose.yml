@@ -1,6 +1,13 @@
+name: infra
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 services:
   # ─── PostgreSQL 16 ──────────────────────────────────────────────────────────
   postgres:
+    logging: *logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -19,9 +26,11 @@ services:
 
   # ─── Kafka (KRaft, single broker) ───────────────────────────────────────────
   kafka:
+    logging: *logging
     image: apache/kafka:3.8.0
     restart: unless-stopped
     environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
@@ -56,6 +65,7 @@ services:
 
   # ─── Kafka topic initialiser ─────────────────────────────────────────────────
   kafka-init:
+    profiles: ["init"]
     image: apache/kafka:3.8.0
     depends_on:
       kafka:
@@ -90,11 +100,13 @@ services:
 
   # ─── kafka-ui (optional, convenient for development) ────────────────────────
   kafka-ui:
+    logging: *logging
+    profiles: ["tools"]
     image: provectuslabs/kafka-ui:latest
     restart: unless-stopped
     depends_on:
-      kafka-init:
-        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
     ports:
       - "127.0.0.1:8080:8080"
     environment:
@@ -119,6 +131,7 @@ services:
 
   # ─── ClickHouse (local analytical storage) ──────────────────────────────────
   clickhouse:
+    logging: *logging
     image: clickhouse/clickhouse-server:26.8.36.3@sha256:d426d2f612e1e189c90f9a3f8dcd85a03c6851273833817a296bb327e63aa7a7
     restart: unless-stopped
     environment:
@@ -143,8 +156,9 @@ services:
       start_period: 30s
 
   # Realtime collector running on Linux.
-  collector:
-    profiles: ["collector"]
+  collector: &collector-base
+    logging: *logging
+    profiles: ["tools"]
     image: blueskypulse-collector:local
     build:
       context: ../collector
@@ -155,8 +169,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
       POSTGRES_DSN: postgresql://bluesky:bluesky@postgres:5432/bluesky
@@ -169,8 +183,9 @@ services:
       - ../collector/data:/app/data
 
   # Linux runtime avoids native Hadoop requirements on Windows.
-  processing:
-    profiles: ["processing"]
+  processing: &processing-base
+    logging: *logging
+    profiles: ["tools"]
     image: blueskypulse-processing:local
     build:
       context: ../processing
@@ -184,8 +199,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      kafka-init:
-        condition: service_completed_successfully
+      kafka:
+        condition: service_healthy
       clickhouse:
         condition: service_healthy
       hazelcast:
@@ -228,6 +243,27 @@ services:
       - ../clickhouse/migrations:/app/clickhouse/migrations:ro
       - ../clickhouse/queries:/app/clickhouse/queries:ro
       - ../backend/db:/app/backend/db:ro
+
+  # ─── Background pipeline (profile `pipeline`) ───────────────────────────────
+  # Never run `stream` by hand while these are up: two queries must not share a checkpoint root.
+  # `--checkpoint` resumes the latest run of the default root and starts one when none exists.
+  collector-worker:
+    <<: *collector-base
+    profiles: ["pipeline"]
+    restart: unless-stopped
+    command: ["bluesky-collector", "worker", "run", "--types", "realtime", "--concurrency", "1"]
+
+  processing-stream:
+    <<: *processing-base
+    profiles: ["pipeline"]
+    restart: on-failure:5
+    command: ["python", "-m", "bluesky_processing", "stream", "--checkpoint"]
+
+  processing-sink:
+    <<: *processing-base
+    profiles: ["pipeline"]
+    restart: on-failure:5
+    command: ["python", "-m", "bluesky_processing", "stream-interactions", "--checkpoint"]
 
 volumes:
   postgres-data:

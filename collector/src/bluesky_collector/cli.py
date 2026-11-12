@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import signal
 from pathlib import Path
 from typing import Annotated, Optional
 
@@ -260,7 +261,20 @@ def worker_run(
         concurrency=concurrency,
         cfg=settings,
     )
-    asyncio.run(s.run())
+    async def run_worker():
+        loop = asyncio.get_running_loop()
+        task = asyncio.current_task()
+        # Docker sends SIGTERM; turn it into task cancellation so the scheduler
+        # drains its runners and Kafka publisher just as it does on Ctrl+C.
+        loop.add_signal_handler(signal.SIGTERM, task.cancel)
+        try:
+            await s.run()
+        except asyncio.CancelledError:
+            pass
+        finally:
+            loop.remove_signal_handler(signal.SIGTERM)
+
+    asyncio.run(run_worker())
 
 
 # ── jss inspect ───────────────────────────────────────────────────────────────

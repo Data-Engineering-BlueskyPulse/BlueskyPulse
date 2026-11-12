@@ -1,0 +1,35 @@
+{
+  "description": "Shared cases for catalogue normalisation. processing (Python) and backend (Java) must both produce `expected`; null means the value is rejected.",
+  "hashtags": [
+    {"input": "#Spark", "expected": "spark"},
+    {"input": "  DataEngineering  ", "expected": "dataengineering"},
+    {"input": "ĐẠI_HỌC", "expected": "đại_học"},
+    {"input": "café", "expected": "café"},
+    {"input": "##double", "expected": null},
+    {"input": "two words", "expected": null},
+    {"input": "nbsp tag", "expected": null},
+    {"input": "#", "expected": null},
+    {"input": "   ", "expected": null}
+  ],
+  "keywords": [
+    {"input": "Machine   Learning", "expected": "machine learning"},
+    {"input": "  Spark\tStreaming\n", "expected": "spark streaming"},
+    {"input": "Trí Tuệ Nhân Tạo", "expected": "trí tuệ nhân tạo"},
+    {"input": "CAFÉ", "expected": "café"},
+    {"input": "#AI", "expected": "#ai"},
+    {"input": " \t ", "expected": null},
+    {"input": "", "expected": null}
+  ],
+  "ids": [
+    {"input": "data_engineering", "expected": "data_engineering"},
+    {"input": "wl-spark2", "expected": "wl-spark2"},
+    {"input": "Data", "expected": null},
+    {"input": "1topic", "expected": null},
+    {"input": "topic id", "expected": null},
+    {"input": "", "expected": null}
+  ],
+  "sorted_keywords": {
+    "input": ["zeta", "Alpha", "𝒜 script", "éclair", "alpha"],
+    "expected": ["alpha", "zeta", "éclair", "𝒜 script"]
+  }
+}

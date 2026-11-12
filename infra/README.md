@@ -103,6 +103,32 @@ docker compose --env-file .env -f infra/docker-compose.yml exec collector bluesk
 
 Collector kết nối `kafka:9092` và `postgres:5432`. Processing nguồn đọc topic `bsky.raw.jetstream.live`, không có khoảng chờ trigger cố định: lưu raw Bronze Parquet, insert post/watchlist vào CH và chuyển interaction qua Hazelcast/buffer Python tới topic enriched. Sink riêng consume topic kết quả rồi insert interaction vào CH. Init-postgres tạo ba dictionary; cấu hình bằng CLI theo [processing/I–K](../processing/README.md#i-hashtag-theo-dõi-và-rollup-br1), danh sách hashtag trống thì hashtag đầu ra rỗng nhưng record vẫn được giữ. Mọi lần chạy đều lưu checkpoint. Mặc định `stream` tạo run mới từ latest; thêm `--checkpoint` để tiếp tục run gần nhất tại root mặc định, hoặc `--checkpoint data/checkpoints/demo` để override root. Sink có cùng các flag resume nhưng root mặc định `interaction-sink`, tách khỏi `processing-live` của nguồn. Không chạy hai query trên cùng root. Chạy fresh sink lần nữa có thể đọc lại topic kết quả và tạo trùng CH; dùng resume để tiếp tục offset đã lưu.
 
+## C2. Chạy nền (profile `pipeline`)
+
+Thay cho ba terminal ở mục C. Ba service dưới profile `pipeline` dùng lại image và mount của `collector`/`processing`:
+
+| Service | Việc | Restart |
+| --- | --- | --- |
+| `processing-stream` | `stream --checkpoint` | `on-failure:5` |
+| `processing-sink` | `stream-interactions --checkpoint` | `on-failure:5` |
+| `collector-worker` | `worker run --types realtime --concurrency 1` | `unless-stopped` |
+
+`--checkpoint` tiếp tục run gần nhất của root mặc định, lần đầu thì tạo run mới. Stream lỗi lặp lại chỉ được khởi động lại tối đa 5 lần rồi dừng, để lỗi như ClickHouse 252 không thành vòng crash vô hạn.
+
+Điều kiện trước lần đầu: đã chạy `db migrate`, `prepare-kafka`, `init-postgres` (tạo cả `pipeline_heartbeat`), `init-clickhouse`, và job realtime ở trạng thái `running` (`job list`, `job resume <id>`). Checkpoint cũ khác `pipeline_version` sẽ làm stream từ chối khởi động; chọn hoặc dọn root trước.
+
+```sh
+# Thứ tự: stream nguồn, sink, rồi collector (stream nguồn đọc từ latest).
+docker compose --env-file .env -f infra/docker-compose.yml --profile pipeline up -d processing-stream processing-sink
+docker compose --env-file .env -f infra/docker-compose.yml --profile pipeline up -d collector-worker
+# hoặc cả stack: infra/up.sh --with-pipeline
+
+docker compose --env-file .env -f infra/docker-compose.yml --profile pipeline logs -f processing-stream
+docker compose --env-file .env -f infra/docker-compose.yml --profile pipeline stop collector-worker processing-sink processing-stream
+```
+
+Không chạy `stream` hoặc `stream-interactions` bằng tay khi các service này đang chạy: hai query không được dùng chung checkpoint root. Dừng service trước khi chạy tay.
+
 ClickHouse cần cho processing; Kafka UI bật thêm khi cần:
 
 ```powershell
@@ -155,3 +181,47 @@ Hazelcast 5.6.0 là hạ tầng dùng chung, không có profile; lệnh `docker 
 kafka-init tạo thêm topic `${PROCESSING_KAFKA_INTERACTION_TOPIC}` (mặc định bsky.enriched.interactions), sáu partition và retention bảy ngày như các topic raw. Mỗi message là một interaction, không phải một chunk 1.000.
 
 Chạy hai lệnh `stream --checkpoint` và `stream-interactions --checkpoint` trong hai terminal container. Chúng dùng hai checkpoint root riêng, sink maxOffsetsPerTrigger=1.000. Producer retry native cấu hình bằng JSON `PROCESSING_KAFKA_PRODUCER_CONFIG` của kafka-python; ví dụ `{"retries":5,"retry_backoff_ms":200,"delivery_timeout_ms":120000}`. Không copy tên option có dấu chấm của Java/librdkafka vào client này. Sau delivery failure cuối cùng log/bỏ. CH urllib không có native retry. Không có phục hồi buffer RAM/SQLite.
+
+
+## F. Chạy backend và dashboard cùng infra
+
+App chạy bằng [docker-compose.app.yml](docker-compose.app.yml), gồm `frontend` (React/Nginx) và `backend` (Spring Boot). Backend dùng chung PostgreSQL của infra, bảng app/session nằm trong schema `app` và được Flyway quản lý khi khởi động. Không cần thêm database/container PostgreSQL cho app; Kafka, ClickHouse, Hazelcast và các lệnh pipeline ở trên vẫn chạy riêng.
+
+### Khởi động
+
+Chạy từ repository root, dùng `.env` hiện có theo mục B. Khởi động PostgreSQL trước để có sẵn database và network cho backend:
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml up -d --wait postgres
+docker compose --env-file .env -f infra/docker-compose.app.yml up -d --build --wait
+docker compose --env-file .env -f infra/docker-compose.app.yml ps
+```
+
+| Thành phần | Địa chỉ mặc định | Cấu hình trong `.env` |
+|---|---|---|
+| Dashboard | http://localhost:3000; proxy `/api` sang backend | `DASHBOARD_PORT` |
+| Backend API | http://localhost:8081 | `APP_BACKEND_PORT` |
+| PostgreSQL cho app | `postgres:5432`, database `bluesky`, schema `app` | `APP_DB_DOCKER_URL`, `APP_DB_USERNAME`, `APP_DB_PASSWORD` |
+
+Thông tin đăng nhập DB phải khớp PostgreSQL đang chạy; network dùng `APP_INFRA_NETWORK` (mặc định `infra_default`). App không yêu cầu Java/Node trên host khi chạy Docker.
+
+`APP_ANALYTICS_MODE=live` (mặc định) cho backend đọc ClickHouse khi `APP_CLICKHOUSE_DOCKER_URL` (backend Docker) hoặc `APP_CLICKHOUSE_URL` (backend native) được đặt; nếu để trống, trang analytics báo nguồn chưa kết nối. Số liệu chỉ có khi pipeline đã ghi dữ liệu. `APP_ANALYTICS_MODE=fixture` hiển thị dữ liệu mẫu có nhãn, dùng cho test/e2e.
+
+### Cập nhật, xem log và dừng app
+
+Sau khi sửa code hoặc dependency, chạy lại lệnh `up -d --build --wait` ở trên để build và cập nhật app. Sau khi đổi biến môi trường backend, tạo lại riêng backend:
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.app.yml up -d --no-deps --build --wait backend
+docker compose --env-file .env -f infra/docker-compose.app.yml logs --tail 100 -f frontend backend
+```
+
+Dừng app mà giữ infra và dữ liệu PostgreSQL:
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.app.yml stop frontend backend
+```
+
+Giữ nguyên named volume và `processing/data/` khi cập nhật; không dùng `down -v`. Việc khởi động app không chạy collector job, Spark stream hoặc backfill. Collector/processing vẫn chạy bằng các lệnh ở B–C; profile tools hiện tại trong Compose là `tools`.
+
+Hướng dẫn chạy FE/BE độc lập hoặc native: [local runtime](../docs/app/local-runtime.md). Kiểm thử app dùng project riêng với PostgreSQL tạm, không dùng DB/volume demo; xem [hướng dẫn kiểm thử](../docs/app/verification.md) để chạy bộ kiểm tra hiện hành thay cho các lệnh theo từng feature cũ.

@@ -1,0 +1,62 @@
+name: blueskyapp
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+services:
+  frontend:
+    image: bluesky-frontend:local
+    build:
+      context: ../dashboard
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3000}:80"
+    environment:
+      API_UPSTREAM: ${API_UPSTREAM:-backend:8080}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: 128m
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+  backend:
+    image: bluesky-backend:local
+    build:
+      context: ../backend
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 30s
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=70.0
+      SERVER_PORT: 8080
+      APP_DB_URL: ${APP_DB_DOCKER_URL:-jdbc:postgresql://postgres:5432/bluesky?currentSchema=app}
+      APP_DB_USERNAME: ${APP_DB_USERNAME:-bluesky}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-bluesky}
+      APP_ANALYTICS_MODE: ${APP_ANALYTICS_MODE:-live}
+      APP_CLICKHOUSE_URL: ${APP_CLICKHOUSE_DOCKER_URL:-}
+      APP_CLICKHOUSE_DB: ${APP_CLICKHOUSE_DB:-bluesky}
+      APP_CLICKHOUSE_USER: ${APP_CLICKHOUSE_USER:-}
+      APP_CLICKHOUSE_PASSWORD: ${APP_CLICKHOUSE_PASSWORD:-}
+      APP_SESSION_COOKIE_SECURE: ${APP_SESSION_COOKIE_SECURE:-false}
+    ports:
+      - "127.0.0.1:${APP_BACKEND_PORT:-8081}:8080"
+    networks:
+      - default
+      - infra
+    mem_limit: 768m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "http://localhost:8080/actuator/health/readiness"]
+      interval: 5s
+      timeout: 6s
+      retries: 20
+    logging: *logging
+networks:
+  infra:
+    external: true
+    name: ${APP_INFRA_NETWORK:-infra_default}
