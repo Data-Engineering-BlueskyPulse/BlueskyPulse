@@ -7,7 +7,6 @@ import pytest
 from confluent_kafka import KafkaException
 
 from bluesky_collector.kafka.envelope import build_realtime_envelope
-from bluesky_collector.counts import ClickHouseCountWriter, CountAccumulator
 from bluesky_collector.kafka.producer import (
     MAX_MESSAGE_BYTES,
     KafkaDeliveryError,
@@ -107,24 +106,3 @@ async def test_produce_kafka_exception_routes_to_dlq(mock_producer_cls):
     topics = [c.args[0] for c in instance.produce.call_args_list]
     assert topics[0] == "main"
     assert dlq_topic in topics
-
-
-@pytest.mark.asyncio
-async def test_publish_batch_counts_after_flush(mock_producer_cls):
-    _, instance = mock_producer_cls
-    instance.flush.return_value = 0
-
-    cfg = MagicMock(
-        clickhouse_url="",
-        clickhouse_database="bluesky",
-        clickhouse_user="bluesky",
-        clickhouse_password=MagicMock(get_secret_value=lambda: ""),
-        clickhouse_timeout_seconds=5.0,
-    )
-    writer = ClickHouseCountWriter(cfg)
-    counts = CountAccumulator("collector", "w:1", 3600, writer)
-    pub = KafkaPublisher("localhost:9094", "main", "dlq", counts=counts)
-    env = _sample_envelope()
-    await pub.publish_batch_and_flush([env])
-    assert counts._counts
-    assert counts._counts[next(iter(counts._counts))] == 1

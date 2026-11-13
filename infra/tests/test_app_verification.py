@@ -197,50 +197,6 @@ class VerifierLifecycleTest(unittest.TestCase):
             self.assertEqual(result["cleanup"]["status"], "not_needed")
             command.assert_not_called()
 
-    def test_frontend_mode_runs_unit_tests_only(self):
-        with tempfile.TemporaryDirectory() as directory:
-            verifier = AppVerifier(
-                VerificationOptions(
-                    suite="frontend",
-                    frontend_test_paths=["src/features/pipeline"],
-                    root=Path(directory),
-                    output=Path(directory) / "output",
-                )
-            )
-
-            def preflight():
-                verifier.daemon_identity = "isolated-unit-test-daemon"
-
-            def configure(_directory):
-                verifier.compose = ["docker", "compose"]
-
-            with patch.object(
-                verifier, "preflight", side_effect=preflight
-            ), patch.object(verifier, "refuse_existing_resources"), patch.object(
-                verifier, "configure", side_effect=configure
-            ), patch.object(
-                verifier, "run_frontend_unit_tests"
-            ), patch.object(
-                verifier, "phase"
-            ), patch.object(
-                verifier, "capture", side_effect=subprocess.CalledProcessError(1, "git")
-            ):
-                result = verifier.execute()
-            self.assertEqual(result["requested_suite"], "frontend")
-            self.assertEqual(verifier.options.frontend_test_paths, ["src/features/pipeline"])
-            self.assertTrue(
-                any(
-                    row["name"] == "runtime-build" and row["status"] == "skipped"
-                    for row in result["phases"]
-                )
-            )
-            self.assertTrue(
-                any(
-                    row["name"] == "browser-acceptance" and row["status"] == "skipped"
-                    for row in result["phases"]
-                )
-            )
-
     def test_checks_mode_marks_browser_acceptance_skipped(self):
         with tempfile.TemporaryDirectory() as directory:
             verifier = AppVerifier(

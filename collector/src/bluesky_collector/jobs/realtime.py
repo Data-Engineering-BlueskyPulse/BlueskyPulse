@@ -155,8 +155,6 @@ class RealtimeRunner:
                 now = asyncio.get_running_loop().time()
                 if now - last_flush >= FLUSH_INTERVAL:
                     await flush_batch()
-                    if self._producer._counts is not None:
-                        await self._producer._counts.maybe_emit()
                     if last_seen_seq and seen_since_checkpoint:
                         await self._repo.update_job_status(
                             job_id, status="running", cursor_seq=last_seen_seq
@@ -192,8 +190,6 @@ class RealtimeRunner:
             await iterator.aclose()
             try:
                 await flush_batch()
-                if self._producer._counts is not None:
-                    await self._producer._counts.emit()
                 if last_seen_seq and seen_since_checkpoint:
                     await self._repo.update_job_status(
                         job_id, status="running", cursor_seq=last_seen_seq

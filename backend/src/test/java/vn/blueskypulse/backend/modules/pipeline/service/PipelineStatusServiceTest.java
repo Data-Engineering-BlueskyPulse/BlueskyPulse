@@ -218,28 +218,6 @@ class PipelineStatusServiceTest {
   }
 
   @Test
-  void runningStreamOmitsErrorFromBeforeCurrentRun() {
-    when(repository.heartbeats())
-        .thenReturn(
-            Optional.of(
-                List.of(
-                    new StreamHeartbeat(
-                        "processing-source",
-                        "run-new",
-                        "running",
-                        NOW.minusSeconds(30),
-                        NOW.minusSeconds(5),
-                        1L,
-                        NOW.minusSeconds(20),
-                        0L,
-                        "StreamingQueryException: old",
-                        NOW.minusSeconds(3600),
-                        0))));
-
-    assertThat(component(status(), "processing-source").details()).doesNotContainKey("last_error");
-  }
-
-  @Test
   void missingHeartbeatTableAndMissingRowAreUnknown() {
     when(repository.heartbeats()).thenReturn(Optional.empty());
     assertThat(component(status(), "processing-source").reason()).isEqualTo("NOT_INITIALISED");

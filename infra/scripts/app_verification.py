@@ -6,7 +6,6 @@ from datetime import datetime, timezone
 import hashlib
 import json
 import os
-import shlex
 from pathlib import Path
 import platform
 import shutil
@@ -49,7 +48,6 @@ class Refusal(RuntimeError):
 @dataclass
 class VerificationOptions:
     suite: str = "full"
-    frontend_test_paths: list[str] | None = None
     docker_config: str | None = None
     docker_host: str | None = None
     output: Path | None = None
@@ -393,55 +391,6 @@ class AppVerifier:
         )
         self.user = f"{os.getuid()}:{os.getgid()}"
 
-    def frontend_test_shell_command(self, *, quality_gate):
-        if quality_gate:
-            return (
-                "npm run format:check && npm run lint && npm run typecheck "
-                "&& npm test && npm run build"
-            )
-        command = "npm test"
-        paths = self.options.frontend_test_paths or []
-        if paths:
-            quoted = " ".join(shlex.quote(path) for path in paths)
-            command = f"npm test -- {quoted}"
-        return command
-
-    def build_frontend_checks_image(self):
-        self.phase(
-            "frontend-checks-image",
-            self.docker
-            + [
-                "build",
-                "--target",
-                "source",
-                "-t",
-                f"{PROJECT}-frontend-checks:local",
-                "dashboard",
-            ],
-        )
-
-    def run_frontend_docker_tests(self, *, phase_name, quality_gate):
-        self.build_frontend_checks_image()
-        self.phase(
-            phase_name,
-            self.docker
-            + [
-                "run",
-                "--rm",
-                "-e",
-                "CI=1",
-                f"{PROJECT}-frontend-checks:local",
-                "sh",
-                "-c",
-                self.frontend_test_shell_command(quality_gate=quality_gate),
-            ],
-        )
-
-    def run_frontend_unit_tests(self):
-        self.run_frontend_docker_tests(
-            phase_name="frontend-unit-tests", quality_gate=False
-        )
-
     def run_checks(self):
         for filename in TOOLING_TESTS:
             self.phase(
@@ -475,8 +424,29 @@ class AppVerifier:
             ],
             180,
         )
-        self.run_frontend_docker_tests(
-            phase_name="frontend-checks", quality_gate=True
+        self.phase(
+            "frontend-checks-image",
+            self.docker
+            + [
+                "build",
+                "--target",
+                "source",
+                "-t",
+                f"{PROJECT}-frontend-checks:local",
+                "dashboard",
+            ],
+        )
+        self.phase(
+            "frontend-checks",
+            self.docker
+            + [
+                "run",
+                "--rm",
+                f"{PROJECT}-frontend-checks:local",
+                "sh",
+                "-c",
+                "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build",
+            ],
         )
         self.phase(
             "backend-checks-image",
@@ -733,16 +703,11 @@ class AppVerifier:
         )
 
     def run_selected_suites(self):
-        if self.options.suite == "frontend":
-            self.run_frontend_unit_tests()
-        elif self.options.suite in ("checks", "full"):
+        if self.options.suite in ("checks", "full"):
             self.run_checks()
         else:
             self.skip_phase("tooling-and-app-checks")
-        if self.options.suite != "frontend":
-            self.phase("runtime-build", self.compose + ["build", "backend", "frontend"])
-        else:
-            self.skip_phase("runtime-build")
+        self.phase("runtime-build", self.compose + ["build", "backend", "frontend"])
         if self.options.suite in ("browser", "full"):
             self.run_browsers()
         else:

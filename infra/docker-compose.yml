@@ -171,16 +171,10 @@ services:
         condition: service_healthy
       kafka:
         condition: service_healthy
-      clickhouse:
-        condition: service_healthy
     environment:
       KAFKA_BOOTSTRAP: kafka:9092
       POSTGRES_DSN: postgresql://bluesky:bluesky@postgres:5432/bluesky
       JETSTREAM_HOST: ${JETSTREAM_HOST:-jetstream.us-west.bsky.network}
-      CLICKHOUSE_URL: http://clickhouse:8123
-      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-bluesky}
-      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
-      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
     entrypoint: []
     command: ["sleep", "infinity"]
     volumes:
@@ -271,27 +265,7 @@ services:
     restart: on-failure:5
     command: ["python", "-m", "bluesky_processing", "stream-interactions", "--checkpoint"]
 
-  grafana:
-    logging: *logging
-    profiles: ["observability"]
-    image: grafana/grafana:11.5.2
-    restart: unless-stopped
-    depends_on:
-      clickhouse:
-        condition: service_healthy
-    ports:
-      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
-    environment:
-      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
-      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
-      GF_USERS_ALLOW_SIGN_UP: "false"
-    volumes:
-      - grafana-data:/var/lib/grafana
-      - ./grafana/provisioning:/etc/grafana/provisioning:ro
-
 volumes:
   postgres-data:
   kafka-data:
   clickhouse-data:
-  grafana-data:

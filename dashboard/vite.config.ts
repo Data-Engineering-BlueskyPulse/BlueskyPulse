@@ -16,8 +16,5 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     restoreMocks: true,
-    testTimeout: 15_000,
-    hookTimeout: 15_000,
-    maxWorkers: process.env.CI ? 2 : undefined,
   },
 });

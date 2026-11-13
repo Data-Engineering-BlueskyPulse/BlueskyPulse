@@ -7,7 +7,6 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Repo-root .env, so the CLI works when launched from collector/.
@@ -43,14 +42,6 @@ class Settings(BaseSettings):
     # ── Staging ────────────────────────────────────────────────────────────────
     # Partial download files are kept here for Range-resume.
     staging_dir: Path = Path("data/staging")
-
-    # ── ClickHouse (pipeline_counts) ───────────────────────────────────────────
-    clickhouse_url: str = ""
-    clickhouse_database: str = "bluesky"
-    clickhouse_user: str = "bluesky"
-    clickhouse_password: SecretStr = SecretStr("bluesky")
-    clickhouse_timeout_seconds: float = 30.0
-    counts_flush_seconds: float = 60.0
 
     # ── Logging ────────────────────────────────────────────────────────────────
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

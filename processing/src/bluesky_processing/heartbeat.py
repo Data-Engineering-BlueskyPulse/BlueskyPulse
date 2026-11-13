@@ -44,9 +44,7 @@ _START = """
 INSERT INTO pipeline_heartbeat (component, run_id, state, started_at, heartbeat_at, dropped_since_start)
 VALUES (%(component)s, %(run_id)s, 'running', now(), now(), 0)
 ON CONFLICT (component) DO UPDATE SET run_id = EXCLUDED.run_id, state = 'running',
-    started_at = now(), heartbeat_at = now(), dropped_since_start = 0,
-    last_error = NULL, last_error_at = NULL, last_batch_id = NULL,
-    last_batch_at = NULL, last_batch_rows = NULL
+    started_at = now(), heartbeat_at = now(), dropped_since_start = 0
 """
 _BEAT = """
 UPDATE pipeline_heartbeat SET heartbeat_at = now(), dropped_since_start = %(dropped)s

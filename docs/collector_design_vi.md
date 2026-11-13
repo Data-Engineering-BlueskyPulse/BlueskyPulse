@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Data Collector
 
-**Phiên bản:** 1.0.4
+**Phiên bản:** 1.0.3
 
-**Ngày cập nhật:** 2026-11-13
+**Ngày cập nhật:** 2026-11-12
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -36,7 +36,6 @@ Lệnh chạy từng bước nằm trong [collector/README.md](../collector/READ
 | 1.0.1 | 2026-10-30 | Nhóm BlueskyPulse | Sắp lại sơ đồ thành phần theo chiều đọc từ trên xuống: hai nhánh realtime và backfill song song, hội tụ tại Kafka. |
 | 1.0.2 | 2026-11-10 | Nhóm BlueskyPulse | Đồng bộ với mã tại `2c9eafe`: service Compose profile `collector`, staging `.part` (một phần), làm rõ poll job so với `LISTEN/NOTIFY` chưa triển khai. |
 | 1.0.3 | 2026-11-12 | Nhóm BlueskyPulse | Đồng bộ với mã tại `6ab176a`: bỏ MinIO/Kafka Connect (Bronze do processing ghi Parquet), retention Kafka 7 ngày, service `collector` (profile `tools`) và `collector-worker` (profile `pipeline`), realtime flush theo thời gian 1 giây và kiểm tra `desired_state` không phụ thuộc sự kiện, xử lý SIGTERM, backend đọc bảng `job`, L4 đã có ở processing, test mới, sửa link hỏng. |
-| 1.0.4 | 2026-11-13 | Nhóm BlueskyPulse | Backend Spring Boot ghi control plane collector (`/api/v1/collector/jobs`, `CollectorJobParamsValidator`); dashboard trang Pipeline status có bảng **Data collection jobs** (tạo realtime, pause/resume/cancel/retry). Collector vẫn không có HTTP API riêng. Bổ sung [I.6](#i6-điều-khiển-qua-backend-và-dashboard); cập nhật A.2, B.1, C.4, L.2. |
 
 ## A. Mục tiêu, phạm vi và thuật ngữ
 
@@ -48,7 +47,7 @@ Lệnh chạy từng bước nằm trong [collector/README.md](../collector/READ
 2. Ghi mọi sự kiện vào Kafka dưới **cùng một envelope** (`raw_jetstream_event`), kèm metadata tiếp nhận để truy vết nguồn gốc từng message.
 3. Chạy bền: tạm dừng và tiếp tục được, khôi phục sau khi worker chết nhờ cursor và lease lưu trong PostgreSQL.
 4. Tôn trọng giới hạn của Jetstream: quota byte khi tải lịch sử, số collection/DID tối đa trong bộ lọc.
-5. Điều khiển hoàn toàn qua các bảng PostgreSQL; CLI, backend API và dashboard dùng chung control plane (xem [I.6](#i6-điều-khiển-qua-backend-và-dashboard)).
+5. Điều khiển hoàn toàn qua các bảng PostgreSQL, để UI/backend sau này dùng chung cơ chế với CLI.
 
 ### A.2. Ngoài phạm vi
 
@@ -58,8 +57,7 @@ Lệnh chạy từng bước nằm trong [collector/README.md](../collector/READ
 | Tổng hợp số liệu nghiệp vụ | ClickHouse, xem [04](04_serving_vi.md). |
 | Lưu raw (Bronze) | Processing (Spark) đọc topic live và ghi Parquet cục bộ dưới `processing/data/bronze/jetstream/`, xem [F.6](#f6-bàn-giao-cho-processing) và [03](03_processing_vi.md). Không dùng MinIO hay Kafka Connect. |
 | Bổ sung metadata bài đích qua AppView (luồng L4) | Processing gọi AppView `app.bsky.feed.getPosts` (tối đa 25 URI một request), cache metadata bài trong Hazelcast và ghi tương tác đã bổ sung vào topic `bsky.enriched.interactions`. Collector không tham gia. Thiết kế nghiệp vụ ở [02 mục B.3](02_ingestion_vi.md#b3-l4--bổ-sung-bài-đích-trước-khi-nạp-tương-tác). |
-| HTTP API trên tiến trình collector | **Không có.** Worker và CLI vẫn là runtime duy nhất của module `collector/`. |
-| Điều khiển job qua ứng dụng | **Backend** ghi trực tiếp bảng `job` (cùng schema với CLI) qua `GET/POST /api/v1/collector/jobs/*` và `CollectorJobParamsValidator` (luật tương đương `validate_params` trong Python). **Dashboard** trang Pipeline status (`/status`) liệt kê job và cho phép tạo **realtime** cùng pause/resume/cancel/retry khi có quyền `workspace.update`; xem job cần `analytics.read`. Stage **Collector** trên `GET /api/v1/pipeline/status` vẫn chỉ **đọc** job realtime đang “đáng quan tâm” (lease), không thay thế bảng đầy đủ trên UI. Tạo **backfill** qua API có sẵn; form backfill trên dashboard chưa có. Chi tiết [I.6](#i6-điều-khiển-qua-backend-và-dashboard). CLI và SQL thủ công vẫn hợp lệ. |
+| HTTP API điều khiển, giao diện quản trị | Collector không có HTTP API. Backend Spring Boot chỉ **đọc** bảng `job` (job realtime, `lease_expires_at`, `last_error`) để trả `GET /api/v1/pipeline/status`; tạo, dừng, chạy lại job vẫn qua CLI hoặc ghi thẳng bảng. |
 
 ### A.3. Thuật ngữ
 
@@ -90,7 +88,7 @@ flowchart TB
     subgraph Control["Điều khiển"]
         direction LR
         CLI["CLI<br/>create · pause · retry"]
-        UI["Dashboard + backend<br/>collector jobs API"]
+        UI["UI / backend tương lai"]
     end
     subgraph Plane["Control plane"]
         PG[("PostgreSQL<br/>job · task · job_log<br/>rate_limit · worker")]
@@ -117,7 +115,7 @@ flowchart TB
         KAFKA[("Kafka<br/>live · backfill · dlq")] -->|chỉ topic live| PROC["Processing Spark<br/>stream"] --> BRONZE[("Bronze Parquet<br/>processing/data/bronze")]
     end
     CLI --> PG
-    UI --> PG
+    UI -.-> PG
     PG --> SCH
     PUB --> KAFKA
     classDef actor fill:#F3E8FF,stroke:#595959,color:#222222
@@ -139,7 +137,7 @@ flowchart TB
 
 </div>
 
-Đọc từ trên xuống. CLI hoặc UI chỉ ghi job vào PostgreSQL. Scheduler trong worker nhận job và chạy một trong hai nhánh đặt cạnh nhau: realtime đọc WebSocket, backfill đọc HTTP archive (Jetstream chuyển tiếp sang CDN). Hai nhánh hội tụ ở KafkaPublisher rồi ghi vào Kafka. Collector dừng ở Kafka: processing đọc topic `bsky.raw.jetstream.live` độc lập và tự lưu Bronze; hiện chưa có thành phần nào đọc topic `backfill` và `dlq`. Backend và dashboard **không** gọi HTTP vào container collector; mọi thay đổi job đều là SQL lên PostgreSQL, worker poll như CLI.
+Đọc từ trên xuống. CLI hoặc UI chỉ ghi job vào PostgreSQL. Scheduler trong worker nhận job và chạy một trong hai nhánh đặt cạnh nhau: realtime đọc WebSocket, backfill đọc HTTP archive (Jetstream chuyển tiếp sang CDN). Hai nhánh hội tụ ở KafkaPublisher rồi ghi vào Kafka. Collector dừng ở Kafka: processing đọc topic `bsky.raw.jetstream.live` độc lập và tự lưu Bronze; hiện chưa có thành phần nào đọc topic `backfill` và `dlq`. Mũi tên đứt nét là đường chưa có trong mã hiện tại (backend hiện chỉ đọc bảng `job` để báo trạng thái, không ghi).
 
 ### B.2. Mô hình xử lý trong một worker
 
@@ -158,7 +156,7 @@ flowchart TB
 | `cli.py` | Lệnh Typer: `db migrate`, `job *`, `worker run`, `jss`. Kiểm tra tham số trước khi ghi job; `worker run` chuyển SIGTERM thành hủy task để worker dọn dẹp như khi Ctrl+C. |
 | `config.py` | `Settings` (pydantic-settings) đọc file `.env` ở gốc repo, kể cả khi chạy từ `collector/`. |
 | `logging_setup.py` | structlog: hiển thị dạng console khi chạy trong terminal, dạng JSON khi không có TTY. |
-| `jobs/params.py` | `validate_params`: luật kiểm tra `job.params`, dùng cho CLI; backend lặp lại logic trong `CollectorJobParamsValidator`. |
+| `jobs/params.py` | `validate_params`: luật kiểm tra `job.params`, dùng chung cho CLI và UI tương lai. |
 | `jobs/repository.py` | `JobRepository`: toàn bộ truy vấn SQL (job, task, rate_limit, worker, job_log) và chạy migration. |
 | `jobs/scheduler.py` | `Scheduler`: claim job (poll), giới hạn concurrency, heartbeat, tạo runner theo `job_type`; `LISTEN/NOTIFY` chưa triển khai. |
 | `jobs/realtime.py` | `RealtimeRunner`: WebSocket → lọc operation → envelope → Kafka theo batch (đủ 50 hoặc mỗi 1 giây), lưu cursor. |
@@ -276,7 +274,7 @@ Ràng buộc `UNIQUE (job_id, segment_name, block_first)` dùng để `INSERT �
 - Quá 100 collection hoặc quá 10.000 DID (giới hạn của Jetstream).
 - `after_seq >= before_seq`.
 
-Luật này chạy ở CLI trước khi `INSERT`. Bản thân bảng `job` không có ràng buộc tương ứng; backend gọi `CollectorJobParamsValidator` trước mọi `INSERT` qua API. Ghi SQL thủ công vẫn phải tự tuân thủ cùng luật.
+Luật này chạy ở CLI trước khi `INSERT`. Bản thân bảng `job` không có ràng buộc tương ứng, nên UI ghi thẳng vào bảng phải gọi lại cùng luật.
 
 ### C.5. Vòng đời job
 
@@ -963,38 +961,6 @@ SET status = 'pending', lease_owner = NULL, lease_expires_at = NULL, bytes_downl
 WHERE status = 'running' AND lease_expires_at < now();
 ```
 
-### I.6. Điều khiển qua backend và dashboard
-
-Collector không lộ HTTP; **control plane vẫn là PostgreSQL**. Backend (`modules/collector/`) và dashboard là lớp thao tác thay cho một phần CLI.
-
-**Quyền**
-
-| Thao tác | Quyền workspace |
-|---|---|
-| Liệt kê / xem chi tiết job | `analytics.read` |
-| Tạo realtime hoặc backfill, pause, resume, cancel, retry | `workspace.update` |
-
-**REST API** (session đăng nhập như các route analytics khác), prefix `/api/v1/collector/jobs`:
-
-| Phương thức | Đường dẫn | Tương đương CLI |
-|---|---|---|
-| `GET` | `/` | `job list` (có thêm cột hiển thị trên UI) |
-| `GET` | `/{id}` | `job show ID` (phần job; task chi tiết vẫn CLI/SQL) |
-| `POST` | `/realtime` | `job create-realtime …` |
-| `POST` | `/backfill` | `job create-backfill …` |
-| `POST` | `/{id}/pause` | `job pause ID` |
-| `POST` | `/{id}/resume` | `job resume ID` |
-| `POST` | `/{id}/cancel` | `job cancel ID` |
-| `POST` | `/{id}/retry` | `job retry ID` |
-
-Body tạo job gửi `name`, tùy chọn `collections`, `dids`, `kinds`, `operations`, `topic`, `host`, `cursor` (realtime) hoặc `after_seq` / `before_seq` / `segments` (backfill). Giá trị mặc định (`JETSTREAM_HOST`, topic live/backfill) lấy từ cấu hình backend `CollectorSettings` (env tương tự collector).
-
-**Dashboard:** mục **Data collection jobs** trên trang **Pipeline status** gọi API trên; form chỉ tạo **realtime** (preset collections post/like/repost, `kinds=commit`, `operations=create`). Cột **Last error** hiển thị `job.last_error` rút gọn; stage **Collector** trong bảng pipeline vẫn phản ánh **một** job realtime được chọn bởi logic `PipelineStatusService` (lease), không phải từng dòng trong bảng jobs.
-
-**Vận hành không đổi so với CLI:** sau khi tạo job cần `collector-worker` (profile `pipeline`, chỉ `--types realtime`) hoặc `bluesky-collector worker run` trên host; nên bật `processing-stream` trước khi job realtime mới đọc `latest` trên Kafka (xem [F.6](#f6-bàn-giao-cho-processing)). Script `./infra/run-pipeline-flow.sh` vẫn tạo job realtime mẫu nếu chưa có.
-
-**Chưa có trên UI:** tạo backfill, xem task/segment, đọc `job_log` và `worker`, metrics Prometheus. Pipeline status chi tiết processing/ClickHouse mô tả ở [docs/app/README.md](app/README.md) và [infra/README.md](../infra/README.md), không thuộc phạm vi collector.
-
 ## J. Kiểm thử
 
 Chạy từ `collector/`: `python3.11 -m pytest tests/ -v`. Các test hiện có không cần PostgreSQL, Kafka hay mạng; phụ thuộc ngoài được mock.
@@ -1067,7 +1033,7 @@ Thứ tự sửa đề xuất: mục 1–4 trước (khôi phục sau crash và 
 ## L. Hướng phát triển
 
 1. **Consumer cho topic backfill và DLQ.** Processing hiện chỉ đọc topic live. Cần một stream hoặc batch đọc `bsky.raw.jetstream.backfill` (cùng envelope, nên dùng lại parser), khử trùng với dữ liệu live theo `payload.seq` (xem H.1), và một công cụ xem/replay message DLQ. Luồng L4 (AppView `getPosts`) đã được làm ở processing nên không còn là việc của collector.
-2. **UI/backend điều khiển.** **Đã có (demo):** API `/api/v1/collector/jobs`, validator Java, bảng jobs trên dashboard; pipeline status đọc lease job realtime. **Còn lại:** form backfill trên UI, chi tiết task/`job_log`/`worker`, đồng bộ schema params dạng JSON Schema dùng chung nếu mở rộng client khác, metrics và NOTIFY thay poll scheduler.
+2. **UI/backend điều khiển.** Backend hiện chỉ đọc bảng `job` cho `GET /api/v1/pipeline/status`. Bước tiếp: ghi trực tiếp vào `job` (tạo, pause, resume, retry), gọi lại luật `validate_params` (nên tách thành JSON Schema để Spring Boot dùng chung), đọc `worker` và `job_log` để hiển thị chi tiết.
 3. **Metrics.** Xuất Prometheus: số sự kiện publish/bỏ qua theo job, độ trễ `ingest_time - payload.time`, số byte tải, số lần 429, số lần kết nối lại, kích thước DLQ.
 4. **Kiểm tra schema khi publish.** Kiểm tra envelope với `contracts/schemas/raw_jetstream_event.schema.json` trong test, và tùy chọn khi chạy ở chế độ debug.
 5. **Chạy worker trong container.** Service `collector-worker` (profile `pipeline`) đã tự chạy `worker run` cho realtime với restart policy và dừng sạch bằng SIGTERM. Còn thiếu: healthcheck (ví dụ dựa trên `worker.heartbeat_at`), một service worker backfill có `JETSTREAM_API_KEY` (K mục 29), và giải phóng lease khi tắt (K mục 28).

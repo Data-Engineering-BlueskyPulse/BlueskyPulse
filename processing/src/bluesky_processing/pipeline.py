@@ -9,12 +9,6 @@ from uuid import UUID, uuid4
 
 from bluesky_processing.bronze import archive_batch, to_bronze
 from bluesky_processing.clickhouse import ClickHouseClient
-from bluesky_processing.counts import (
-    emit_counts,
-    rows_for_interaction_candidates,
-    rows_for_posts_submitted,
-    rows_for_received,
-)
 from bluesky_processing.config import MODULE_ROOT, Settings
 from bluesky_processing.enrichment import EnrichmentRuntime, seed_post_metadata, stage_interactions
 from bluesky_processing.normalize import parse_envelopes, to_post_changes, to_watchlist_checks
@@ -97,11 +91,7 @@ def prepare_run(settings: Settings, *, resume: bool = False, checkpoint: Path | 
 def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: ProcessingRun,
                   runtime=None, heartbeat=None) -> None:
     if runtime is None:
-        runtime = EnrichmentRuntime(
-            settings,
-            on_drop=heartbeat.dropped if heartbeat else None,
-            run_id=run.run_id,
-        )
+        runtime = EnrichmentRuntime(settings, on_drop=heartbeat.dropped if heartbeat else None)
         try:
             return process_batch(records, batch_id, settings, run, runtime, heartbeat)
         finally:
@@ -121,20 +111,14 @@ def process_batch(records: "DataFrame", batch_id: int, settings: Settings, run: 
         canonical = seed_post_metadata(events, runtime.cache, rules)
         posts = to_post_changes(events, snapshot.labels(), rules, canonical)
         posts = posts.persist()
-        count_client = ClickHouseClient(settings)
-        count_rows = rows_for_received(events, run.run_id, batch_id)
         try:
-            count = count_client.insert_posts(posts, run.run_id, batch_id)
-            check_count = count_client.insert_watchlist_checks(
+            client = ClickHouseClient(settings)
+            count = client.insert_posts(posts, run.run_id, batch_id)
+            check_count = client.insert_watchlist_checks(
                 to_watchlist_checks(posts, watchlists.compile()), run.run_id, batch_id)
-            count_rows.extend(rows_for_posts_submitted(posts, run.run_id, batch_id))
         finally:
             posts.unpersist()
-        queued, interaction_by_type = stage_interactions(
-            events, runtime.buffer, snapshot.labels(), rules
-        )
-        count_rows.extend(rows_for_interaction_candidates(interaction_by_type, run.run_id, batch_id))
-        emit_counts(count_client, count_rows)
+        queued = stage_interactions(events, runtime.buffer, snapshot.labels(), rules)
         print(json.dumps({"observed_interactions": queued, "batch_id": batch_id, "run_id": run.run_id, "submitted_posts": count, "submitted_watchlist_checks": check_count,
                           "watchlist_snapshot": watchlists.fingerprint,
                           "watchlist_snapshot_at": watchlists.captured_at,
@@ -152,11 +136,7 @@ def start_processing(
     heartbeat=None,
 ) -> "StreamingQuery":
     ClickHouseClient(settings).check_target()
-    runtime = runtime or EnrichmentRuntime(
-        settings,
-        on_drop=heartbeat.dropped if heartbeat else None,
-        run_id=run.run_id,
-    )
+    runtime = runtime or EnrichmentRuntime(settings, on_drop=heartbeat.dropped if heartbeat else None)
     try:
         records = spark.readStream.format("kafka").options(**settings.kafka_options()).load()
         writer = (

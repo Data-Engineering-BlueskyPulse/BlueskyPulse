@@ -90,8 +90,6 @@ it('toasts a change for the worse once, and the way back to healthy', async () =
   );
   getPipelineStatus.mockResolvedValue(pipelineStatus('healthy'));
   await tick(1000);
-  expect(toast.success).not.toHaveBeenCalled();
-  await tick(1000);
   expect(toast.success).toHaveBeenCalledWith('The pipeline is healthy again.');
 });
 

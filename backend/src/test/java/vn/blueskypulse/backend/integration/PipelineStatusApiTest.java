@@ -37,8 +37,8 @@ class PipelineStatusApiTest extends CollaborationTestSupport {
   @Test
   void anAdminSeesEveryStageAndItsRecords() throws Exception {
     jdbc.sql(
-            "INSERT INTO public.job(id, name, job_type, status, desired_state, lease_expires_at)"
-                + " VALUES(1, 'test-realtime', 'realtime', 'running', 'running', ?)")
+            "INSERT INTO public.job(id, job_type, status, desired_state, lease_expires_at)"
+                + " VALUES(1, 'realtime', 'running', 'running', ?)")
         .param(java.sql.Timestamp.from(java.time.Instant.now().plusSeconds(60)))
         .update();
     jdbc.sql(
@@ -75,8 +75,8 @@ class PipelineStatusApiTest extends CollaborationTestSupport {
   @Test
   void aRealtimeJobWhoseLeaseExpiredIsStopped() throws Exception {
     jdbc.sql(
-            "INSERT INTO public.job(id, name, job_type, status, desired_state, lease_expires_at)"
-                + " VALUES(2, 'test-realtime-2', 'realtime', 'running', 'running', ?)")
+            "INSERT INTO public.job(id, job_type, status, desired_state, lease_expires_at)"
+                + " VALUES(2, 'realtime', 'running', 'running', ?)")
         .param(java.sql.Timestamp.from(java.time.Instant.now().minusSeconds(120)))
         .update();
     var admin = admin();
