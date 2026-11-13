@@ -142,4 +142,4 @@ docker compose --env-file .env -f infra/docker-compose.pipeline.yml stop collect
 
 ## E. Backend và dashboard
 
-Backend/dashboard không còn chạy trong `docker-compose.pipeline.yml`. Chạy app theo [local runtime](../docs/app/local-runtime.md): `APP_ANALYTICS_MODE=live` đọc ClickHouse khi đã cấu hình URL/tài khoản, nếu không thì báo nguồn chưa kết nối; `fixture` chỉ dùng khi đặt tường minh (test Compose đặt sẵn). Kiểm chứng app chỉ qua `python3 infra/scripts/verify_app.py` trên project dùng một lần `bluesky-test`, xem [verification](../docs/app/verification.md).
+Backend/dashboard không còn chạy trong `docker-compose.pipeline.yml`. Chạy app theo [local runtime](../docs/app/local-runtime.md): `APP_ANALYTICS_MODE=live` đọc ClickHouse khi đã cấu hình URL/tài khoản, nếu không thì báo nguồn chưa kết nối; `fixture` chỉ dùng khi đặt tường minh (test Compose đặt sẵn). Kiểm chứng **ứng dụng** (backend/dashboard) chỉ qua `python3 infra/scripts/verify_app.py` / GitHub [app-ci](../.github/workflows/app-ci.yml) trên project một lần `bluesky-test` — **không** gắn verifier vào stack collector/processing; xem [verification](../docs/app/verification.md).

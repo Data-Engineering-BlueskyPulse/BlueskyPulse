@@ -1,3 +1,7 @@
+# Application verification only: backend, dashboard, and isolated bluesky-test fixtures.
+# Ingestion/processing Compose (collector, live ClickHouse, Grafana) is out of scope here;
+# see infra/README-pipeline.md and docs/app/verification.md.
+
 name: Application verification
 
 on:

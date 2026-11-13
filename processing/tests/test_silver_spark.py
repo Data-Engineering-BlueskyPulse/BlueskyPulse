@@ -193,7 +193,7 @@ def test_staged_interactions_keep_utc_across_driver_timezones(spark, tmp_path, m
             ], {"createdAt": created_at,
                 "reply": {"parent": {"uri": targets[1]}},
                 "embed": {"$type": "app.bsky.embed.record", "record": {"uri": targets[2]}}}))
-            assert stage_interactions(events, buffer, frozenset({"spark"}), []) == 4
+            assert stage_interactions(events, buffer, frozenset({"spark"}), [])[0] == 4
             submitted = buffer.add.call_args.args[0]
             expected_time = "2026-11-02T03:00:00.123456+00:00"
             assert len(submitted) == 4
