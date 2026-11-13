@@ -5,7 +5,6 @@ import logging
 from itertools import islice
 
 from bluesky_processing.clickhouse import ClickHouseClient, INTERACTION_COLUMNS
-from bluesky_processing.counts import emit_counts, rows_for_sink
 from bluesky_processing.interactions import utc_timestamp
 
 log = logging.getLogger(__name__)
@@ -36,7 +35,6 @@ def insert_interaction_batch(records, batch_id, settings, run, *, client=None, h
     iterator = iter(ordered.toLocalIterator())
     chunk_id = 0
     stored = 0
-    sink_counts: dict[tuple[str, str, str], int] = {}
     while chunk := list(islice(iterator, settings.clickhouse_batch_rows)):
         rows = []
         malformed = 0
@@ -46,27 +44,18 @@ def insert_interaction_batch(records, batch_id, settings, run, *, client=None, h
             except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
                 log.warning("Malformed enriched Kafka message dropped in batch %s", batch_id)
                 malformed += 1
-                key = ("sink.malformed", "unknown", "")
-                sink_counts[key] = sink_counts.get(key, 0) + 1
         if malformed and heartbeat is not None:
             heartbeat.dropped(malformed)
         if rows:
             try:
                 client.insert_interaction_rows(rows, f"{run.run_id}:{batch_id}:{chunk_id}")
                 stored += len(rows)
-                for row in rows:
-                    key = ("sink.stored", row["interaction_type"], "")
-                    sink_counts[key] = sink_counts.get(key, 0) + 1
             except RuntimeError:
                 # urllib has no native retry policy; do not rethrow into foreachBatch.
                 log.exception("ClickHouse insert failed; dropped %d interactions in batch %s", len(rows), batch_id)
                 if heartbeat is not None:
                     heartbeat.dropped(len(rows))
-                for row in rows:
-                    key = ("sink.insert_failed", row["interaction_type"], "")
-                    sink_counts[key] = sink_counts.get(key, 0) + 1
         chunk_id += 1
-    emit_counts(client, rows_for_sink(sink_counts, run.run_id, batch_id))
     if heartbeat is not None:
         heartbeat.batch_done(batch_id, stored)
 

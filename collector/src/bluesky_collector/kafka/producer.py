@@ -18,14 +18,10 @@ import asyncio
 import json
 import structlog
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING
 
 from confluent_kafka import Producer, KafkaException
 
 from bluesky_collector.kafka.envelope import envelope_to_kafka_message
-
-if TYPE_CHECKING:
-    from bluesky_collector.counts import CountAccumulator
 
 log = structlog.get_logger(__name__)
 
@@ -55,7 +51,6 @@ class KafkaPublisher:
         dlq_topic: str,
         *,
         extra_config: dict | None = None,
-        counts: CountAccumulator | None = None,
     ) -> None:
         config = {
             "bootstrap.servers": bootstrap,
@@ -76,8 +71,6 @@ class KafkaPublisher:
         self._loop = asyncio.get_event_loop()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kafka-producer")
         self._delivery_errors: list[str] = []
-        self._counts = counts
-        self._pending_published: list[tuple[dict, str]] = []
 
     async def publish(self, envelope: dict, topic: str | None = None) -> None:
         """
@@ -89,7 +82,7 @@ class KafkaPublisher:
             key, value, headers = envelope_to_kafka_message(envelope)
         except Exception as exc:
             log.error("envelope_serialise_error", exc=str(exc))
-            await self._send_to_dlq(envelope, error=f"serialise: {exc}", topic=dest)
+            await self._send_to_dlq(envelope, error=f"serialise: {exc}")
             return
 
         if len(value) > MAX_MESSAGE_BYTES:
@@ -98,7 +91,7 @@ class KafkaPublisher:
                 size=len(value),
                 did=envelope["message"].get("payload", {}).get("did"),
             )
-            await self._send_to_dlq(envelope, error=f"too_large:{len(value)}", topic=dest)
+            await self._send_to_dlq(envelope, error=f"too_large:{len(value)}")
             return
 
         try:
@@ -106,10 +99,9 @@ class KafkaPublisher:
                 self._executor,
                 lambda: self._produce_main(dest, key, value, headers),
             )
-            self._pending_published.append((envelope, dest))
         except KafkaException as exc:
             log.warning("kafka_produce_error", error=str(exc), topic=dest)
-            await self._send_to_dlq(envelope, error=f"produce: {exc}", topic=dest)
+            await self._send_to_dlq(envelope, error=f"produce: {exc}")
 
     async def flush(self, timeout: float = 30.0) -> None:
         """Block until all queued messages are delivered or raise KafkaDeliveryError."""
@@ -118,17 +110,14 @@ class KafkaPublisher:
             lambda: self._flush_sync(timeout),
         )
         if remaining > 0:
-            self._pending_published.clear()
             raise KafkaDeliveryError(
                 f"flush timeout: {remaining} message(s) still queued"
             )
         if self._delivery_errors:
-            self._pending_published.clear()
             detail = "; ".join(self._delivery_errors[:5])
             if len(self._delivery_errors) > 5:
                 detail += f" (+{len(self._delivery_errors) - 5} more)"
             raise KafkaDeliveryError(detail)
-        self._commit_pending_counts()
 
     async def publish_and_flush(
         self, envelope: dict, topic: str | None = None
@@ -173,11 +162,7 @@ class KafkaPublisher:
         self._delivery_errors.clear()
         return self._producer.flush(timeout)
 
-    async def _send_to_dlq(self, envelope: dict, error: str, *, topic: str | None = None) -> None:
-        if self._counts is not None:
-            self._counts.record_envelope(
-                "collector.dlq", envelope, topic or self._topic
-            )
+    async def _send_to_dlq(self, envelope: dict, error: str) -> None:
         dlq_payload = json.dumps(
             {"error": error, "original": envelope}, ensure_ascii=False
         ).encode("utf-8")
@@ -193,14 +178,6 @@ class KafkaPublisher:
         except KafkaException as exc:
             log.error("dlq_publish_error", exc=str(exc))
             raise
-
-    def _commit_pending_counts(self) -> None:
-        if self._counts is None:
-            self._pending_published.clear()
-            return
-        for envelope, topic in self._pending_published:
-            self._counts.record_envelope("collector.published", envelope, topic)
-        self._pending_published.clear()
 
     def _on_delivery(self, err, msg) -> None:
         if err:

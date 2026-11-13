@@ -116,7 +116,7 @@ public class PipelineStatusService {
     details.put("last_batch_at", beat.lastBatchAt());
     details.put("last_batch_rows", beat.lastBatchRows());
     details.put("dropped_since_start", beat.dropped());
-    if (beat.lastError() != null && streamErrorRelevant(beat)) {
+    if (beat.lastError() != null) {
       details.put("last_error", brief(beat.lastError()));
       details.put("last_error_at", beat.lastErrorAt());
     }
@@ -181,17 +181,6 @@ public class PipelineStatusService {
   }
 
   /** First line only, without URLs, so a stored error never leaks hosts or credentials. */
-  /** Omit errors from a previous run while the stream is running again. */
-  private static boolean streamErrorRelevant(StreamHeartbeat beat) {
-    if ("failed".equals(beat.state()) || "stopped".equals(beat.state())) {
-      return true;
-    }
-    if (beat.lastError() == null || beat.lastErrorAt() == null || beat.startedAt() == null) {
-      return false;
-    }
-    return !beat.lastErrorAt().isBefore(beat.startedAt());
-  }
-
   private static String brief(String error) {
     String line = URL.matcher(error.strip().lines().findFirst().orElse("")).replaceAll("<url>");
     return line.length() <= MAX_ERROR_CHARS ? line : line.substring(0, MAX_ERROR_CHARS);

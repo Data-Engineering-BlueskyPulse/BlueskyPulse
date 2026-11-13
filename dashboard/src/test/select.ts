@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import type { UserEvent } from '@testing-library/user-event';
 
 // Picks an option in the shared Select: opens the trigger, then clicks the option by its label.
@@ -12,8 +12,5 @@ export async function chooseOption(
   const listId = control.getAttribute('aria-controls');
   const list = listId ? document.getElementById(listId) : null;
   const scope = list ? within(list) : screen;
-  const option = await waitFor(() =>
-    scope.getByRole('option', { name: optionLabel }),
-  );
-  await user.click(option);
+  await user.click(scope.getByRole('option', { name: optionLabel }));
 }

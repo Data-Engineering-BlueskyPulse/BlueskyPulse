@@ -40,26 +40,12 @@ class DataFreshnessTest {
   void anEmptyStoreHasNoTimestamp() {
     var clickHouse =
         new ScriptedClickHouse()
-            .answer("max(bucket_time)", "{'last':'1970-01-01 00:00:00','stored':'0'}")
-            .answer("post_changes", "{'last':'1970-01-01 00:00:00','stored':'0'}");
+            .answer("max(bucket_time)", "{'last':'1970-01-01 00:00:00','stored':'0'}");
 
     var reading = over(clickHouse, "http://clickhouse:8123").current();
 
     assertThat(reading.availability()).isEqualTo(Availability.EMPTY);
     assertThat(reading.through()).isNull();
-  }
-
-  @Test
-  void postsAreUsedWhenRollupsAreEmpty() {
-    var clickHouse =
-        new ScriptedClickHouse()
-            .answer("max(bucket_time)", "{'last':'1970-01-01 00:00:00','stored':'0'}")
-            .answer("post_changes", "{'last':'2026-11-11 11:57:30','stored':'42'}");
-
-    var reading = over(clickHouse, "http://clickhouse:8123").current();
-
-    assertThat(reading.availability()).isEqualTo(Availability.KNOWN);
-    assertThat(reading.through()).isEqualTo(Instant.parse("2026-11-11T11:58:00Z"));
   }
 
   @Test

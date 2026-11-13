@@ -36,25 +36,13 @@ def enriched_interaction(row, post, labels):
 
 
 class EnrichmentBuffer:
-    def __init__(
-        self,
-        settings,
-        cache,
-        publisher,
-        *,
-        appview=None,
-        clock=time.monotonic,
-        on_drop=None,
-        count_emitter=None,
-    ):
+    def __init__(self, settings, cache, publisher, *, appview=None, clock=time.monotonic, on_drop=None):
         self.settings = settings
         self.on_drop = on_drop
         self.cache = cache
         self.publisher = publisher
         self.appview = appview or AppViewClient(settings)
         self.clock = clock
-        self.count_emitter = count_emitter
-        self._timer_started = clock()
         self.pending_by_uri = {}
         self.pending_count = 0
         self.started_at = None
@@ -70,8 +58,6 @@ class EnrichmentBuffer:
     def _timer(self):
         while not self.stopped.wait(1):
             self.flush_due()
-            if self.count_emitter is not None:
-                self.count_emitter.maybe_emit(self.clock() - self._timer_started)
 
     def flush_due(self):
         with self.lock:
@@ -87,11 +73,6 @@ class EnrichmentBuffer:
                 uri = row["subject_uri"]
                 if uri in metadata:
                     self.publisher.publish(enriched_interaction(row, metadata[uri], labels))
-                    if self.count_emitter is not None:
-                        self.count_emitter.record(
-                            "enrichment.published",
-                            interaction_type=row["interaction_type"],
-                        )
                     continue
                 if self.started_at is None:
                     self.started_at = self.clock()
@@ -133,36 +114,15 @@ class EnrichmentBuffer:
             for uri, entries in self.pending_by_uri.items():
                 if uri not in metadata:
                     dropped += len(entries)
-                    if self.count_emitter is not None:
-                        for row, _, _ in entries:
-                            self.count_emitter.record(
-                                "enrichment.dropped",
-                                count=1,
-                                interaction_type=row["interaction_type"],
-                                reason="missing_metadata",
-                            )
                     continue
                 for row, labels, _ in entries:
                     self.publisher.publish(enriched_interaction(row, metadata[uri], labels))
-                    if self.count_emitter is not None:
-                        self.count_emitter.record(
-                            "enrichment.published",
-                            interaction_type=row["interaction_type"],
-                        )
             self.publisher.flush()
             if dropped:
                 log.warning("Missing/invalid AppView metadata; dropped %d interactions", dropped)
                 self._report_drop(dropped)
         except Exception:
             log.exception("Hydration/publish group failed; dropping %d interactions", self.pending_count)
-            if self.count_emitter is not None:
-                for entries in self.pending_by_uri.values():
-                    for row, _, _ in entries:
-                        self.count_emitter.record(
-                            "enrichment.dropped",
-                            interaction_type=row["interaction_type"],
-                            reason="hydration_error",
-                        )
             self._report_drop(self.pending_count)
         finally:
             # The lock prevents arrivals until both group and deadline are reset.
@@ -184,11 +144,9 @@ class EnrichmentBuffer:
         if self.thread is not None:
             self.thread.join()
         self.flush()
-        if self.count_emitter is not None:
-            self.count_emitter.emit()
 
 
-def stage_interactions(events, buffer, labels, topic_rules) -> tuple[int, dict[str, int]]:
+def stage_interactions(events, buffer, labels, topic_rules) -> int:
     from pyspark.sql import functions as F
 
     candidates = to_interaction_candidates(events).withColumn("event_time", F.unix_micros("event_time"))
@@ -199,17 +157,11 @@ def stage_interactions(events, buffer, labels, topic_rules) -> tuple[int, dict[s
         row["event_time"] = (epoch + timedelta(microseconds=row["event_time"])).isoformat(timespec="microseconds")
         rows.append(row)
     buffer.add(rows, labels, topic_rules)
-    by_type: dict[str, int] = {}
-    for row in rows:
-        kind = row["interaction_type"]
-        by_type[kind] = by_type.get(kind, 0) + 1
-    return len(rows), by_type
+    return len(rows)
 
 
 class EnrichmentRuntime:
-    def __init__(self, settings, on_drop=None, *, run_id: str | None = None):
-        from bluesky_processing.clickhouse import ClickHouseClient
-        from bluesky_processing.counts import PipelineCountEmitter
+    def __init__(self, settings, on_drop=None):
         from bluesky_processing.metadata_cache import MetadataCache
         from bluesky_processing.interaction_publisher import InteractionPublisher
 
@@ -219,22 +171,7 @@ class EnrichmentRuntime:
         except Exception:
             self.cache.close()
             raise
-        count_emitter = None
-        if run_id:
-            count_emitter = PipelineCountEmitter(
-                service="processing-stream",
-                run_id=run_id,
-                client=ClickHouseClient(settings),
-                flush_seconds=float(settings.enrichment_interval_seconds),
-            )
-        self.count_emitter = count_emitter
-        self.buffer = EnrichmentBuffer(
-            settings,
-            self.cache,
-            self.publisher,
-            on_drop=on_drop,
-            count_emitter=count_emitter,
-        )
+        self.buffer = EnrichmentBuffer(settings, self.cache, self.publisher, on_drop=on_drop)
         self.buffer.start()
 
     def close(self):

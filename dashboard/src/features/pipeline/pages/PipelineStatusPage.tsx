@@ -2,8 +2,6 @@ import { FormFeedback } from '../../../components/shared/FormFeedback';
 import { browserTimezone, displayTime } from '../../../lib/display-time';
 import { usePipelineStatus } from '../hooks/pipeline-context';
 import { ago } from '../lib/format';
-import { buildStageDetailLines } from '../lib/stage-details';
-import { CollectorJobsPanel } from '../components/CollectorJobsPanel';
 import { StatePill } from '../components/StatePill';
 import type { PipelineComponent } from '../types/pipeline.types';
 
@@ -14,9 +12,8 @@ const names: Record<PipelineComponent['id'], string> = {
   data: 'Stored data',
 };
 
-export function PipelineStatusPage({ permissions }: { permissions: string[] }) {
+export function PipelineStatusPage() {
   const { status, error, refresh } = usePipelineStatus();
-  const canManageJobs = permissions.includes('workspace.update');
   return (
     <>
       <header className="page-heading">
@@ -83,21 +80,33 @@ export function PipelineStatusPage({ permissions }: { permissions: string[] }) {
             </table>
           </div>
           <p className="muted pipeline-note">
-            Bootstrap or restart with <code>./infra/run-pipeline-flow.sh</code>{' '}
-            from the repository root. After resetting Kafka volumes, also clear{' '}
-            <code>processing/data/checkpoints/processing-live</code> and{' '}
-            <code>interaction-sink</code> before starting streams. Stopped
-            stages show the last error and hints below.
+            Start or restart the pipeline from the repository root with{' '}
+            <code>
+              docker compose --env-file .env -f infra/docker-compose.yml
+              --profile pipeline up -d
+            </code>
+            . A stopped stage keeps its last error here until it starts again.
           </p>
         </section>
       )}
-      <CollectorJobsPanel canManage={canManageJobs} />
     </>
   );
 }
 
 function Details({ part }: { part: PipelineComponent }) {
-  const lines = buildStageDetailLines(part);
+  const { details } = part;
+  const lines: string[] = [part.message];
+  if (typeof details.last_batch_id === 'number')
+    lines.push(
+      `Last batch ${details.last_batch_id}${typeof details.last_batch_rows === 'number' ? ` (${details.last_batch_rows} rows)` : ''}${typeof details.last_batch_at === 'string' ? `, ${ago(details.last_batch_at)}` : ''}.`,
+    );
+  if (
+    typeof details.dropped_since_start === 'number' &&
+    details.dropped_since_start > 0
+  )
+    lines.push(`${details.dropped_since_start} records dropped since start.`);
+  if (typeof details.last_error === 'string')
+    lines.push(`Last error: ${details.last_error}`);
   return (
     <ul className="pipeline-details">
       {lines.map((line) => (

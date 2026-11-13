@@ -48,15 +48,6 @@ class AppCiContractTest(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, self.workflow)
 
-    def test_ci_does_not_embed_pipeline_compose_verification(self):
-        for forbidden in (
-            "blueskyapp",
-            "docker compose",
-            "docker-compose ",
-            "-f infra/docker-compose",
-        ):
-            self.assertNotIn(forbidden, self.workflow)
-
 
 if __name__ == "__main__":
     unittest.main()
