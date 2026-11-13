@@ -11,11 +11,12 @@ No host Java/Maven/Node, root `.env`, ignored planning documents or preinstalled
 ## Select a scope
 
 ```sh
-python3 infra/scripts/verify_app.py --suite checks
-python3 infra/scripts/verify_app.py --suite browser
+python3.11 infra/scripts/verify_app.py --suite checks
+python3.11 infra/scripts/verify_app.py --suite browser
+python3.11 infra/scripts/verify_app.py --suite frontend --output artifacts/app-verification/frontend-unit
 ```
 
-`checks` runs Python tooling contracts, workflow lint, frontend format/lint/typecheck/tests/build, real-PostgreSQL backend formatting/tests and runtime image builds. `browser` builds runtime images and runs browser acceptance; app/tooling checks are explicitly skipped. Only `full` covers both. Current observed counts appear in reports; building a test target is not executing its tests.
+`checks` runs Python tooling contracts, workflow lint, frontend format/lint/typecheck/tests/build, real-PostgreSQL backend formatting/tests and runtime image builds. `frontend` runs only dashboard **vitest** inside the Node Docker image (optional `--frontend-test-path` filters, repeatable). `browser` builds runtime images and runs browser acceptance; app/tooling checks are explicitly skipped. Only `full` covers both checks and browser. Current observed counts appear in reports; building a test target is not executing its tests.
 
 Full browser order is Preferences, Preferences failures, Top posts, Watchlist, Languages, Authors, Activity hours, Overview and Collaboration. Suites run serially because the analytics coordinator (`infra/tests/analytics_runtime.py`, one parameterised runner for Top posts through Overview) changes test-only permissions/source modes and performs restart/DB-outage checks. Every script in `dashboard/e2e/` except the shared `support.mjs` helpers belongs to one of these suites; the suite table lives in `infra/tests/runtime_support.py`. Browser suites run with `APP_ANALYTICS_MODE=fixture` set explicitly in the test Compose file.
 
@@ -48,7 +49,7 @@ If the next run refuses leftover resources, inspect `docker ps -a` and the prior
 
 ## GitHub Actions
 
-[Application workflow](../../.github/workflows/app-ci.yml) uses one ephemeral Ubuntu24.04 job for PRs, pushes to main/App_Implement and manual dispatch. It invokes full verification with read-only repository permissions, immutable action pins, no registry/deployment credentials and no persisted checkout token. Sanitized current-run artifacts are retained for7days; upload failure/missing artifacts cannot convert a failed verifier into green.
+[Application workflow](../../.github/workflows/app-ci.yml) is only for application merge readiness (backend, dashboard, browser checks on isolated `bluesky-test`). It does not build, deploy, or verify the ingestion/processing Compose stack in `infra/docker-compose.pipeline.yml`; run collector/processing and live ClickHouse checks on the host or ops tooling instead. The job uses one ephemeral Ubuntu24.04 runner for PRs, pushes to main/App_Implement and manual dispatch, always with `verify_app.py --suite full`, read-only repository permissions, immutable action pins and no registry credentials. Sanitized current-run artifacts are retained for7days; upload failure/missing artifacts cannot convert a failed verifier into green.
 
 A local workflow file, actionlint PASS or local test run does not prove GitHub execution. Remote execution, branch protection and repository Actions policies must be checked only after an authorized push/dispatch. No remote CI result or timing guarantee is claimed here. Cancellation/runner loss may prevent artifact upload.
 
