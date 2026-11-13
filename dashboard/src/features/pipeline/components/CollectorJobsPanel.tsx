@@ -57,9 +57,7 @@ export function CollectorJobsPanel({ canManage }: { canManage: boolean }) {
         operations: splitCsv(operations),
         kinds: ['commit'],
       });
-      toast.success(
-        'Collection job created. A worker will pick it up when running.',
-      );
+      toast.success('Collection job created. A worker will pick it up when running.');
       setShowForm(false);
       setName('');
       await reload();
@@ -89,11 +87,7 @@ export function CollectorJobsPanel({ canManage }: { canManage: boolean }) {
       <header className="flex flex-wrap items-center justify-between gap-[12px] mb-[12px]">
         <PanelHeading />
         <div className="flex gap-[8px]">
-          <button
-            type="button"
-            className="btn btn-sec"
-            onClick={() => void reload()}
-          >
+          <button type="button" className="btn btn-sec" onClick={() => void reload()}>
             Refresh
           </button>
           {canManage && (
@@ -116,23 +110,18 @@ export function CollectorJobsPanel({ canManage }: { canManage: boolean }) {
 
       {!canManage && (
         <p className="muted pipeline-note mb-[12px]">
-          You can view jobs here. Creating or controlling jobs requires
-          workspace update permission (typically an admin).
+          You can view jobs here. Creating or controlling jobs requires workspace update
+          permission (typically an admin).
         </p>
       )}
 
       {showForm && canManage && (
-        <form
-          className="panel-state mb-[16px]"
-          onSubmit={(e) => void onCreate(e)}
-        >
-          <h2 className="text-[1.05rem] font-semibold mb-[8px]">
-            New realtime job
-          </h2>
+        <form className="panel-state mb-[16px]" onSubmit={(e) => void onCreate(e)}>
+          <h2 className="text-[1.05rem] font-semibold mb-[8px]">New realtime job</h2>
           <p className="muted mb-[12px]">
             Writes a row to the collector control plane. Start{' '}
-            <code>collector-worker</code> (or run a worker) so the job is
-            claimed. Create the job before the processing stream so Kafka{' '}
+            <code>collector-worker</code> (or run a worker) so the job is claimed.
+            Create the job before the processing stream so Kafka{' '}
             <code>latest</code> offsets match.
           </p>
           <label className="field">
@@ -208,10 +197,7 @@ export function CollectorJobsPanel({ canManage }: { canManage: boolean }) {
                   <td className="catalogue-changed">
                     {displayTime(job.updated_at, browserTimezone())}
                   </td>
-                  <td
-                    className="pipeline-job-error"
-                    title={job.last_error ?? undefined}
-                  >
+                  <td className="pipeline-job-error" title={job.last_error ?? undefined}>
                     {briefJobError(job.last_error) ?? '—'}
                   </td>
                   {canManage && (
@@ -221,42 +207,29 @@ export function CollectorJobsPanel({ canManage }: { canManage: boolean }) {
                           type="button"
                           className="btn btn-sec"
                           onClick={() =>
-                            void action(
-                              'Resume',
-                              () => resumeCollectorJob(job.id),
-                              job.id,
-                            )
+                            void action('Resume', () => resumeCollectorJob(job.id), job.id)
                           }
                         >
                           Resume
                         </button>
                       )}
-                      {job.desired_state === 'running' &&
-                        job.status !== 'completed' && (
-                          <button
-                            type="button"
-                            className="btn btn-sec"
-                            onClick={() =>
-                              void action(
-                                'Pause',
-                                () => pauseCollectorJob(job.id),
-                                job.id,
-                              )
-                            }
-                          >
-                            Pause
-                          </button>
-                        )}
+                      {job.desired_state === 'running' && job.status !== 'completed' && (
+                        <button
+                          type="button"
+                          className="btn btn-sec"
+                          onClick={() =>
+                            void action('Pause', () => pauseCollectorJob(job.id), job.id)
+                          }
+                        >
+                          Pause
+                        </button>
+                      )}
                       {job.status === 'failed' && (
                         <button
                           type="button"
                           className="btn btn-sec"
                           onClick={() =>
-                            void action(
-                              'Retry',
-                              () => retryCollectorJob(job.id),
-                              job.id,
-                            )
+                            void action('Retry', () => retryCollectorJob(job.id), job.id)
                           }
                         >
                           Retry
@@ -267,11 +240,7 @@ export function CollectorJobsPanel({ canManage }: { canManage: boolean }) {
                           type="button"
                           className="btn btn-sec"
                           onClick={() =>
-                            void action(
-                              'Cancel',
-                              () => cancelCollectorJob(job.id),
-                              job.id,
-                            )
+                            void action('Cancel', () => cancelCollectorJob(job.id), job.id)
                           }
                         >
                           Cancel
@@ -287,9 +256,9 @@ export function CollectorJobsPanel({ canManage }: { canManage: boolean }) {
       )}
 
       <p className="muted pipeline-note mt-[12px]">
-        Only one realtime job should be <code>running</code> for the pipeline
-        worker. The collector stage above reflects the active job’s lease, not
-        every row in this table.
+        Only one realtime job should be <code>running</code> for the pipeline worker.
+        The collector stage above reflects the active job’s lease, not every row in this
+        table.
       </p>
     </section>
   );

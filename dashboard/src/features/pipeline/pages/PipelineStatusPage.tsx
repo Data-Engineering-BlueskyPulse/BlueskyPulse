@@ -83,11 +83,12 @@ export function PipelineStatusPage({ permissions }: { permissions: string[] }) {
             </table>
           </div>
           <p className="muted pipeline-note">
-            Bootstrap or restart with <code>./infra/run-pipeline-flow.sh</code>{' '}
-            from the repository root. After resetting Kafka volumes, also clear{' '}
+            Bootstrap or restart with{' '}
+            <code>./infra/run-pipeline-flow.sh</code> from the repository root. After
+            resetting Kafka volumes, also clear{' '}
             <code>processing/data/checkpoints/processing-live</code> and{' '}
-            <code>interaction-sink</code> before starting streams. Stopped
-            stages show the last error and hints below.
+            <code>interaction-sink</code> before starting streams. Stopped stages show
+            the last error and hints below.
           </p>
         </section>
       )}

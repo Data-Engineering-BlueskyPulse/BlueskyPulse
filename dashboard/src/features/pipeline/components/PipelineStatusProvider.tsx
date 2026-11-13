@@ -34,7 +34,6 @@ export function PipelineStatusProvider({
   const [attempt, setAttempt] = useState(0);
   const previous = useRef<PipelineStatus | null>(null);
   const healthyPolls = useRef(0);
-  const recoveryPending = useRef(false);
   const refresh = useCallback(() => setAttempt((value) => value + 1), []);
 
   useEffect(() => {
@@ -46,14 +45,8 @@ export function PipelineStatusProvider({
       const before = previous.current;
       previous.current = next;
       if (!before) return;
-      if (isBad(next.overall)) {
-        healthyPolls.current = 0;
-        recoveryPending.current = true;
-      } else if (next.overall === 'healthy') healthyPolls.current += 1;
-      else {
-        healthyPolls.current = 0;
-        recoveryPending.current = false;
-      }
+      if (next.overall === 'healthy') healthyPolls.current += 1;
+      else healthyPolls.current = 0;
       if (isBad(next.overall) && rank(next.overall) > rank(before.overall)) {
         const worst = next.components.find(
           (part) => part.status === next.overall,
@@ -62,13 +55,11 @@ export function PipelineStatusProvider({
           `Pipeline ${stateLabel[next.overall].toLowerCase()}${worst ? `: ${worst.message}` : '.'}`,
         );
       } else if (
+        isBad(before.overall) &&
         next.overall === 'healthy' &&
-        recoveryPending.current &&
         healthyPolls.current >= 2
-      ) {
+      )
         toastRef.current.success('The pipeline is healthy again.');
-        recoveryPending.current = false;
-      }
     };
     const poll = async () => {
       clearTimeout(timer);

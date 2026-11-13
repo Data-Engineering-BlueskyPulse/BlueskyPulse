@@ -7,11 +7,7 @@ describe('buildStageDetailLines', () => {
     const lines = buildStageDetailLines(
       component('processing-source', 'healthy', {
         message: 'Processing.',
-        details: {
-          last_batch_id: 2,
-          last_batch_rows: 0,
-          last_batch_at: '2026-11-11T11:00:00Z',
-        },
+        details: { last_batch_id: 2, last_batch_rows: 0, last_batch_at: '2026-11-11T11:00:00Z' },
       }),
     );
     expect(lines.some((l) => l.includes('(0 posts stored)'))).toBe(true);
