@@ -56,9 +56,7 @@ public class CollectorJobService {
     Map<String, Object> params = new LinkedHashMap<>();
     params.put("host", valueOrDefault(body.host(), defaults.jetstreamHost()));
     params.put("topic", valueOrDefault(body.topic(), defaults.kafkaTopicLive()));
-    params.put(
-        "kinds",
-        nonEmpty(body.kinds(), List.of("commit", "sync")));
+    params.put("kinds", nonEmpty(body.kinds(), List.of("commit", "sync")));
     params.put("zstd", body.zstd() != null && body.zstd());
     if (body.cursor() != null) params.put("cursor", body.cursor());
     putIfNonEmpty(params, "collections", body.collections());
@@ -78,9 +76,7 @@ public class CollectorJobService {
     Map<String, Object> params = new LinkedHashMap<>();
     params.put("host", valueOrDefault(body.host(), defaults.jetstreamHost()));
     params.put("topic", valueOrDefault(body.topic(), defaults.kafkaTopicBackfill()));
-    params.put(
-        "kinds",
-        nonEmpty(body.kinds(), List.of("commit", "sync")));
+    params.put("kinds", nonEmpty(body.kinds(), List.of("commit", "sync")));
     if (body.after_seq() != null) params.put("after_seq", body.after_seq());
     if (body.before_seq() != null) params.put("before_seq", body.before_seq());
     putIfNonEmpty(params, "collections", body.collections());

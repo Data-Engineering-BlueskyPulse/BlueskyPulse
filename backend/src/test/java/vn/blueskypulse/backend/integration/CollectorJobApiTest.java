@@ -2,6 +2,8 @@ package vn.blueskypulse.backend.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,31 +27,30 @@ class CollectorJobApiTest extends CollaborationTestSupport {
         admin.call(
             "POST",
             "/collector/jobs/realtime",
-            """
-            {
-              "name": "ui-realtime",
-              "collections": ["app.bsky.feed.post", "app.bsky.feed.like"],
-              "operations": ["create"],
-              "kinds": ["commit"]
-            }
-            """,
-            false);
+            Map.of(
+                "name",
+                "ui-realtime",
+                "collections",
+                List.of("app.bsky.feed.post", "app.bsky.feed.like"),
+                "operations",
+                List.of("create"),
+                "kinds",
+                List.of("commit")),
+            true);
     assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
     long id = admin.json(created).get("id").asLong();
     var listed = admin.json(admin.call("GET", "/collector/jobs", null, false));
     assertThat(listed.get("jobs")).hasSize(1);
     assertThat(listed.get("jobs").get(0).get("name").asText()).isEqualTo("ui-realtime");
 
-    assertThat(admin.call("POST", "/collector/jobs/" + id + "/pause", null, false).statusCode())
+    assertThat(admin.call("POST", "/collector/jobs/" + id + "/pause", null, true).statusCode())
         .isEqualTo(204);
-    var paused =
-        admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
+    var paused = admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
     assertThat(paused.get("desired_state").asText()).isEqualTo("paused");
 
-    assertThat(admin.call("POST", "/collector/jobs/" + id + "/resume", null, false).statusCode())
+    assertThat(admin.call("POST", "/collector/jobs/" + id + "/resume", null, true).statusCode())
         .isEqualTo(204);
-    var resumed =
-        admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
+    var resumed = admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
     assertThat(resumed.get("desired_state").asText()).isEqualTo("running");
   }
 
@@ -60,11 +61,12 @@ class CollectorJobApiTest extends CollaborationTestSupport {
     makeUser(membershipOfWorkspace(workspace));
 
     assertThat(
-            admin.call(
-                "POST",
-                "/collector/jobs/realtime",
-                "{\"name\":\"x\",\"kinds\":[\"commit\"]}",
-                false)
+            admin
+                .call(
+                    "POST",
+                    "/collector/jobs/realtime",
+                    Map.of("name", "x", "kinds", List.of("commit")),
+                    false)
                 .statusCode())
         .isEqualTo(403);
   }
@@ -76,10 +78,8 @@ class CollectorJobApiTest extends CollaborationTestSupport {
         admin.call(
             "POST",
             "/collector/jobs/realtime",
-            """
-            {"name":"bad","kinds":["sync"],"operations":["create"]}
-            """,
-            false);
+            Map.of("name", "bad", "kinds", List.of("sync"), "operations", List.of("create")),
+            true);
     assertThat(response.statusCode()).isEqualTo(400);
     assertThat(admin.json(response).get("code").asText()).isEqualTo("INVALID_JOB_PARAMS");
   }

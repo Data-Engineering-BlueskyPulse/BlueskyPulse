@@ -12,8 +12,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class CollectorJobParamsValidator {
-  private static final Set<String> VALID_KINDS =
-      Set.of("commit", "identity", "account", "sync");
+  private static final Set<String> VALID_KINDS = Set.of("commit", "identity", "account", "sync");
   private static final Set<String> VALID_OPERATIONS = Set.of("create", "update", "delete");
   private static final int MAX_COLLECTIONS = 100;
   private static final int MAX_DIDS = 10_000;

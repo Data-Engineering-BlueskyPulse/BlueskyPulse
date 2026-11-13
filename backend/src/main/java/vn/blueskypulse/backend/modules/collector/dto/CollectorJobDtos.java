@@ -3,7 +3,6 @@ package vn.blueskypulse.backend.modules.collector.dto;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
 
 public final class CollectorJobDtos {
   private CollectorJobDtos() {}
@@ -22,11 +21,7 @@ public final class CollectorJobDtos {
   public record JobDetail(JobSummary job, List<TaskSummary> tasks) {}
 
   public record TaskSummary(
-      long id,
-      String segment_name,
-      String status,
-      String last_error,
-      Instant updated_at) {}
+      long id, String segment_name, String status, String last_error, Instant updated_at) {}
 
   public record JobsResponse(List<JobSummary> jobs) {}
 

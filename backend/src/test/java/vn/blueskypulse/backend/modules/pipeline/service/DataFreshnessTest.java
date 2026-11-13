@@ -54,9 +54,7 @@ class DataFreshnessTest {
     var clickHouse =
         new ScriptedClickHouse()
             .answer("max(bucket_time)", "{'last':'1970-01-01 00:00:00','stored':'0'}")
-            .answer(
-                "post_changes",
-                "{'last':'2026-11-11 11:57:30','stored':'42'}");
+            .answer("post_changes", "{'last':'2026-11-11 11:57:30','stored':'42'}");
 
     var reading = over(clickHouse, "http://clickhouse:8123").current();
 

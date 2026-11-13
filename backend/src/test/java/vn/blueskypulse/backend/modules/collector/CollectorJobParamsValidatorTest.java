@@ -19,7 +19,8 @@ class CollectorJobParamsValidatorTest {
   void rejectsOperationsWithoutCommitKind() {
     assertThatThrownBy(
             () ->
-                validator.validate(Map.of("kinds", List.of("sync"), "operations", List.of("delete"))))
+                validator.validate(
+                    Map.of("kinds", List.of("sync"), "operations", List.of("delete"))))
         .hasMessageContaining("add 'commit' to kinds");
   }
 }

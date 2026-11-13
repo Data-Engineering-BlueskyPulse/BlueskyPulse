@@ -428,6 +428,8 @@ class AppVerifier:
             + [
                 "run",
                 "--rm",
+                "-e",
+                "CI=1",
                 f"{PROJECT}-frontend-checks:local",
                 "sh",
                 "-c",
