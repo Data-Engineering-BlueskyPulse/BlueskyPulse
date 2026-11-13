@@ -21,6 +21,11 @@ INTERACTION_COLUMNS = (
     "subject_author_did", "subject_created_at", "subject_text", "subject_lang", "subject_hashtags",
     "subject_topic_ids",
 )
+PIPELINE_COUNT_COLUMNS = (
+    "service", "stage", "source_key", "window_start", "window_end",
+    "kafka_topic", "ingest_mode", "kind", "collection", "operation",
+    "interaction_type", "reason", "count",
+)
 TIME_COLUMNS = {
     "event_time", "post_created_at",
 }
@@ -57,6 +62,18 @@ class ClickHouseClient:
 
     def check_interaction_target(self) -> None:
         self.execute(f"SELECT {', '.join(INTERACTION_COLUMNS)} FROM interaction_changes LIMIT 0")
+
+    def insert_pipeline_counts(self, rows: list[dict]) -> None:
+        if not rows:
+            return
+        payload = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows) + "\n"
+        self.execute(
+            f"INSERT INTO pipeline_counts ({', '.join(PIPELINE_COUNT_COLUMNS)}) FORMAT JSONEachRow",
+            payload.encode("utf-8"),
+            date_time_input_format="best_effort",
+            session_timezone="UTC",
+            input_format_null_as_default="0",
+        )
 
     def insert_interaction_rows(self, rows: list[dict], token: str) -> None:
         # Only business fields belong in the normalized interaction table.

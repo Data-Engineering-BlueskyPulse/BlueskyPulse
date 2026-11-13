@@ -121,6 +121,8 @@ class BackfillRunner:
             log.info("backfill_completed", job_id=job_id)
         else:
             log.info("backfill_suspended", job_id=job_id, pending_tasks=pending)
+        if self._producer._counts is not None:
+            await self._producer._counts.emit()
 
     # ── Planning ──────────────────────────────────────────────────────────────
 
@@ -324,6 +326,8 @@ class BackfillRunner:
             pass
 
         await self._repo.complete_task(task["id"], last_published_seq=last_seq)
+        if self._producer._counts is not None:
+            await self._producer._counts.maybe_emit()
         log.info("backfill_task_done", task_id=task["id"], segment=seg, bytes=byte_offset)
 
     async def _process_blocks_task(
@@ -354,6 +358,8 @@ class BackfillRunner:
                 last_published_seq = last_seq
 
         await self._repo.complete_task(task["id"], last_published_seq=last_published_seq)
+        if self._producer._counts is not None:
+            await self._producer._counts.maybe_emit()
         log.info("backfill_task_done", task_id=task["id"], segment=seg, mode="blocks")
 
     async def _decode_and_publish_segment(

@@ -183,7 +183,21 @@ kafka-init tạo thêm topic `${PROCESSING_KAFKA_INTERACTION_TOPIC}` (mặc đ�
 Chạy hai lệnh `stream --checkpoint` và `stream-interactions --checkpoint` trong hai terminal container. Chúng dùng hai checkpoint root riêng, sink maxOffsetsPerTrigger=1.000. Producer retry native cấu hình bằng JSON `PROCESSING_KAFKA_PRODUCER_CONFIG` của kafka-python; ví dụ `{"retries":5,"retry_backoff_ms":200,"delivery_timeout_ms":120000}`. Không copy tên option có dấu chấm của Java/librdkafka vào client này. Sau delivery failure cuối cùng log/bỏ. CH urllib không có native retry. Không có phục hồi buffer RAM/SQLite.
 
 
-## F. Chạy backend và dashboard cùng infra
+## F. Pipeline counts (Grafana + ClickHouse)
+
+Sau khi chạy migration ClickHouse (`python -m bluesky_processing init-clickhouse` trong container processing), bảng `pipeline_counts` nhận counter từ collector worker và hai stream processing.
+
+Khởi động Grafana (cổng host mặc định `3001`, tránh trùng dashboard frontend `:3000`):
+
+```bash
+docker compose --env-file .env -f infra/docker-compose.yml --profile observability up -d grafana
+```
+
+Đăng nhập `http://127.0.0.1:3001` với `GRAFANA_ADMIN_USER` / `GRAFANA_ADMIN_PASSWORD` (mặc định `admin` / `admin`). Dashboard **Pipeline record counts** nằm folder **Pipeline**.
+
+Đối soát nhanh bằng SQL trong repo: [`clickhouse/queries/ops_pipeline_counts.sql`](../clickhouse/queries/ops_pipeline_counts.sql) và [`clickhouse/queries/ops_pipeline_reconcile.sql`](../clickhouse/queries/ops_pipeline_reconcile.sql).
+
+## G. Chạy backend và dashboard cùng infra
 
 App chạy bằng [docker-compose.app.yml](docker-compose.app.yml), gồm `frontend` (React/Nginx) và `backend` (Spring Boot). Backend dùng chung PostgreSQL của infra, bảng app/session nằm trong schema `app` và được Flyway quản lý khi khởi động. Không cần thêm database/container PostgreSQL cho app; Kafka, ClickHouse, Hazelcast và các lệnh pipeline ở trên vẫn chạy riêng.
 

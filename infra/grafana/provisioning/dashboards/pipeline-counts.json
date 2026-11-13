@@ -1,0 +1,161 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 0,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 0 },
+      "id": 100,
+      "options": {
+        "code": { "language": "plaintext", "showLineNumbers": false, "showMiniMap": false },
+        "content": "## Pipeline reconciliation (LHS / RHS)\n\n| Term | Meaning |\n|---|---|\n| **LHS** | Count at the **earlier** stage (source of the check) |\n| **RHS** | Count at the **later** stage (should match LHS) |\n| **Delta** | LHS − RHS — **0** means balanced for the selected time range |\n\nEnrichment may lag ~60s. Collector vs processing only balances when both run together. Rows 5–6 compare counters to `post_changes` / `interaction_changes` row counts.",
+        "mode": "markdown"
+      },
+      "title": "How to read",
+      "type": "text"
+    },
+    {
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": {
+        "defaults": {
+          "custom": { "align": "auto", "cellOptions": { "type": "auto" }, "inspect": false },
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }] }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "delta" },
+            "properties": [
+              { "id": "custom.cellOptions", "value": { "type": "color-background" } },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    { "color": "green", "value": null },
+                    { "color": "yellow", "value": 1 },
+                    { "color": "red", "value": 100 }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": { "id": "byName", "options": "status" },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  { "type": "value", "options": { "OK": { "text": "OK", "color": "green" } } },
+                  { "type": "value", "options": { "MISMATCH": { "text": "MISMATCH", "color": "red" } } }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": { "h": 11, "w": 24, "x": 0, "y": 5 },
+      "id": 2,
+      "options": { "showHeader": true, "cellHeight": "sm", "footer": { "show": false } },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "WITH pc AS (\n  SELECT stage, collection, sum(count) AS total\n  FROM pipeline_counts FINAL\n  WHERE $__timeFilter(window_start)\n  GROUP BY stage, collection\n)\nSELECT\n  sort,\n  check_name,\n  lhs_description,\n  rhs_description,\n  lhs,\n  rhs,\n  lhs - rhs AS delta,\n  if(abs(lhs - rhs) = 0, 'OK', 'MISMATCH') AS status\nFROM (\n  SELECT 1 AS sort,\n    '1. Collector → Processing' AS check_name,\n    'collector.published (flushed to Kafka live topic)' AS lhs_description,\n    'processing.received (Spark parsed batch)' AS rhs_description,\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage = 'collector.published') AS lhs,\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage = 'processing.received') AS rhs\n  UNION ALL\n  SELECT 2,\n    '2. Posts: received vs submitted',\n    'processing.received where collection = app.bsky.feed.post',\n    'processing.posts_submitted (insert to post_changes)',\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage = 'processing.received' AND collection = 'app.bsky.feed.post'),\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage = 'processing.posts_submitted')\n  UNION ALL\n  SELECT 3,\n    '3. Interactions: candidates vs enrichment',\n    'processing.interaction_candidates',\n    'enrichment.published + enrichment.dropped',\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage = 'processing.interaction_candidates'),\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage IN ('enrichment.published', 'enrichment.dropped'))\n  UNION ALL\n  SELECT 4,\n    '4. Enrichment → Sink',\n    'enrichment.published (enriched Kafka topic)',\n    'sink.stored + sink.malformed + sink.insert_failed',\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage = 'enrichment.published'),\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage IN ('sink.stored', 'sink.malformed', 'sink.insert_failed'))\n  UNION ALL\n  SELECT 5,\n    '5. Post counter vs post_changes',\n    'processing.posts_submitted (counter)',\n    'COUNT(*) FROM post_changes (business table)',\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage = 'processing.posts_submitted'),\n    (SELECT count() FROM post_changes WHERE $__timeFilter(event_time))\n  UNION ALL\n  SELECT 6,\n    '6. Sink counter vs interaction_changes',\n    'sink.stored (counter)',\n    'COUNT(*) FROM interaction_changes (business table)',\n    (SELECT coalesce(sum(total), 0) FROM pc WHERE stage = 'sink.stored'),\n    (SELECT count() FROM interaction_changes WHERE $__timeFilter(event_time))\n)\nORDER BY sort",
+          "refId": "A"
+        }
+      ],
+      "title": "Reconciliation (LHS vs RHS)",
+      "type": "table"
+    },
+    {
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "gridPos": { "h": 10, "w": 12, "x": 0, "y": 16 },
+      "id": 3,
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  collection,\n  operation,\n  sumIf(count, stage = 'collector.published') AS collector_published,\n  sumIf(count, stage = 'processing.received') AS processing_received,\n  sumIf(count, stage = 'processing.posts_submitted') AS posts_submitted\nFROM pipeline_counts FINAL\nWHERE $__timeFilter(window_start)\n  AND collection IN ('app.bsky.feed.post', 'app.bsky.feed.like', 'app.bsky.feed.repost')\nGROUP BY collection, operation\nORDER BY collection, operation",
+          "refId": "A"
+        }
+      ],
+      "title": "By collection (post / like / repost)",
+      "type": "table"
+    },
+    {
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "gridPos": { "h": 10, "w": 12, "x": 12, "y": 16 },
+      "id": 4,
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  interaction_type,\n  reason,\n  sumIf(count, stage = 'processing.interaction_candidates') AS candidates,\n  sumIf(count, stage = 'enrichment.published') AS enrichment_published,\n  sumIf(count, stage = 'enrichment.dropped') AS enrichment_dropped,\n  sumIf(count, stage = 'sink.stored') AS sink_stored\nFROM pipeline_counts FINAL\nWHERE $__timeFilter(window_start)\n  AND (interaction_type != '' OR stage LIKE '%interaction%' OR stage LIKE 'enrichment%' OR stage LIKE 'sink%')\nGROUP BY interaction_type, reason\nHAVING candidates + enrichment_published + enrichment_dropped + sink_stored > 0\nORDER BY candidates DESC, interaction_type",
+          "refId": "A"
+        }
+      ],
+      "title": "Interactions (like / repost / reply / quote)",
+      "type": "table"
+    },
+    {
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "gridPos": { "h": 11, "w": 24, "x": 0, "y": 26 },
+      "id": 1,
+      "options": { "showHeader": true },
+      "pluginVersion": "11.0.0",
+      "targets": [
+        {
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  stage,\n  collection,\n  operation,\n  interaction_type,\n  reason,\n  sum(count) AS total\nFROM pipeline_counts FINAL\nWHERE $__timeFilter(window_start)\nGROUP BY stage, collection, operation, interaction_type, reason\nORDER BY stage, total DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "All stages (detail)",
+      "type": "table"
+    },
+    {
+      "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+      "fieldConfig": { "defaults": {}, "overrides": [] },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 37 },
+      "id": 5,
+      "options": {
+        "legend": { "displayMode": "list", "placement": "bottom" },
+        "tooltip": { "mode": "single" }
+      },
+      "targets": [
+        {
+          "datasource": { "type": "grafana-clickhouse-datasource", "uid": "clickhouse" },
+          "format": 0,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  toStartOfMinute(window_start) AS time,\n  stage,\n  sum(count) AS total\nFROM pipeline_counts FINAL\nWHERE $__timeFilter(window_start)\nGROUP BY time, stage\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Throughput by minute",
+      "type": "timeseries"
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": ["pipeline", "jetstream"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "Pipeline record counts",
+  "uid": "bluesky-pipeline-counts",
+  "version": 3
+}

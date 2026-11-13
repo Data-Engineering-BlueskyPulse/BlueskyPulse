@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 import structlog
 
 from bluesky_collector.config import Settings
+from bluesky_collector.counts import ClickHouseCountWriter, CountAccumulator
 from bluesky_collector.jobs.repository import JobRepository
 from bluesky_collector.kafka.producer import KafkaPublisher
 
@@ -64,10 +65,18 @@ class Scheduler:
     async def run(self) -> None:
         """Main loop — runs until interrupted (SIGINT/SIGTERM)."""
         repo = await JobRepository.connect(self._dsn)
+        count_writer = ClickHouseCountWriter(self._cfg)
+        counts = CountAccumulator(
+            "collector",
+            self._worker_id,
+            self._cfg.counts_flush_seconds,
+            count_writer,
+        )
         producer = KafkaPublisher(
             bootstrap=self._cfg.kafka_bootstrap,
             topic=self._cfg.kafka_topic_live,
             dlq_topic=self._cfg.kafka_topic_dlq,
+            counts=counts,
         )
 
         await repo.upsert_worker(self._worker_id, self._worker_types)
@@ -98,6 +107,7 @@ class Scheduler:
                 await asyncio.gather(
                     *self._active_runners.values(), return_exceptions=True
                 )
+            await counts.emit()
             await producer.close()
             await repo.close()
 
