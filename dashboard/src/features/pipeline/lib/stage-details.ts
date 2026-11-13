@@ -14,7 +14,8 @@ const REASON_HINTS: Record<string, string> = {
     'No collector worker holds the job lease. Start collector-worker in the pipeline profile.',
   SOURCE_NOT_CONNECTED:
     'Set APP_CLICKHOUSE_DOCKER_URL and APP_CLICKHOUSE_USER/PASSWORD in .env, then recreate the backend.',
-  NO_DATA: 'ClickHouse is connected but no stored posts yet. Wait for processing to write data.',
+  NO_DATA:
+    'No posts in ClickHouse yet, or the pipeline has not run. After posts exist, enable tracked hashtags or topics in the shared catalogue so overview charts (tag_minute / topic_minute) fill in.',
 };
 
 const CHECKPOINT_ERROR =
