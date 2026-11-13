@@ -18,7 +18,9 @@ function show(
 ) {
   render(
     <PipelineStatusContext.Provider value={{ status, error, refresh }}>
-      <PipelineStatusPage permissions={['analytics.read', 'workspace.update']} />
+      <PipelineStatusPage
+        permissions={['analytics.read', 'workspace.update']}
+      />
     </PipelineStatusContext.Provider>,
   );
   return refresh;
@@ -55,7 +57,9 @@ it('lists every stage with its state, last batch and last error', () => {
   const table = screen.getByRole('table', { name: 'Pipeline stages' });
   const rows = within(table).getAllByRole('row').slice(1);
   expect(rows).toHaveLength(4);
-  expect(within(rows[1]).getByText(/Last batch 12 \(40 posts stored\)/)).toBeVisible();
+  expect(
+    within(rows[1]).getByText(/Last batch 12 \(40 posts stored\)/),
+  ).toBeVisible();
   const sink = rows[2];
   expect(within(sink).getByRole('rowheader')).toHaveTextContent(
     'Processing · interactions',
@@ -65,7 +69,7 @@ it('lists every stage with its state, last batch and last error', () => {
     within(sink).getByText('Last error: RuntimeError: code 252'),
   ).toBeVisible();
   expect(
-    within(sink).getByText('3 records dropped since start.'),
+    within(sink).getByText('3 records dropped since this run started.'),
   ).toBeVisible();
   expect(within(rows[3]).getByText('—')).toBeVisible();
 });

@@ -9,7 +9,8 @@ const REASON_HINTS: Record<string, string> = {
   FAILED:
     'The Spark stream stopped. After resetting Kafka, delete processing checkpoints and restart stream and sink.',
   HEARTBEAT_LOST: 'Processing stopped sending heartbeats to PostgreSQL.',
-  JOB_FAILED: 'The active realtime job failed. Retry or create a new job after fixing the cause.',
+  JOB_FAILED:
+    'The active realtime job failed. Retry or create a new job after fixing the cause.',
   WORKER_STOPPED:
     'No collector worker holds the job lease. Start collector-worker in the pipeline profile.',
   SOURCE_NOT_CONNECTED:
@@ -49,7 +50,9 @@ export function buildStageDetailLines(part: PipelineComponent): string[] {
 
   if (part.id === 'collector') {
     if (typeof details.job_id === 'number')
-      lines.push(`Realtime job #${details.job_id} (${String(details.job_status ?? 'unknown')}).`);
+      lines.push(
+        `Realtime job #${details.job_id} (${String(details.job_status ?? 'unknown')}).`,
+      );
     if (typeof details.last_error === 'string' && part.status === 'stopped')
       lines.push(`Job error: ${details.last_error}`);
     return lines;
