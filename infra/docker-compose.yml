@@ -265,7 +265,66 @@ services:
     restart: on-failure:5
     command: ["python", "-m", "bluesky_processing", "stream-interactions", "--checkpoint"]
 
+  counter: &counter-base
+    logging: *logging
+    profiles: ["tools"]
+    image: blueskypulse-counter:local
+    build:
+      context: ../counter
+      dockerfile: Dockerfile
+    init: true
+    restart: "no"
+    stop_grace_period: 30s
+    depends_on:
+      kafka:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC_LIVE: ${KAFKA_TOPIC_LIVE:-bsky.raw.jetstream.live}
+      COUNTER_GROUP_ID: ${COUNTER_GROUP_ID:-bluesky-counter}
+      COUNTER_AUTO_OFFSET_RESET: ${COUNTER_AUTO_OFFSET_RESET:-earliest}
+      COUNTER_FLUSH_SECONDS: ${COUNTER_FLUSH_SECONDS:-10}
+      COUNTER_POLL_TIMEOUT_SECONDS: ${COUNTER_POLL_TIMEOUT_SECONDS:-1}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-bluesky}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    entrypoint: []
+    command: ["sleep", "infinity"]
+    volumes:
+      - ../counter/src:/app/src
+      - ../counter/migrations:/app/migrations:ro
+
+  counter-worker:
+    <<: *counter-base
+    profiles: ["pipeline"]
+    restart: on-failure:5
+    command: ["bluesky-counter", "run"]
+
+  grafana:
+    logging: *logging
+    profiles: ["observability"]
+    image: grafana/grafana:11.5.2
+    restart: unless-stopped
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    environment:
+      GF_INSTALL_PLUGINS: grafana-clickhouse-datasource
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+
 volumes:
   postgres-data:
   kafka-data:
   clickhouse-data:
+  grafana-data:

@@ -1,0 +1,1 @@
+"""Standalone Jetstream Kafka counter for pipeline reconciliation."""

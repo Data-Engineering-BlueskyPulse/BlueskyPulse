@@ -6,13 +6,20 @@ import type {
 } from '../types/collector-job.types';
 
 export function listCollectorJobs(signal?: AbortSignal) {
-  return request<CollectorJobsResponse>('/collector/jobs', 'GET', undefined, signal).then(
-    (body) => body.jobs,
-  );
+  return request<CollectorJobsResponse>(
+    '/collector/jobs',
+    'GET',
+    undefined,
+    signal,
+  ).then((body) => body.jobs);
 }
 
 export function createRealtimeJob(body: CreateRealtimeJobRequest) {
-  return request<{ id: number; job_type: string }>('/collector/jobs/realtime', 'POST', body);
+  return request<{ id: number; job_type: string }>(
+    '/collector/jobs/realtime',
+    'POST',
+    body,
+  );
 }
 
 export function pauseCollectorJob(id: number) {

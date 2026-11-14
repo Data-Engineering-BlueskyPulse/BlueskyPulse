@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bluesky-counter"
+version = "0.1.0"
+description = "Kafka Jetstream record counter for BlueskyPulse reconciliation"
+requires-python = ">=3.11"
+dependencies = [
+    "confluent-kafka>=2.5",
+    "httpx>=0.27",
+    "pydantic-settings>=2.4",
+    "structlog>=24",
+    "typer>=0.12",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "pytest-httpx>=0.32",
+]
+
+[project.scripts]
+bluesky-counter = "bluesky_counter.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/bluesky_counter"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
