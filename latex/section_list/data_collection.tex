@@ -1,0 +1,815 @@
+% Version 1.1.0, 2026-11-15: Add event/setup examples, revise lists and figure order, trim recovery details.
+\subsection{Thu thập và tiếp nhận dữ liệu}
+\label{subsec:data-collection}
+
+\begingroup
+\setlength{\LTcapwidth}{\textwidth}
+% Keep example formatting local to this subsection.
+\lstdefinestyle{bspCollectionCode}{
+    style=mystyle,
+    language={},
+    basicstyle=\ttfamily\scriptsize,
+    keywordstyle=\color{blue},
+    identifierstyle=\color{black},
+    stringstyle=\color{codepurple},
+    commentstyle=\color{codegreen},
+    numbers=none,
+    frame=single,
+    breaklines=true,
+    breakatwhitespace=false,
+    showstringspaces=false
+}
+% Figure assets are supplied by the author; each placeholder describes the needed image.
+% Add the indicated PDF under latex/figures/collector/ to replace each placeholder.
+\newcommand{\bspCollectionFigure}[4]{%
+    \begin{figure}[H]
+        \centering
+        \IfFileExists{figures/collector/#1.pdf}{%
+            \includegraphics[width=\linewidth,height=0.43\textheight,keepaspectratio]{figures/collector/#1.pdf}%
+        }{%
+            \fbox{%
+                \begin{minipage}[c][3.6cm][c]{0.93\linewidth}
+                    \centering
+                    \textbf{Vị trí chèn hình}\\[0.6em]
+                    #3\\[0.8em]
+                    {\footnotesize\path{figures/collector/#1.pdf}}
+                \end{minipage}%
+            }%
+        }
+        \caption{#2}
+        \label{#4}
+    \end{figure}
+}
+
+\textbf{Các tính năng chính của hệ thống thu thập dữ liệu:}
+\begin{itemize}
+    \item Thu nhận liên tục sự kiện Jetstream v2 qua luồng realtime.
+    \item Tải mẫu dữ liệu lịch sử và tạo yêu cầu bù khoảng dữ liệu
+    khi cursor quá cũ bằng luồng backfill.
+    \item Lưu yêu cầu thu thập, trạng thái thực thi và vị trí đọc tiếp
+    trong PostgreSQL để worker điều phối và tiếp tục công việc.
+    \item Đẩy sự kiện lên Kafka để phần xử lý dữ liệu tiếp nhận độc lập
+    với tiến trình thu thập.
+\end{itemize}
+
+Realtime là luồng chính của hệ thống. Backfill hỗ trợ thu thập dữ liệu
+lịch sử theo khoảng sequence được lựa chọn.
+
+\bspCollectionFigure{01_collector_overview}
+{Các thành phần của hệ thống thu thập dữ liệu}
+{Chèn sơ đồ thành phần theo mục B.1 của thiết kế thu thập dữ liệu: CLI,
+PostgreSQL, Scheduler, hai runner realtime/backfill, Jetstream,
+KafkaPublisher và Kafka. Thể hiện phần xử lý dữ liệu chỉ đọc topic live
+và tự lưu Bronze.}
+{fig:collector-overview}
+
+\textbf{Vai trò của các thành phần trong sơ đồ:}
+\begin{itemize}
+    \item \textbf{Jetstream v2:} Cung cấp sự kiện trực tiếp qua WebSocket
+    và dữ liệu lịch sử trong các segment đã niêm phong qua HTTP.
+    \item \textbf{CLI:} Tạo job, kiểm tra tham số và gửi yêu cầu pause,
+    resume, cancel hoặc retry bằng cách cập nhật PostgreSQL.
+    \item \textbf{PostgreSQL:} Lưu cấu hình job, task backfill, cursor,
+    lease và thông tin worker; đóng vai trò hàng đợi điều phối công việc.
+    \item \textbf{Scheduler:} Nhận job phù hợp với khả năng của worker,
+    gia hạn lease và khởi chạy runner tương ứng.
+    \item \textbf{RealtimeRunner:} Nhận frame WebSocket, lọc operation,
+    đóng gói sự kiện và lưu cursor sau khi gửi Kafka.
+    \item \textbf{BackfillRunner:} Lập kế hoạch tải segment/block,
+    giải mã dữ liệu, lọc chính xác và dựng message cùng dạng với realtime.
+    \item \textbf{KafkaPublisher:} Gửi envelope JSON, kiểm tra kết quả
+    giao nhận và chuyển một số lỗi publish sang dead-letter queue (DLQ).
+    \item \textbf{Kafka:} Lưu riêng sự kiện live, backfill và message lỗi.
+    Phần xử lý dữ liệu đọc độc lập với tốc độ của hệ thống thu thập dữ liệu.
+\end{itemize}
+
+Hệ thống thu thập dữ liệu kết thúc trách nhiệm tại Kafka. Việc lưu Bronze Parquet,
+chuẩn hóa bài đăng, bổ sung metadata bằng AppView và ghi ClickHouse
+thuộc phần xử lý dữ liệu ở Mục~\ref{subsec:data-processing}.
+
+\subsubsection{Phạm vi dữ liệu và bộ lọc thu thập}
+
+Luồng nghiệp vụ hiện tại nhận các hoạt động tạo mới
+(\texttt{kind = commit}, \texttt{operation = create}) thuộc ba collection
+trong Bảng~\ref{tab:collector-collections}. Reply và quote nằm trong
+record bài đăng. Hệ thống thu thập dữ liệu giữ nguyên nội dung để
+phần xử lý dữ liệu tách quan hệ.
+
+\begin{table}[H]
+    \centering
+    \caption{Dữ liệu được thu thập cho luồng nghiệp vụ}
+    \label{tab:collector-collections}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{@{}p{0.38\textwidth}X@{}}
+        \toprule
+        \textbf{Collection} & \textbf{Nội dung} \\
+        \midrule
+        \path{app.bsky.feed.post} & Bài đăng, gồm cả reply/quote. \\
+        \path{app.bsky.feed.like} & Hoạt động thích bài. \\
+        \path{app.bsky.feed.repost} & Hoạt động đăng lại bài. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\textbf{Ví dụ JSON của ba collection.}
+Các message Jetstream v2 dưới đây minh họa một bài đăng, một lượt thích
+và một lượt đăng lại bài đó. Sequence, DID, CID và thời gian là giá trị
+minh họa. Hệ thống thu thập dữ liệu bọc từng message trong envelope
+trước khi gửi Kafka, như mô tả ở phần đẩy dữ liệu lên Kafka.
+
+\textbf{Sự kiện tạo bài đăng: \path{app.bsky.feed.post}.}
+\begin{lstlisting}[style=bspCollectionCode]
+{
+  "$type": "message",
+  "payload": {
+    "$type": "network.bsky.jetstream.subscribeEvents#commit",
+    "seq": 123456,
+    "did": "did:plc:author",
+    "time": "2026-11-15T02:00:00.500000Z",
+    "operation": "create",
+    "collection": "app.bsky.feed.post",
+    "rkey": "post-example",
+    "rev": "rev-post-example",
+    "cid": "<post-cid>",
+    "record": {
+      "$type": "app.bsky.feed.post",
+      "text": "Learning about data engineering #Spark",
+      "langs": ["en"],
+      "createdAt": "2026-11-15T02:00:00.000000Z"
+    }
+  }
+}
+\end{lstlisting}
+
+\textbf{Sự kiện thích bài đăng: \path{app.bsky.feed.like}.}
+\begin{lstlisting}[style=bspCollectionCode]
+{
+  "$type": "message",
+  "payload": {
+    "$type": "network.bsky.jetstream.subscribeEvents#commit",
+    "seq": 123457,
+    "did": "did:plc:reader-one",
+    "time": "2026-11-15T02:01:00.500000Z",
+    "operation": "create",
+    "collection": "app.bsky.feed.like",
+    "rkey": "like-example",
+    "rev": "rev-like-example",
+    "cid": "<like-cid>",
+    "record": {
+      "$type": "app.bsky.feed.like",
+      "createdAt": "2026-11-15T02:01:00.000000Z",
+      "subject": {
+        "uri": "at://did:plc:author/app.bsky.feed.post/post-example",
+        "cid": "<post-cid>"
+      }
+    }
+  }
+}
+\end{lstlisting}
+
+\textbf{Sự kiện đăng lại bài đăng: \path{app.bsky.feed.repost}.}
+\begin{lstlisting}[style=bspCollectionCode]
+{
+  "$type": "message",
+  "payload": {
+    "$type": "network.bsky.jetstream.subscribeEvents#commit",
+    "seq": 123458,
+    "did": "did:plc:reader-two",
+    "time": "2026-11-15T02:02:00.500000Z",
+    "operation": "create",
+    "collection": "app.bsky.feed.repost",
+    "rkey": "repost-example",
+    "rev": "rev-repost-example",
+    "cid": "<repost-cid>",
+    "record": {
+      "$type": "app.bsky.feed.repost",
+      "createdAt": "2026-11-15T02:02:00.000000Z",
+      "subject": {
+        "uri": "at://did:plc:author/app.bsky.feed.post/post-example",
+        "cid": "<post-cid>"
+      }
+    }
+  }
+}
+\end{lstlisting}
+
+Phần xử lý dữ liệu lấy nội dung từ \path{record} của bài đăng.
+Đối với like/repost, \path{record.subject.uri} xác định bài nhận tương
+tác và \path{record.createdAt} là thời gian hoạt động tương ứng.
+
+Hệ thống thu thập dữ liệu hỗ trợ bộ lọc rộng hơn phạm vi trên. Các tham số được lưu
+trong \path{job.params}, cho phép mỗi job chọn nguồn, đích và tập sự kiện
+riêng mà không phải thay đổi runner.
+
+\begin{table}[H]
+    \centering
+    \caption{Các tham số chính của một job thu thập}
+    \label{tab:collector-params}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{@{}p{0.28\textwidth}XX@{}}
+        \toprule
+        \textbf{Tham số} & \textbf{Phạm vi} & \textbf{Ý nghĩa} \\
+        \midrule
+        \path{host}, \path{topic} & Cả hai loại job. &
+        Host Jetstream và topic Kafka đầu ra. \\
+        \path{collections}, \path{dids} & Cả hai loại job. &
+        Chọn collection và tài khoản nguồn. \\
+        \path{kinds}, \path{operations} & Cả hai loại job. &
+        Chọn loại sự kiện và thao tác trên record. \\
+        \path{cursor} & Realtime. &
+        Điểm đọc ban đầu khi chưa có cursor đã lưu. \\
+        \path{after_seq}, \path{before_seq} & Backfill. &
+        Khoảng sequence $(\texttt{after\_seq},\texttt{before\_seq}]$. \\
+        \path{segments} & Backfill. &
+        Chỉ định segment thay cho lập kế hoạch bằng \texttt{planSnapshot}. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\textbf{Thiết lập realtime cho phần xử lý dữ liệu.}
+Job nhận đúng ba collection post/like/repost, chỉ lấy commit/create và
+ghi vào topic live mà phần xử lý dữ liệu đang đọc. Ví dụ
+\path{job.params}:
+
+\begin{lstlisting}[style=bspCollectionCode]
+{
+  "host": "jetstream.us-west.bsky.network",
+  "topic": "bsky.raw.jetstream.live",
+  "collections": [
+    "app.bsky.feed.post",
+    "app.bsky.feed.like",
+    "app.bsky.feed.repost"
+  ],
+  "dids": [],
+  "kinds": ["commit"],
+  "operations": ["create"]
+}
+\end{lstlisting}
+
+\begin{itemize}
+    \item \textbf{Điểm bắt đầu:} Bỏ \path{cursor} khi tạo job mới để
+    nhận từ live tip. Với job đã có tiến độ, ưu tiên
+    \path{job.cursor_seq} để đọc tiếp.
+    \item \textbf{Phạm vi tài khoản:} \path{dids} rỗng nghĩa là không
+    giới hạn tài khoản. Có thể chỉ định tập DID khi lấy mẫu có chủ đích.
+    \item \textbf{Worker:} Chạy với \texttt{--types realtime --concurrency 1}.
+    Bật phần xử lý dữ liệu trước khi worker bắt đầu thu thập cho lượt mới.
+    \item \textbf{Vị trí lọc:} Jetstream lọc collection, DID và kind.
+    Hệ thống thu thập dữ liệu lọc operation sau khi nhận frame,
+    nên bộ lọc này không giảm lưu lượng tải về.
+\end{itemize}
+
+\textbf{Thiết lập backfill để thu thập mẫu lịch sử.}
+Dùng cùng ba collection và phạm vi commit/create để nội dung có cùng
+cấu trúc với luồng realtime. Chọn khoảng sequence hữu hạn
+$(100000,110000]$ trong ví dụ dưới đây, thay bằng khoảng thực tế khi chạy:
+
+\begin{lstlisting}[style=bspCollectionCode]
+{
+  "host": "jetstream.us-west.bsky.network",
+  "topic": "bsky.raw.jetstream.backfill",
+  "collections": [
+    "app.bsky.feed.post",
+    "app.bsky.feed.like",
+    "app.bsky.feed.repost"
+  ],
+  "dids": [],
+  "kinds": ["commit"],
+  "operations": ["create"],
+  "after_seq": 100000,
+  "before_seq": 110000
+}
+\end{lstlisting}
+
+\begin{itemize}
+    \item \textbf{Khoảng tải:} Chỉ lấy sự kiện có
+    $\texttt{after\_seq}<\texttt{seq}\leq\texttt{before\_seq}$.
+    Bỏ \path{segments} để dùng \texttt{planSnapshot} lập kế hoạch.
+    \item \textbf{Worker và xác thực:} Chạy worker với
+    \texttt{--types backfill --concurrency 1} và cấu hình biến môi trường
+    \path{JETSTREAM_API_KEY} cho HTTP archive. API key không nằm trong
+    \path{job.params}.
+    \item \textbf{Vị trí lọc:} Planner chỉ chọn segment/block có thể
+    khớp, sau đó hệ thống thu thập dữ liệu lọc chính xác từng sự kiện.
+    \item \textbf{Bàn giao:} Topic backfill có cùng schema với topic
+    live, nhưng phần xử lý dữ liệu hiện chỉ đọc live. Mẫu lịch sử mới
+    nằm trong Kafka, chưa tự đi vào phần xử lý dữ liệu.
+\end{itemize}
+
+\textbf{Điều kiện kiểm tra tham số tại CLI:}
+\begin{itemize}
+    \item \path{kinds} chỉ chứa \texttt{commit}, \texttt{identity},
+    \texttt{account} hoặc \texttt{sync}. Danh sách rỗng cho phép mọi loại.
+    Thiết lập nghiệp vụ hiện tại chỉ chọn \texttt{commit}.
+    \item \path{operations} chỉ chứa \texttt{create}, \texttt{update}
+    hoặc \texttt{delete}. Danh sách rỗng cho phép cả ba thao tác,
+    vì vậy luồng nghiệp vụ cần chỉ rõ \texttt{create}.
+    \item Khi có \path{collections} hoặc \path{operations}, tập
+    \path{kinds} phải rỗng hoặc chứa \texttt{commit}.
+    \item \path{collections} có tối đa 100 phần tử.
+    \item \path{dids} có tối đa 10.000 phần tử.
+    \item Nếu đặt cả hai biên, \path{after_seq} phải nhỏ hơn
+    \path{before_seq}.
+\end{itemize}
+
+\subsubsection{Điều phối job và quản lý trạng thái trên PostgreSQL}
+
+\begin{itemize}
+    \item \textbf{Job:} Một yêu cầu thu thập được lưu trong PostgreSQL,
+    gồm loại luồng, bộ lọc và tiến độ. Job realtime chạy liên tục,
+    còn job backfill thu thập một phạm vi lịch sử.
+    \item \textbf{Worker:} Tiến trình nhận và thực thi job. Tạo job
+    chỉ thêm cấu hình, chưa bắt đầu thu thập nếu không có worker phù hợp.
+    Một worker có thể nhận nhiều job theo mức đồng thời được cấu hình.
+    \item \textbf{Task:} Đơn vị công việc con của job backfill,
+    tương ứng một segment hoặc dải block. Một job backfill có nhiều task,
+    được thực hiện tuần tự trong job đó. Job realtime không có task con.
+\end{itemize}
+
+\bspCollectionFigure{06_job_worker_task_relationship}
+{Mối liên hệ giữa job, worker và task}
+{Chèn sơ đồ quan hệ: worker nhận và thực thi job thông qua lease;
+job backfill gồm nhiều task segment/block, job realtime không có task.
+Phân biệt task backfill lưu trong PostgreSQL với task bất đồng bộ
+trong tiến trình worker.}
+{fig:collector-job-worker-task}
+
+Trong worker, Scheduler sử dụng một event loop \texttt{asyncio}; các job
+chạy trong các task bất đồng bộ và chia sẻ connection pool PostgreSQL,
+KafkaPublisher. Mức đồng thời được cấu hình bởi
+\path{WORKER_CONCURRENCY}; các task bên trong một job backfill được xử lý
+tuần tự.
+
+\bspCollectionFigure{02_job_claim_lease}
+{Nhận job, giữ lease và cập nhật tiến độ}
+{Chèn sơ đồ tuần tự theo mục C.7 của thiết kế thu thập dữ liệu: Scheduler
+poll PostgreSQL, claim job bằng khóa hàng, khởi chạy runner và gia hạn
+lease bằng heartbeat. Thể hiện runner đọc desired state và lưu tiến độ.}
+{fig:collector-claim}
+
+\begin{enumerate}
+    \item \textbf{Nhận công việc.} Scheduler poll mặc định mỗi 2 giây,
+    chọn job có \path{desired_state = running}, loại job phù hợp và
+    chưa có lease hoặc lease đã hết hạn. Câu lệnh
+    \texttt{SELECT ... FOR UPDATE SKIP LOCKED} khóa hàng trong lúc claim,
+    tránh hai worker cùng nhận một job ở bước này.
+    \item \textbf{Giữ quyền thực thi.} Job ghi \path{lease_owner} và
+    \path{lease_expires_at}; thời hạn lease mặc định 60 giây.
+    Heartbeat mỗi 15 giây cập nhật worker và gia hạn lease các job đang chạy.
+    \item \textbf{Nhận yêu cầu điều khiển.} CLI cập nhật
+    \path{desired_state}; runner kiểm tra rồi cập nhật \path{status}.
+    Realtime kiểm tra khoảng 30 giây một lần, kể cả khi không có sự kiện;
+    backfill kiểm tra giữa các task. Hiện điều phối dùng polling.
+    \item \textbf{Tiếp tục sau gián đoạn.} Worker khác có thể nhận job
+    sau khi lease hết hạn. Realtime dùng cursor đã lưu.
+    Task backfill ở trạng thái running hiện chưa được tự nhận lại
+    khi lease task hết hạn.
+\end{enumerate}
+
+Trạng thái job gồm \texttt{pending}, \texttt{planning}, \texttt{running},
+\texttt{paused}, \texttt{completed}, \texttt{failed} và \texttt{cancelled}.
+Realtime không tự hoàn thành. Lệnh \texttt{resume} cho phép job paused
+được nhận lại; job failed/cancelled cần lệnh \texttt{retry}.
+Task backfill đi qua \texttt{pending}, \texttt{running} rồi
+\texttt{done}; lỗi có thể đưa task sang \texttt{retry\_wait} hoặc
+\texttt{failed}.
+
+\textbf{Thiết kế các bảng điều phối PostgreSQL.}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{job}}\label{tab:collector-pg-job}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{id} & \texttt{bigserial} & Định danh job, ưu tiên claim theo ID tăng dần. \\ \hline
+    \path{name} & \texttt{text} & Tên dễ đọc của yêu cầu thu thập. \\ \hline
+    \path{job_type} & \texttt{text} & Loại \texttt{realtime} hoặc \texttt{backfill}. \\ \hline
+    \path{params} & \texttt{jsonb} & Bộ lọc, host, topic và biên đọc; mặc định đối tượng rỗng. \\ \hline
+    \path{status} & \texttt{text} & Trạng thái thực thi, mặc định \texttt{pending}. \\ \hline
+    \path{desired_state} & \texttt{text} & Yêu cầu \texttt{running}, \texttt{paused} hoặc \texttt{cancelled}; mặc định \texttt{running}. \\ \hline
+    \path{sealed_tip_seq} & \texttt{bigint} & Mốc kết thúc trong kho đã niêm phong, ghim khi lập kế hoạch backfill. \\ \hline
+    \path{planned_through_seq} & \texttt{bigint} & Sequence đã lập kế hoạch tới. \\ \hline
+    \path{cursor_seq} & \texttt{bigint} & Sequence cuối đã thấy của realtime, lưu sau khi flush dữ liệu chờ. \\ \hline
+    \path{stats} & \texttt{jsonb} & Trường dự phòng thống kê, mặc định đối tượng rỗng; hiện chưa được cập nhật. \\ \hline
+    \path{last_error} & \texttt{text} & Lỗi gần nhất làm job dừng. \\ \hline
+    \path{attempts} & \texttt{integer} & Số lần thử cấp job, mặc định 0; hiện chưa được tăng. \\ \hline
+    \path{max_attempts} & \texttt{integer} & Giới hạn lần claim mỗi task backfill, mặc định 8. \\ \hline
+    \path{lease_owner} & \texttt{text} & Worker đang giữ lease job. \\ \hline
+    \path{lease_expires_at} & \texttt{timestamptz} & Thời điểm lease hết hạn. \\ \hline
+    \path{created_at} & \texttt{timestamptz} & Thời điểm tạo job, mặc định \path{now()}. \\ \hline
+    \path{updated_at} & \texttt{timestamptz} & Thời điểm cập nhật, được trigger tự thay đổi. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{PRIMARY KEY:} \path{id}.
+    \item \textbf{Ràng buộc:} CHECK giới hạn \path{job_type},
+    \path{status}, \path{desired_state} trong các tập giá trị hợp lệ.
+    Luật kiểm tra bên trong \path{params} nằm ở ứng dụng.
+    \item \textbf{Index:} \path{job_status_idx} trên status,
+    \path{job_type_status_idx} trên cặp job type--status và
+    \path{job_desired_state_idx} trên desired state hỗ trợ tìm job.
+\end{itemize}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{task}}\label{tab:collector-pg-task}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{id} & \texttt{bigserial} & Định danh đơn vị tải lịch sử. \\ \hline
+    \path{job_id} & \texttt{bigint} & Job backfill sở hữu task. \\ \hline
+    \path{segment_name} & \texttt{text} & Tên file segment cần tải. \\ \hline
+    \path{segment_index} & \texttt{integer} & Chỉ số segment trong kho nguồn. \\ \hline
+    \path{checksum} & \texttt{text} & Checksum segment nhận từ kế hoạch; hiện chưa được kiểm chứng khi tải. \\ \hline
+    \path{mode} & \texttt{text} & \texttt{segment} hoặc \texttt{blocks}. \\ \hline
+    \path{block_first} & \texttt{integer} & Block đầu của dải tải; NULL với cả segment. \\ \hline
+    \path{block_last} & \texttt{integer} & Block cuối của dải tải; NULL với cả segment. \\ \hline
+    \path{min_seq} & \texttt{bigint} & Sequence nhỏ nhất của segment theo kế hoạch. \\ \hline
+    \path{max_seq} & \texttt{bigint} & Sequence lớn nhất của segment theo kế hoạch. \\ \hline
+    \path{status} & \texttt{text} & Trạng thái task, mặc định \texttt{pending}. \\ \hline
+    \path{attempts} & \texttt{integer} & Số lần task được claim, mặc định 0. \\ \hline
+    \path{next_attempt_at} & \texttt{timestamptz} & Mốc được phép thử lại khi ở \texttt{retry\_wait}. \\ \hline
+    \path{last_error} & \texttt{text} & Lỗi gần nhất của task. \\ \hline
+    \path{lease_owner} & \texttt{text} & Worker đang giữ task. \\ \hline
+    \path{lease_expires_at} & \texttt{timestamptz} & Hạn lease task. \\ \hline
+    \path{bytes_downloaded} & \texttt{bigint} & Số byte đã tải, mặc định 0; chưa bảo đảm resume an toàn. \\ \hline
+    \path{last_published_seq} & \texttt{bigint} & Sequence đã publish cuối cùng, hiện chỉ lưu khi task xong. \\ \hline
+    \path{created_at} & \texttt{timestamptz} & Thời điểm tạo task, mặc định \path{now()}. \\ \hline
+    \path{updated_at} & \texttt{timestamptz} & Thời điểm cập nhật, được trigger tự thay đổi. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{PRIMARY KEY:} \path{id}.
+    \item \textbf{FOREIGN KEY:} \path{job_id} tham chiếu
+    \path{job(id)}, xóa job thì xóa task (\texttt{ON DELETE CASCADE}).
+    \item \textbf{Ràng buộc:} CHECK cho mode/status và UNIQUE trên
+    \path{(job_id, segment_name, block_first)}. Khi \path{block_first}
+    là NULL, UNIQUE hiện tại chưa chặn được mọi task segment trùng nhau.
+    \item \textbf{Index:} \path{task_job_status_idx} phục vụ tìm task
+    theo job/trạng thái; \path{task_retry_idx} trên status và thời điểm
+    thử lại chỉ áp dụng cho task \texttt{retry\_wait}.
+\end{itemize}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{job\_log}}\label{tab:collector-pg-job-log}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{id} & \texttt{bigserial} & Định danh dòng nhật ký. \\ \hline
+    \path{job_id} & \texttt{bigint} & Job được ghi nhận. \\ \hline
+    \path{task_id} & \texttt{bigint} & Task liên quan nếu có. \\ \hline
+    \path{event_type} & \texttt{text} & Loại sự kiện nhật ký. \\ \hline
+    \path{detail} & \texttt{jsonb} & Chi tiết sự kiện, mặc định đối tượng rỗng. \\ \hline
+    \path{logged_at} & \texttt{timestamptz} & Thời điểm ghi log, mặc định \path{now()}. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{PRIMARY KEY:} \path{id}.
+    \item \textbf{FOREIGN KEY:} Xóa job thì xóa log; xóa task thì
+    \path{task_id} của log được đặt NULL.
+    \item \textbf{Index:} \path{job_log_job_idx} trên
+    \path{(job_id, logged_at DESC)} phục vụ đọc nhật ký mới nhất của job.
+    \item \textbf{Phạm vi hiện tại:} Bảng mới ghi sự kiện cursor quá cũ
+    và lỗi xác thực; các log vận hành khác chủ yếu nằm ở log tiến trình.
+\end{itemize}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{rate\_limit}}\label{tab:collector-pg-rate-limit}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{id} & \texttt{bigserial} & Định danh cấu hình quota. \\ \hline
+    \path{host} & \texttt{text} & Host Jetstream áp dụng quota. \\ \hline
+    \path{api_key_hash} & \texttt{text} & 16 ký tự đầu SHA-256 API key; không lưu key gốc, có thể NULL. \\ \hline
+    \path{blocked_until} & \texttt{timestamptz} & Mốc hoãn gọi API sau HTTP 429; hiện có ghi, chưa được worker đọc lại. \\ \hline
+    \path{burst_bytes} & \texttt{bigint} & Dung lượng burst, mặc định 1.000.000.000 byte. \\ \hline
+    \path{refill_bytes_per_s} & \texttt{bigint} & Tốc độ nạp quota, mặc định 2.000.000 byte/giây. \\ \hline
+    \path{updated_at} & \texttt{timestamptz} & Thời điểm cập nhật quota, mặc định \path{now()}. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{PRIMARY KEY:} \path{id}.
+    \item \textbf{Ràng buộc/index:} UNIQUE trên \path{(host, api_key_hash)}
+    tạo index cho tra cứu quota của từng host và thông tin xác thực.
+\end{itemize}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{worker}}\label{tab:collector-pg-worker}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{id} & \texttt{text} & Định danh tiến trình dạng hostname:pid. \\ \hline
+    \path{capabilities} & \texttt{text[]} & Các loại job worker nhận, mặc định mảng rỗng. \\ \hline
+    \path{heartbeat_at} & \texttt{timestamptz} & Lần báo còn sống gần nhất. \\ \hline
+    \path{started_at} & \texttt{timestamptz} & Thời điểm worker bắt đầu. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{PRIMARY KEY/index:} \path{id}; không có index phụ
+    trong migration hiện tại.
+    \item \textbf{Theo dõi hoạt động:} Worker cập nhật heartbeat định kỳ;
+    lease của từng job xác định thời điểm job có thể được nhận lại.
+\end{itemize}
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{\_migration}}\label{tab:collector-pg-migration}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{filename} & \texttt{text} & Tên file migration đã chạy. \\ \hline
+    \path{applied_at} & \texttt{timestamptz} & Thời điểm áp dụng, mặc định \path{now()}. \\ \hline
+\end{longtable}
+
+\begin{itemize}
+    \item \textbf{PRIMARY KEY/index:} \path{filename}.
+    \item \textbf{Vai trò:} Lệnh \texttt{db migrate} tạo bảng này,
+    chạy các file SQL theo thứ tự tên và bỏ qua file đã ghi nhận.
+\end{itemize}
+
+Các bảng PostgreSQL trên không có TTL hoặc cơ chế tự xóa theo tuổi dữ liệu.
+Trigger \texttt{set\_updated\_at} cập nhật thời gian sửa của job/task.
+Schema điều phối nằm tại \path{collector/migrations/001_collector_jobs.sql};
+bảng \path{_migration} được tạo bởi lớp repository.
+
+\subsubsection{Luồng realtime và lưu vị trí đọc tiếp}
+
+\bspCollectionFigure{03_realtime_checkpoint}
+{Nhận sự kiện realtime, flush Kafka và lưu cursor}
+{Chèn sơ đồ tuần tự realtime theo mục D.1 của thiết kế thu thập dữ liệu:
+chọn cursor, nhận WebSocket, lọc operation, gom batch và flush Kafka.
+Thể hiện rõ ngưỡng 50 message/1 giây và thứ tự nhận ack trước khi
+ghi cursor PostgreSQL.}
+{fig:collector-realtime}
+
+\begin{enumerate}
+    \item \textbf{Chọn cursor.} Runner ưu tiên \path{job.cursor_seq}
+    đã lưu, sau đó tới \path{params.cursor}. Nếu chưa có cả hai,
+    kết nối không gửi cursor và nhận sự kiện từ live tip.
+    \item \textbf{Mở WebSocket.} Client gọi
+    \path{network.bsky.jetstream.subscribeEvents} với bộ lọc collection,
+    DID và kind. Kênh realtime không yêu cầu API key archive.
+    \item \textbf{Lọc và đóng gói.} Runner kiểm tra operation ở client,
+    giữ frame hợp lệ trong trường message của envelope và thêm metadata
+    tiếp nhận. Cả sự kiện được giữ và bị lọc đều làm tiến vị trí đã thấy.
+    \item \textbf{Gửi Kafka.} Envelope được flush khi đủ 50 message,
+    hoặc khoảng mỗi 1 giây dù nguồn không có thêm frame.
+    Đây là các ngưỡng của hệ thống thu thập dữ liệu,
+    độc lập với micro-batch Spark.
+    \item \textbf{Lưu tiến độ.} Sau 100 sự kiện đã thấy, hoặc lần flush
+    theo thời gian khi có tiến độ mới, runner flush dữ liệu chờ rồi mới
+    cập nhật \path{cursor_seq}. Lỗi giao nhận không cho cursor vượt qua
+    batch chưa được xác nhận.
+\end{enumerate}
+
+Khi rớt kết nối hoặc nhận \texttt{ConsumerTooSlow}, client kết nối lại
+với sequence cuối đã nhận, sử dụng backoff ngẫu nhiên từ 0,25 giây tới
+tối đa 30 giây. Cursor của nguồn có tính bao gồm nên sự kiện ở biên có
+thể xuất hiện lại. Khi worker nhận SIGTERM, runner cố flush phần còn
+lại và lưu cursor; worker khởi động lại còn phải chờ lease cũ hết hạn.
+
+Nếu nhận \texttt{CursorTooOld}, runner ghi log, tạo job backfill với
+\path{after_seq} bằng cursor cũ và tiếp tục realtime từ live tip.
+Job bù chỉ tải tới sealed tip và cần worker nhận loại backfill;
+việc tạo job chưa đồng nghĩa dữ liệu đã được bù tới phần xử lý dữ liệu.
+
+\subsubsection{Luồng backfill và giải mã dữ liệu lịch sử}
+
+Backfill tải dữ liệu từ kho segment đã niêm phong, sử dụng API key
+cho HTTP archive. HTTP client theo redirect tới CDN để nhận dữ liệu.
+Luồng này phục vụ thu thập mẫu lịch sử; cấu hình mặc định hiện tại
+chưa đưa topic backfill vào phần xử lý dữ liệu.
+
+\bspCollectionFigure{04_backfill_plan_decode}
+{Lập kế hoạch và tải dữ liệu lịch sử}
+{Chèn sơ đồ tuần tự backfill theo mục E.1 của thiết kế thu thập dữ liệu:
+lập kế hoạch, tạo task, tải segment/block qua HTTP/CDN, giải mã,
+lọc chính xác và gửi Kafka backfill; cuối task lưu tiến độ PostgreSQL.}
+{fig:collector-backfill}
+
+\begin{enumerate}
+    \item \textbf{Lập kế hoạch.} Runner gọi \texttt{planSnapshot} theo
+    trang, lưu \path{planned_through_seq} và ghim \path{sealed_tip_seq}
+    từ trang đầu để mốc kết thúc không trôi theo dữ liệu mới.
+    Nếu chỉ định tên segment, runner dùng \texttt{listSegments} lấy
+    metadata thay cho bước lập kế hoạch này.
+    \item \textbf{Tạo đơn vị tải.} Task \texttt{segment} tải cả file
+    \texttt{.jss} bằng \texttt{getSegment}; task \texttt{blocks} tải
+    các block được chọn bằng \texttt{getBlock}. Planner quyết định
+    cách tải dựa trên phạm vi có thể khớp bộ lọc.
+    \item \textbf{Giải mã.} File segment có header 256 byte, theo sau
+    là các frame zstd. Bộ giải mã đọc các cột sequence, thời gian,
+    kind, DID, collection và payload DAG-CBOR, sau đó dựng message v2
+    cùng dạng với frame realtime.
+    \item \textbf{Lọc chính xác.} Kế hoạch dùng bloom filter nên có
+    thể chọn thừa. Mỗi sự kiện tiếp tục được kiểm tra khoảng
+    $\texttt{after\_seq}<\texttt{seq}\leq\texttt{before\_seq}$,
+    DID, kind, collection và operation. Loại \texttt{create\_resync}
+    trong segment được chuyển thành commit/create.
+    \item \textbf{Gửi và kết thúc task.} Nhánh segment flush mỗi 500
+    envelope và phần còn lại ở cuối; nhánh blocks flush sau mỗi block.
+    Khi task hoàn tất, runner ghi \path{last_published_seq} và trạng thái
+    \texttt{done}. Pause/cancel được nhận giữa các task.
+\end{enumerate}
+
+Dữ liệu tái dựng giữ sequence, DID, thao tác, URI thành phần và record.
+Trong payload backfill, trường \texttt{time} lấy từ \path{indexed_at},
+nếu bằng 0 thì lấy \path{witnessed_at}; \texttt{witnessedAt} giữ thời
+điểm Jetstream chứng kiến sự kiện. Record DAG-CBOR được chuyển sang
+JSON, trong đó byte string và CID được biểu diễn lần lượt bằng
+\texttt{\$bytes} và \texttt{\$link}.
+
+\subsubsection{Đẩy dữ liệu lên Kafka cho phần xử lý dữ liệu}
+
+Cả realtime và backfill dùng envelope
+\path{raw_jetstream_event}, phiên bản schema hiện tại là 1.
+Envelope tách metadata tiếp nhận trong \texttt{ingest} khỏi sự kiện
+nguồn trong \texttt{message}. Nhờ đó phần xử lý dữ liệu có thể đọc cùng
+cấu trúc mà vẫn nhận biết dữ liệu đến từ kênh nào.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.28\textwidth}|>{\raggedright\arraybackslash}p{0.34\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.38\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Các nhóm field của envelope Kafka}\label{tab:collector-envelope}\\
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên field} & \textbf{Loại dữ liệu} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \endfoot
+    \endlastfoot
+    \path{schema_version} & \texttt{integer} & Giá trị 1, xác định phiên bản hợp đồng dữ liệu. \\ \hline
+    \path{ingest.source} & \texttt{string} & Giá trị \texttt{jetstream}. \\ \hline
+    \path{ingest.mode} & \texttt{string} & \texttt{realtime} hoặc \texttt{backfill}. \\ \hline
+    \path{ingest.interface} & \texttt{string} & Phương thức subscribeEvents, getSegment hoặc getBlock. \\ \hline
+    \path{ingest.host} & \texttt{string} & Host nguồn cấp sequence và dữ liệu. \\ \hline
+    \path{ingest.ingest_time} & \texttt{string}, date-time & Giờ hệ thống thu thập dữ liệu dựng envelope, định dạng RFC 3339. \\ \hline
+    \path{ingest.job_id} & \texttt{integer} hoặc NULL & Job nguồn của message. \\ \hline
+    \path{ingest.task_id}, \path{ingest.block_index} & \texttt{integer} hoặc NULL & Vị trí tải lịch sử; NULL với realtime. \\ \hline
+    \path{ingest.segment}, \path{ingest.segment_checksum} & \texttt{string} hoặc NULL & Segment và checksum của backfill; NULL với realtime. \\ \hline
+    \path{message.$type} & \texttt{string} & Giá trị \texttt{message}. \\ \hline
+    \path{message.payload} & \texttt{object} & Frame Jetstream v2; chứa loại sự kiện, sequence, DID, thời gian và nội dung record nếu có. \\ \hline
+\end{longtable}
+
+\textbf{Ví dụ envelope realtime.} Các giá trị dưới đây chỉ minh họa
+cấu trúc, không phải dữ liệu hoặc kết quả thực nghiệm.
+
+\begin{lstlisting}[style=bspCollectionCode]
+{
+  "schema_version": 1,
+  "ingest": {
+    "source": "jetstream",
+    "mode": "realtime",
+    "interface": "network.bsky.jetstream.subscribeEvents",
+    "host": "jetstream.us-west.bsky.network",
+    "ingest_time": "2026-11-15T02:00:01.000000Z",
+    "job_id": 1,
+    "task_id": null,
+    "segment": null,
+    "segment_checksum": null,
+    "block_index": null
+  },
+  "message": {
+    "$type": "message",
+    "payload": {
+      "$type": "network.bsky.jetstream.subscribeEvents#commit",
+      "seq": 123456,
+      "did": "did:plc:example",
+      "time": "2026-11-15T02:00:00.500000Z",
+      "operation": "create",
+      "collection": "app.bsky.feed.post",
+      "rkey": "example",
+      "record": {
+        "text": "Example post",
+        "createdAt": "2026-11-15T02:00:00.000000Z"
+      }
+    }
+  }
+}
+\end{lstlisting}
+
+\begin{itemize}
+    \item \textbf{Key Kafka:} DID của sự kiện, mã hóa UTF-8; giúp các
+    message cùng DID đi vào cùng partition trong một topic.
+    \item \textbf{Header:} \texttt{mode}, \texttt{kind} và
+    \texttt{collection}. Value là envelope JSON UTF-8.
+    \item \textbf{Thời gian:} \path{payload.time} và
+    \path{payload.witnessedAt} mô tả thời điểm ở nguồn;
+    \path{ingest.ingest_time} và timestamp Kafka phục vụ truy vết tiếp nhận.
+    Phần xử lý dữ liệu hiện lấy thời gian hoạt động nghiệp vụ từ
+    \path{payload.record.createdAt}, chuẩn hóa UTC theo
+    Mục~\ref{subsec:data-processing}. Thời gian nghiệp vụ được phân biệt
+    với giờ hệ thống thu thập dữ liệu nhận sự kiện.
+\end{itemize}
+
+\begin{table}[H]
+    \centering
+    \caption{Các topic raw và nơi tiếp nhận dữ liệu}
+    \label{tab:collector-topics}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{@{}p{0.43\textwidth}XX@{}}
+        \toprule
+        \textbf{Topic} & \textbf{Nguồn ghi} & \textbf{Consumer hiện tại} \\
+        \midrule
+        \path{bsky.raw.jetstream.live} & Job realtime. &
+        Luồng xử lý dữ liệu \texttt{stream}. \\
+        \path{bsky.raw.jetstream.backfill} & Job lịch sử hoặc gap-fill. &
+        Chưa có consumer. \\
+        \path{bsky.raw.jetstream.dlq} & Message lỗi ở bước publish. &
+        Chưa có consumer. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\begin{itemize}
+    \item \textbf{Phân vùng:} Mỗi topic raw có 6 partition và
+    replication factor 1 trong môi trường cục bộ.
+    \item \textbf{Thời hạn lưu:} Retention là 7 ngày. Message chưa
+    được phần xử lý dữ liệu đọc trước khi hết hạn chưa có bản lưu Bronze.
+    \item \textbf{Kích thước:} Giới hạn mỗi message là 8 MiB
+    (8.388.608 byte).
+    \item \textbf{Schema:} Envelope tuân theo
+    \path{contracts/schemas/raw_jetstream_event.schema.json}.
+\end{itemize}
+
+\bspCollectionFigure{05_kafka_handoff}
+{Ranh giới giữa thu thập dữ liệu và xử lý dữ liệu}
+{Chèn sơ đồ bàn giao: hệ thống thu thập dữ liệu ghi Kafka live,
+Spark đọc và lưu raw
+bytes cùng metadata Kafka vào Bronze, đồng thời chuẩn hóa lô đang đọc.
+Đặt topic backfill và DLQ ở nhánh riêng, ghi rõ chưa có consumer.}
+{fig:collector-handoff}
+
+\begin{itemize}
+    \item \textbf{Lượt xử lý mới:} Phần xử lý dữ liệu bắt đầu từ Kafka
+    \texttt{latest}, nên cần được bật trước khi hệ thống thu thập dữ liệu
+    bắt đầu gửi sự kiện cho lượt mới.
+    \item \textbf{Tiếp tục lượt xử lý:} Khi dùng checkpoint,
+    phần xử lý dữ liệu tiếp tục từ offset đã lưu.
+    \item \textbf{Phân biệt tiến độ:} Cursor Jetstream phục vụ thu thập
+    dữ liệu từ nguồn, còn offset Kafka phục vụ Spark đọc từng partition.
+\end{itemize}
+
+\subsubsection{Khởi tạo và vận hành luồng thu thập}
+
+Các lệnh minh họa dưới đây chạy trong môi trường thu thập dữ liệu đã cài đặt,
+cấu hình PostgreSQL/Kafka và tạo topic. API key archive chỉ cần cho
+backfill. Luồng realtime hiện tại phải chỉ rõ
+\texttt{--kinds commit --operations create} vì mặc định CLI cho phép
+phạm vi sự kiện rộng hơn.
+
+\begin{enumerate}
+    \item \textbf{Khởi tạo schema điều phối:}
+\begin{lstlisting}[style=bspCollectionCode]
+bluesky-collector db migrate
+\end{lstlisting}
+    \item \textbf{Tạo job nghiệp vụ realtime:}
+\begin{lstlisting}[style=bspCollectionCode]
+bluesky-collector job create-realtime --name live-create --collections app.bsky.feed.post,app.bsky.feed.like,app.bsky.feed.repost --kinds commit --operations create --topic bsky.raw.jetstream.live
+\end{lstlisting}
+    Lệnh chỉ ghi job. Cần bật phần xử lý dữ liệu trước khi cho worker
+    bắt đầu thu thập nếu đang tạo lượt xử lý mới từ latest.
+    \item \textbf{Chạy worker nhận job realtime:}
+\begin{lstlisting}[style=bspCollectionCode]
+bluesky-collector worker run --types realtime --concurrency 1
+\end{lstlisting}
+    Trong Compose, service \texttt{collector-worker} thuộc profile
+    \texttt{pipeline} tự chạy lệnh tương đương. Service \texttt{collector}
+    thuộc profile \texttt{tools} cung cấp môi trường chạy CLI thủ công.
+    \item \textbf{Theo dõi và điều khiển:} Dùng \texttt{job list},
+    \texttt{job show ID}, \texttt{job pause ID}, \texttt{job resume ID}
+    và \texttt{job retry ID}. Kiểm tra đồng thời status, desired state,
+    cursor, lease và last error để phân biệt job chờ với worker đã dừng.
+\end{enumerate}
+
+\endgroup
