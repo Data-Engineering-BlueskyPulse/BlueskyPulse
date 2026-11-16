@@ -44,7 +44,7 @@ Spark nguồn chuẩn hóa raw micro-batch rồi insert post/watchlist; buffer P
 
 ## B. Khởi tạo
 
-Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized cùng rollup BR1–BR4/BR6 ở 001–007 sau khi ClickHouse healthy (BR5 dùng lại rollup, không thêm migration):
+Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized cùng rollup BR1–BR4/BR6 ở 001–007 và index phụ của `post_changes` ở 008 sau khi ClickHouse healthy (BR5 dùng lại rollup, không thêm bảng):
 
 ```powershell
 docker compose --env-file .env -f infra/docker-compose.yml up -d clickhouse processing
@@ -85,7 +85,7 @@ ORDER BY tag, bucket_time;
 
 [003_topic_rollups.sql](migrations/003_topic_rollups.sql) tạo topic_minute/hour bằng AggregatingMergeTree theo `(topic_id,bucket_time)`, partition ngày UTC, chưa có TTL/index phụ. mv_topic_minute mở topic_ids của post-create; mv_topic_hour gộp state phút lên giờ. Cả hai bảng giữ cửa sổ dedup 10000 để hỗ trợ retry cùng token của writer, không phải dedup nghiệp vụ cross-run.
 
-Topic được processing gắn từ dictionary/text/hashtag đầy đủ trước khi lọc hashtag Silver; MV không đọc PostgreSQL hoặc tự khớp lại nội dung. Một post thuộc nhiều topic đóng góp cho từng topic; không cộng các topic để suy tổng toàn tập. Mảng topic rỗng không tạo dòng rollup và không làm mất post Silver. init-clickhouse chạy 001–007 theo thứ tự, không tự tính lại lịch sử hoặc sửa bảng cũ có schema khác.
+Topic được processing gắn từ dictionary/text/hashtag đầy đủ trước khi lọc hashtag Silver; MV không đọc PostgreSQL hoặc tự khớp lại nội dung. Một post thuộc nhiều topic đóng góp cho từng topic; không cộng các topic để suy tổng toàn tập. Mảng topic rỗng không tạo dòng rollup và không làm mất post Silver. init-clickhouse chạy 001–008 theo thứ tự, không tự tính lại lịch sử hoặc sửa bảng cũ có schema khác.
 
 ```sql
 SELECT topic_id, bucket_time, sumMerge(post_count_state) AS new_posts
@@ -215,3 +215,16 @@ Partition ngày UTC, ORDER BY `(bucket_time,topic_id,author_did)` phục vụ me
 Nhánh tương tác lọc operation=create và actor_did khác subject_author_did. Đây là loại self riêng BR6; không xóa self khỏi Silver hoặc thay BR3/BR4. Topic rỗng không sinh dòng, nhiều topic đóng góp riêng từng nhãn. Luôn sumMerge/uniqExactMerge trên cả cửa sổ; không cộng distinct từng bucket.
 
 SQL Top tác giả theo [tương tác](queries/br6_top_authors_by_interactions.sql), [bài mới](queries/br6_top_authors_by_posts.sql), [người tương tác](queries/br6_top_authors_by_engagers.sql); [diễn biến giờ](queries/br6_author_hourly.sql). Tham số và kiểm chứng ở [processing/P](../processing/README.md#p-tác-giả-và-topic-br6). API/UI, metadata hồ sơ hiển thị và chỉ số trung bình mỗi bài chưa triển khai; không suy trung bình từ interaction_count/new_post_count.
+
+## K. Index cho bài làm căn cứ BR1
+
+Hai drawer "xem bài" (BR1 và watchlist) cần danh sách bài cụ thể nên đọc `post_changes` / `post_watchlist_checks`; tổng số trong drawer lấy từ rollup `tag_minute`/`topic_minute`/`watchlist_minute`, cùng con số với biểu đồ. [008_post_change_indexes.sql](migrations/008_post_change_indexes.sql) thêm hai skip index `bloom_filter` cho `post_changes.hashtags` và `post_changes.topic_ids`, để câu `has(hashtags, nhãn)` bỏ qua các khối không chứa nhãn. Migration chỉ thêm index, không đổi dữ liệu hay luồng ghi, và chạy lại được (`IF NOT EXISTS`). Kết quả query giống nhau khi có hoặc không có index.
+
+Index chỉ áp dụng cho part ghi sau migration. Với dữ liệu đã có, chạy một lần (nền, tốn IO/CPU nên chọn giờ thấp điểm):
+
+```sql
+ALTER TABLE post_changes MATERIALIZE INDEX idx_hashtags;
+ALTER TABLE post_changes MATERIALIZE INDEX idx_topic_ids;
+```
+
+Đo trên dữ liệu giả lập (3 triệu bài trong 7 ngày, ClickHouse 26.8 dùng một lần, cửa sổ một giờ, trang 20 bài): nhãn hiếm giảm từ 3,0 triệu dòng đọc xuống 0 đến 33 nghìn; nhãn chiếm 2–25% bài giảm khoảng một nửa; `count()` của nhãn phổ biến không giảm, vì vậy tổng được lấy từ rollup. Đây không phải benchmark trên dữ liệu thật; thứ tự `ORDER BY (record_uri, event_time)` khiến `event_time` không được tách theo khối, nên không có index theo thời gian.

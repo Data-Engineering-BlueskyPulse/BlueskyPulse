@@ -53,6 +53,12 @@ app:
     password: ${APP_CLICKHOUSE_PASSWORD:}
     connect-timeout: 3s
     query-timeout: 15s
+  # Public Bluesky AppView (no token) that supplies author and text of the posts in Top posts.
+  # A blank URL turns it off and those previews are reported as missing.
+  appview:
+    url: ${APP_APPVIEW_URL:https://public.api.bsky.app}
+    timeout: 4s
+    cache-ttl: 10m
   # When a pipeline stage counts as delayed or stopped; see PipelineStatusService.
   pipeline:
     stream-stale: 90s

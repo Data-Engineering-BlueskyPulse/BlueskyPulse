@@ -8,6 +8,7 @@ Source follows `vn.blueskypulse.backend/modules/<feature>/{controller,service,re
 
 - App metadata and Spring Session tables live in schema `app` of the shared infra PostgreSQL, managed by Flyway from `db/migration/postgresql`. Pipeline tables in `public` (`backend/db/*.sql`) belong to processing and are not migrated by the app.
 - Analytics read ClickHouse when `APP_ANALYTICS_MODE=live` (default) and a ClickHouse URL is set; without one, analytics endpoints return 409 `SOURCE_NOT_CONNECTED`. `APP_ANALYTICS_MODE=fixture` serves the marked synthetic demo data in `src/main/resources/fixtures`, used by tests and browser suites.
+- Numbers and charts read the ClickHouse rollups. Only the post lists behind them read normalized tables: the BR1 and watchlist "posts" drawers (totals still come from the rollups). Top posts ranks from the rollups and gets author and text from the public Bluesky AppView (`app.bsky.feed.getPosts`, no token) through a small cache; `APP_APPVIEW_URL` overrides it and a blank value turns it off, so those previews show as missing.
 
 ## Run
 

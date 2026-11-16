@@ -139,34 +139,37 @@ public class ClickHouseBr1DataSource implements Br1DataSource {
   public Evidence evidence(Br1Query query, String label, int offset, int limit) {
     namesOf(query.kind(), List.of(label));
     Rollup rollup = Rollup.of(query.kind());
-    String matching =
+    var parameters = window(query, Map.of("label", label));
+    // The total is the number the chart shows, so it comes from the rollup, not a scan of posts.
+    String totalSql =
         """
+        SELECT sumMerge(post_count_state) AS posts
+        FROM %s
+        WHERE %s = {label:String}
+          AND bucket_time >= {date_from:DateTime('UTC')}
+          AND bucket_time < {date_to:DateTime('UTC')}
+        """
+            .formatted(rollup.minuteTable(), rollup.labelColumn());
+    long total = number(live.clickHouse().query(totalSql, parameters).get(0), "posts");
+    // One row more than the page tells whether another page exists, whatever the rollup total says.
+    parameters.put("offset", String.valueOf(offset));
+    parameters.put("limit", String.valueOf(limit + 1));
+    String pageSql =
+        """
+        SELECT record_uri, author_did, event_time, text_raw, lang, %s AS labels
         FROM post_changes
         WHERE operation = 'create'
           AND event_time >= {date_from:DateTime('UTC')}
           AND event_time < {date_to:DateTime('UTC')}
           AND has(%s, {label:String})
+        ORDER BY event_time DESC, record_uri ASC
+        LIMIT {limit:UInt32} OFFSET {offset:UInt32}
         """
-            .formatted(rollup.postsColumn());
-    var parameters = window(query, Map.of("label", label));
-    int total =
-        (int)
-            number(
-                live.clickHouse().query("SELECT count() AS posts " + matching, parameters).get(0),
-                "posts");
-    parameters.put("offset", String.valueOf(offset));
-    parameters.put("limit", String.valueOf(limit));
+            .formatted(rollup.postsColumn(), rollup.postsColumn());
+    var rows = live.clickHouse().query(pageSql, parameters);
     var items =
-        live
-            .clickHouse()
-            .query(
-                "SELECT record_uri, author_did, event_time, text_raw, lang, %s AS labels "
-                        .formatted(rollup.postsColumn())
-                    + matching
-                    + "ORDER BY event_time DESC, record_uri ASC"
-                    + " LIMIT {limit:UInt32} OFFSET {offset:UInt32}",
-                parameters)
-            .stream()
+        rows.stream()
+            .limit(limit)
             .map(
                 row ->
                     new EvidencePost(
@@ -177,7 +180,7 @@ public class ClickHouseBr1DataSource implements Br1DataSource {
                         text(row, "lang"),
                         texts(row, "labels")))
             .toList();
-    return new Evidence(items, offset, limit, total, offset + items.size() < total);
+    return new Evidence(items, offset, limit, (int) total, rows.size() > limit);
   }
 
   /** Names of the requested labels; an id that is neither in the catalogue nor in data is 404. */

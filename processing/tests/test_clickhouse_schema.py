@@ -34,6 +34,10 @@ def test_upgrade_preserves_business_rows_rollups_and_insert_retry(monkeypatch):
         return [row["name"] for row in map(json.loads, client.execute(
             f"DESCRIBE TABLE {table} FORMAT JSONEachRow").splitlines())]
 
+    def indexes(table):
+        return client.execute("SELECT name FROM system.data_skipping_indices WHERE database = "
+                              f"'{database}' AND table = '{table}' ORDER BY name FORMAT TSV").split()
+
     def totals():
         return {table: int(client.execute(f"SELECT sumMerge(post_count_state) FROM {table}"))
                 for table in ("tag_minute", "tag_hour", "topic_minute", "topic_hour")}
@@ -58,6 +62,7 @@ def test_upgrade_preserves_business_rows_rollups_and_insert_retry(monkeypatch):
     try:
         command("init-clickhouse")
         command("init-clickhouse")
+        assert indexes("post_changes") == ["idx_hashtags", "idx_topic_ids"]
         assert columns("post_changes") == list(POST_COLUMNS)
         assert columns("interaction_changes") == list(INTERACTION_COLUMNS)
         assert columns("post_watchlist_checks") == ["record_uri", "operation", "event_time", "matches"]

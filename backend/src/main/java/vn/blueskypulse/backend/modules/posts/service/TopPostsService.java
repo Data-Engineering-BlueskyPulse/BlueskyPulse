@@ -19,13 +19,17 @@ public class TopPostsService {
   private final WorkspaceAccess access;
 
   public TopPostsService(
-      AnalyticsSettings settings, WorkspaceAccess access, ObjectMapper mapper, LiveAnalytics live) {
+      AnalyticsSettings settings,
+      WorkspaceAccess access,
+      ObjectMapper mapper,
+      LiveAnalytics live,
+      PostPreviews previews) {
     this.settings = settings;
     this.access = access;
     source =
         settings.source(
             () -> new FixtureTopPostsDataSource(mapper),
-            () -> new ClickHouseTopPostsDataSource(live));
+            () -> new ClickHouseTopPostsDataSource(live, previews));
   }
 
   public SourceDescriptor describe() {

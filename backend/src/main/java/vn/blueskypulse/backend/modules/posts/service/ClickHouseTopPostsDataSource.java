@@ -16,7 +16,8 @@ import vn.blueskypulse.backend.modules.posts.dto.TopPostsDtos.*;
 
 /**
  * Posts ranked by weighted interactions received in the window, self-engagement included. The
- * pipeline stores no author profile, so previews carry the DID and text only.
+ * ranking comes from the interaction rollups, which hold post URIs; author and text are looked up
+ * for those few URIs only, so no query reads the normalized interaction table.
  */
 public class ClickHouseTopPostsDataSource implements TopPostsDataSource {
   /** Interaction rollup of one scope; table and column names are constants, never input. */
@@ -46,10 +47,12 @@ public class ClickHouseTopPostsDataSource implements TopPostsDataSource {
       """;
 
   private final LiveAnalytics live;
+  private final PostPreviews postPreviews;
   private final SourceBounds bounds;
 
-  public ClickHouseTopPostsDataSource(LiveAnalytics live) {
+  public ClickHouseTopPostsDataSource(LiveAnalytics live, PostPreviews postPreviews) {
     this.live = live;
+    this.postPreviews = postPreviews;
     this.bounds =
         new SourceBounds(
             live.clickHouse(), live.clock(), "bucket_time", List.of("post_interaction_minute"));
@@ -77,7 +80,7 @@ public class ClickHouseTopPostsDataSource implements TopPostsDataSource {
             + matching(query, "")
             + "GROUP BY subject_uri ORDER BY score DESC, subject_uri ASC LIMIT {top_n:UInt32}";
     var rows = live.clickHouse().query(sql, parameters);
-    var previews = previews(rows.stream().map(row -> text(row, "subject_uri")).toList());
+    var previews = postPreviews.load(rows.stream().map(row -> text(row, "subject_uri")).toList());
     return new Ranking(
         new Scope(query.scope(), query.label()),
         query.weights(),
@@ -98,7 +101,8 @@ public class ClickHouseTopPostsDataSource implements TopPostsDataSource {
     if (rows.isEmpty())
       throw new ApiException(
           404, "POST_NOT_FOUND", "Post not found in the selected window and scope.");
-    RankedPost item = rankedPost(rows.get(0), query.weights(), previews(List.of(subjectUri)));
+    RankedPost item =
+        rankedPost(rows.get(0), query.weights(), postPreviews.load(List.of(subjectUri)));
     return new Detail(
         new Scope(query.scope(), query.label()),
         query.weights(),
@@ -149,35 +153,12 @@ public class ClickHouseTopPostsDataSource implements TopPostsDataSource {
         counts.replies(),
         counts.quotes(),
         weights.contributions(counts).total(),
-        // Handle and display name are never stored, so a live preview is at best partial.
-        preview == null ? "missing" : "partial",
+        preview == null
+            ? "missing"
+            : preview.text() == null || preview.handle() == null || preview.display_name() == null
+                ? "partial"
+                : "available",
         preview);
-  }
-
-  /** Author, text and creation time the pipeline attached to interactions with each post. */
-  private Map<String, Preview> previews(List<String> subjectUris) {
-    if (subjectUris.isEmpty()) return Map.of();
-    String sql =
-        """
-        SELECT subject_uri, any(subject_author_did) AS author_did, any(subject_text) AS text,
-               any(subject_created_at) AS created_at
-        FROM interaction_changes
-        WHERE subject_uri IN {subject_uris:Array(String)}
-        GROUP BY subject_uri
-        """;
-    var previews = new HashMap<String, Preview>();
-    for (JsonNode row : live.clickHouse().query(sql, Map.of("subject_uris", array(subjectUris)))) {
-      String body = text(row, "text");
-      previews.put(
-          text(row, "subject_uri"),
-          new Preview(
-              text(row, "author_did"),
-              null,
-              null,
-              body == null || body.isEmpty() ? null : body,
-              instant(row, "created_at")));
-    }
-    return previews;
   }
 
   private void requireLabel(TopPostsQuery query) {

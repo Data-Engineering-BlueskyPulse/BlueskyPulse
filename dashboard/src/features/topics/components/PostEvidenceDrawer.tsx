@@ -49,7 +49,7 @@ export function PostEvidenceDrawer({
       onClose={close}
     >
       <p>
-        Demo data · [{query.from}, {query.to}) UTC
+        [{query.from}, {query.to}) UTC
       </p>
       <FormFeedback error={error} />
       {error ? (
