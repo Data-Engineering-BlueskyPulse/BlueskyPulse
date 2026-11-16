@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Đối chiếu processing và query backend
 
-**Phiên bản:** 1.0.0
+**Phiên bản:** 1.1.1
 **Ngày cập nhật:** 2026-11-16
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -16,11 +16,13 @@
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 1.1.1 | 2026-11-16 | Nhóm BlueskyPulse | Interaction dùng khóa event_time, subject_uri, interaction_type; preview qua Bluesky API là hướng thay đổi backend tiếp theo. |
+| 1.1.0 | 2026-11-16 | Nhóm BlueskyPulse | Counter chuyển sang MV ATTACH/DETACH; làm rõ ranking dùng rollup và đề xuất khóa subject_uri cho preview. |
 | 1.0.0 | 2026-11-16 | Nhóm BlueskyPulse | Review query backend với normalized, rollup, khóa sắp xếp và counter ingestion; giữ nguyên code app. |
 
 ## A. Phạm vi và kết luận
 
-Đối chiếu [record processing](03_processing_vi.md), [contract phục vụ](04_serving_vi.md), [runtime processing](../processing/README.md), migrations 001–008 và các adapter ClickHouse trong backend. Đây là review source; không sửa backend hoặc gửi thông báo cho bên app.
+Đối chiếu [record processing](03_processing_vi.md), [contract phục vụ](04_serving_vi.md), [runtime processing](../processing/README.md), migrations 001–009 và các adapter ClickHouse trong backend. Đây là review source; không sửa backend hoặc gửi thông báo cho bên app.
 
 Một số câu trạng thái API/UI chưa triển khai trong 03/04 là ghi chú của mốc triển khai processing cũ; source backend hiện đã có adapter. Review này đối chiếu contract dữ liệu và phép tính, không coi sự tồn tại source là chứng nhận API đã chạy.
 
@@ -30,11 +32,13 @@ Các query chính BR1–BR6 dùng đúng bảng/cột nghiệp vụ và aggregat
 
 ### B.1. URI nguồn và URI bài đích của BR3
 
-[ClickHouseTopPostsDataSource.previews](../backend/src/main/java/vn/blueskypulse/backend/modules/posts/service/ClickHouseTopPostsDataSource.java) lấy metadata từ `interaction_changes` bằng `WHERE subject_uri IN (...)`, không giới hạn thời gian. Bảng này vẫn có khóa `(source_record_uri, interaction_type, event_time)`, nên query không tận dụng tiền tố khóa; khi lịch sử lớn có thể phải đọc nhiều dữ liệu. Đây là sự không khớp giữa query và khóa phục vụ hiệu năng, chưa có benchmark để định lượng.
+[ClickHouseTopPostsDataSource.previews](../backend/src/main/java/vn/blueskypulse/backend/modules/posts/service/ClickHouseTopPostsDataSource.java) hiện lấy metadata từ `interaction_changes` bằng `WHERE subject_uri IN (...)`, không giới hạn thời gian. DDL mới dùng khóa `(event_time, subject_uri, interaction_type)`, ưu tiên khoảng thời gian; query chỉ lọc URI vẫn không tận dụng tiền tố khóa. Chưa benchmark để định lượng.
 
 `source_record_uri` là URI record tạo tương tác; `subject_uri` là URI bài nhận tương tác. Ví dụ like có nguồn `at://did:plc:a/app.bsky.feed.like/l` và đích `at://did:plc:b/app.bsky.feed.post/p`. BR3 ranking trả `p`; thay điều kiện preview thành `source_record_uri IN (p)` sẽ không tìm được like đó. Reply/quote có URI nguồn thuộc collection post nhưng vẫn không đồng nghĩa với bài đích. Muốn lookup theo source phải có đúng URI nguồn và giữ ánh xạ về bài đích; không đổi tên hoặc thay cột trực tiếp.
 
-Theo yêu cầu, giữ nguyên toàn bộ code app và khóa `interaction_changes`. Phía app sẽ xử lý cách truy xuất sau; các rollup BR3/BR4 vẫn dùng `subject_uri` đúng với nghĩa bài nhận tương tác.
+`ranking()` và `detail()` đã đọc `post_interaction_minute/hour` hoặc các biến thể hashtag/topic; khi hai biên căn giờ thì dùng bảng giờ. `previews()` là query riêng để lấy text, tác giả và giờ tạo. Không thể chuyển query metadata này sang `post_interaction_minute`: rollup chỉ có subject_uri, interaction_type, bucket_time và state số đếm, không chứa metadata hiển thị.
+
+Theo lựa chọn hiện tại, interaction_changes ưu tiên `(event_time, subject_uri, interaction_type)`; source_record_uri vẫn là field định danh hoạt động. Hướng phía backend là dùng URI lấy từ rollup BR3 để gọi Bluesky getPosts cho preview, không lấy số đếm tích lũy API thay số đếm theo cửa sổ CH. Backend chưa được sửa trong lượt này. Khóa mới không tạo unique constraint hoặc thay dedup token/block. DDL áp dụng khi tạo bảng mới; CREATE IF NOT EXISTS không tự đổi khóa bảng đã tồn tại.
 
 ### B.2. Hoàn tất bucket và độ đầy đủ dữ liệu
 
@@ -52,7 +56,7 @@ Ví dụ input `langs=["abcd"]` hiện được processing giữ thành `abcd`, 
 
 ### B.4. Counter ingestion và nguồn nghiệp vụ
 
-Ba bảng `*_check_counter` chỉ chứa các dòng được writer ghi khi `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true`. `ingest_time` là giờ collector trong Kafka, không phải giờ insert ClickHouse hoặc giờ enrichment hoàn tất. Counter có thể tăng cho một cửa sổ ingestion cũ khi processing xử lý backlog.
+Ba bảng `*_check_counter` nhận dòng từ MV khi MV đang attached; writer chỉ ghi normalized kèm ingest_time. `check-counters --enable/--disable` điều khiển runtime bằng ATTACH/DETACH PERMANENTLY, không cần restart writer hoặc thêm WHERE vào MV. Biến `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED` chỉ đặt trạng thái khởi tạo cho MV mới. `ingest_time` là giờ collector trong Kafka, không phải giờ insert ClickHouse hoặc giờ enrichment hoàn tất. Counter có thể tăng cho một cửa sổ ingestion cũ khi processing xử lý backlog.
 
 - Post counter: một dòng cho mỗi post được ghi.
 - Watchlist counter: một dòng cho mỗi post có ít nhất một watchlist khớp, không phải một dòng cho mỗi phần tử `matches`.

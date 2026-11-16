@@ -14,12 +14,12 @@ if TYPE_CHECKING:
 
 POST_COLUMNS = (
     "record_uri", "operation", "author_did", "event_time", "post_created_at",
-    "text_raw", "text_match", "lang", "hashtags", "topic_ids",
+    "text_raw", "text_match", "lang", "hashtags", "topic_ids", "ingest_time",
 )
 INTERACTION_COLUMNS = (
     "source_record_uri", "operation", "interaction_type", "actor_did", "subject_uri", "event_time",
     "subject_author_did", "subject_created_at", "subject_text", "subject_lang", "subject_hashtags",
-    "subject_topic_ids",
+    "subject_topic_ids", "ingest_time",
 )
 TIME_COLUMNS = {
     "event_time", "post_created_at", "ingest_time",
@@ -31,8 +31,7 @@ CHECK_COUNTER_COLUMNS = {
 }
 
 
-class CounterInsertError(RuntimeError):
-    """The normalized insert succeeded, but its separate counter insert failed."""
+CHECK_COUNTER_VIEWS = tuple(f"mv_{table}_check_counter" for table in CHECK_COUNTER_COLUMNS)
 
 
 class ClickHouseClient:
@@ -62,21 +61,45 @@ class ClickHouseClient:
     def check_target(self) -> None:
         self.execute(f"SELECT {', '.join(POST_COLUMNS)} FROM post_changes LIMIT 0")
 
-        self.execute("SELECT record_uri, operation, event_time, matches FROM post_watchlist_checks LIMIT 0")
-        if self.settings.clickhouse_check_counters_enabled:
-            self._check_counter_target("post_changes")
-            self._check_counter_target("post_watchlist_checks")
+        self.execute("SELECT record_uri, operation, event_time, matches, ingest_time FROM post_watchlist_checks LIMIT 0")
 
     def check_interaction_target(self) -> None:
         self.execute(f"SELECT {', '.join(INTERACTION_COLUMNS)} FROM interaction_changes LIMIT 0")
-        if self.settings.clickhouse_check_counters_enabled:
-            self._check_counter_target("interaction_changes")
 
-    def _check_counter_target(self, table: str) -> None:
-        self.execute(f"SELECT {', '.join(CHECK_COUNTER_COLUMNS[table])} FROM {table}_check_counter LIMIT 0")
+    def check_counter_status(self) -> dict[str, str]:
+        names = ", ".join(f"'{name}'" for name in CHECK_COUNTER_VIEWS)
+        options = {"param_database": self.settings.clickhouse_database}
+        attached = set(self.execute(
+            f"SELECT name FROM system.tables WHERE database = {{database:String}} AND name IN ({names})",
+            **options).splitlines())
+        detached = set(self.execute(
+            f"SELECT table FROM system.detached_tables WHERE database = {{database:String}} AND table IN ({names})",
+            **options).splitlines())
+        return {name: "attached" if name in attached else "detached" if name in detached else "missing"
+                for name in CHECK_COUNTER_VIEWS}
+
+    def set_check_counters_enabled(self, enabled: bool) -> dict[str, str]:
+        states = self.check_counter_status()
+        if "missing" in states.values():
+            raise RuntimeError("Counter views are missing; run init-clickhouse or migrate-clickhouse first")
+        for name, state in states.items():
+            if enabled and state == "detached":
+                self.execute(f"ATTACH TABLE {name}")
+            elif not enabled and state == "attached":
+                self.execute(f"DETACH TABLE {name} PERMANENTLY SYNC")
+        return self.check_counter_status()
+
+    def initialize_check_counter_views(self, migration: str) -> None:
+        states = self.check_counter_status()
+        statements = [statement.strip() for statement in migration.split(";") if statement.strip()]
+        for name, statement in zip(CHECK_COUNTER_VIEWS, statements, strict=True):
+            if states[name] == "missing":
+                self.execute(statement)
+                if not self.settings.clickhouse_check_counters_enabled:
+                    self.execute(f"DETACH TABLE {name} PERMANENTLY SYNC")
 
     def insert_interaction_rows(self, rows: list[dict], token: str) -> None:
-        self._insert_with_counter("interaction_changes", rows, INTERACTION_COLUMNS, token)
+        self._insert_rows("interaction_changes", rows, INTERACTION_COLUMNS, token)
 
     def _insert_rows(self, table: str, rows: list[dict], columns: tuple, token: str) -> None:
         payload = "\n".join(json.dumps({name: row[name] for name in columns},
@@ -88,43 +111,27 @@ class ClickHouseClient:
             date_time_input_format="best_effort", session_timezone="UTC", input_format_null_as_default="0",
         )
 
-    def _insert_with_counter(self, table: str, rows: list[dict], columns: tuple, token: str) -> None:
-        counter_rows = []
-        if self.settings.clickhouse_check_counters_enabled:
-            for row in rows:
-                if not isinstance(row.get("ingest_time"), str):
-                    raise ValueError("Counter rows require the collector ingest_time")
-                counter_rows.append({name: row[name] for name in CHECK_COUNTER_COLUMNS[table]})
-        self._insert_rows(table, rows, columns, token)
-        if counter_rows:
-            try:
-                self._insert_rows(f"{table}_check_counter", counter_rows, CHECK_COUNTER_COLUMNS[table],
-                                  f"{token}:counter")
-            except RuntimeError as exc:
-                raise CounterInsertError(f"Counter insert failed after writing {table}") from exc
-
     def insert_posts(self, posts: "DataFrame", run_id: str, batch_id: int) -> int:
         return self._insert(posts, "post_changes", POST_COLUMNS, run_id, batch_id)
 
     def insert_watchlist_checks(self, checks: "DataFrame", run_id: str, batch_id: int) -> int:
         return self._insert(checks, "post_watchlist_checks",
-                            ("record_uri", "operation", "event_time", "matches"), run_id, batch_id)
+                            ("record_uri", "operation", "event_time", "matches", "ingest_time"), run_id, batch_id)
 
     def _insert(self, posts: "DataFrame", table: str, columns: tuple, run_id: str, batch_id: int) -> int:
         from pyspark.sql import functions as F
 
         # Stable row order and chunk boundaries give a retried batch the same tokens.
-        selected_columns = columns + (("ingest_time",) if self.settings.clickhouse_check_counters_enabled else ())
         ordered = posts.orderBy("kafka_topic", "kafka_partition", "kafka_offset").select(*[
             F.date_format(name, "yyyy-MM-dd'T'HH:mm:ss.SSSSSS'Z'").alias(name)
-            if name in TIME_COLUMNS else F.col(name) for name in selected_columns
+            if name in TIME_COLUMNS else F.col(name) for name in columns
         ])
         iterator = iter(ordered.toLocalIterator())
         total = 0
         chunk_id = 0
         while chunk := list(islice(iterator, self.settings.clickhouse_batch_rows)):
-            self._insert_with_counter(table, [row.asDict(recursive=True) for row in chunk], columns,
-                                      f"{run_id}:{batch_id}:{chunk_id}")
+            self._insert_rows(table, [row.asDict(recursive=True) for row in chunk], columns,
+                              f"{run_id}:{batch_id}:{chunk_id}")
             total += len(chunk)
             chunk_id += 1
         return total

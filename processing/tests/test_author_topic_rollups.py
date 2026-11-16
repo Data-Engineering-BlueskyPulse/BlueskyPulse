@@ -59,7 +59,7 @@ def test_author_topic_rollups_rankings_and_retry(monkeypatch):
             operation="create", interaction_type=kind, actor_did=f"did:plc:{actor}", subject_uri=post["record_uri"],
             event_time=f"2026-11-03T{time}Z", subject_author_did=post["author_did"],
             subject_created_at=post["post_created_at"], subject_text=post["text_raw"], subject_lang="vi",
-            subject_hashtags=[], subject_topic_ids=post["topic_ids"]))
+            subject_hashtags=[], subject_topic_ids=post["topic_ids"], ingest_time="2026-11-16T03:05:00.654321Z"))
 
     def initialize():
         monkeypatch.setattr("sys.argv", ["bluesky-processing", "init-clickhouse"])

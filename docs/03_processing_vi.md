@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Record chuẩn hóa và cách gọi L4
 
-**Phiên bản:** 5.1.0
+**Phiên bản:** 5.2.0
 
 **Ngày cập nhật:** 2026-11-16
 
@@ -12,7 +12,7 @@ Tài liệu nối [raw L1/L2/L4 trong file 02](02_ingestion_vi.md) với dữ li
 
 `post_changes` biểu diễn post-create đã quan sát. `interaction_changes` chỉ biểu diễn like/repost/reply/quote, mỗi dòng là một tương tác được nhận diện; tạo post thường không sinh record loại này. `topic_dictionary` và watchlist được lưu trong **Database ứng dụng của nhóm** (PostgreSQL theo file 01); runtime hiện quản lý qua CLI, API/UI quản lý được bàn giao sau. Processing đọc bộ cấu hình áp dụng cho đợt xử lý: topic sinh nhãn `topic_ids`/`subject_topic_ids`, watchlist sinh record `post_watchlist_checks`. ID cấu hình lấy từ Database; quan hệ bài nào khớp ID nào do processing suy ra.
 
-**Quy ước:** JSON input là trích các field sử dụng từ `payload` nguồn; các giá trị `<...>` là ký hiệu minh họa. JSON output nhóm theo **bảng đích**, mỗi phần tử là một record chuẩn hóa. Theo [file 04 — các bảng thấp nhất](04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa), mỗi nhóm nạp vào bảng ClickHouse riêng cùng tên: `post_changes`, `interaction_changes`, `post_watchlist_checks`. Giữ nguyên field từng nhóm, kể cả `source_record_uri` của tương tác; không gom thành một bảng chung hay thêm `unit_type`. Spark ghi post/watchlist trực tiếp CH; interaction được enrich rồi publish Kafka kết quả để Spark sink riêng ghi CH. Bronze Parquet chỉ giữ Kafka nguồn, không archive response AppView. Ba bảng normalized cùng [migration 001](../clickhouse/migrations/001_normalized_tables.sql); rollup/MV ở 002–007. Metadata tiếp nhận như nguồn/lô/giờ nhận/tọa độ Kafka giữ trong Bronze và state nội bộ, không nạp vào bảng normalized ClickHouse. Riêng `ingest.ingest_time` được truyền qua chuẩn hóa và Kafka enriched để writer có thể ghi ba bảng counter độc lập ở migration 008 khi bật env; xem [04/A.1](04_serving_vi.md#a1-counter-theo-giờ-thu-thập-tách-khỏi-dữ-liệu-nghiệp-vụ).
+**Quy ước:** JSON input là trích các field sử dụng từ `payload` nguồn; các giá trị `<...>` là ký hiệu minh họa. JSON output nhóm theo **bảng đích**, mỗi phần tử là một record chuẩn hóa. Theo [file 04 — các bảng thấp nhất](04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa), mỗi nhóm nạp vào bảng ClickHouse riêng cùng tên: `post_changes`, `interaction_changes`, `post_watchlist_checks`. Giữ nguyên field từng nhóm, kể cả `source_record_uri` của tương tác; không gom thành một bảng chung hay thêm `unit_type`. Spark ghi post/watchlist trực tiếp CH; interaction được enrich rồi publish Kafka kết quả để Spark sink riêng ghi CH. Bronze Parquet chỉ giữ Kafka nguồn, không archive response AppView. Ba bảng normalized cùng [migration 001](../clickhouse/migrations/001_normalized_tables.sql); rollup/MV ở 002–007. Metadata nguồn/lô/tọa độ Kafka và giờ xử lý giữ trong Bronze/state nội bộ. Riêng `ingest.ingest_time` luôn được lưu vào ba bảng normalized sau chuẩn hóa/Kafka enriched; MV ở migration 009 sao chép sang counter 008 khi attached, writer không ghi counter riêng. Lệnh check-counters --enable/--disable điều khiển runtime bằng ATTACH/DETACH PERMANENTLY; xem [04/A.1](04_serving_vi.md#a1-counter-theo-giờ-thu-thập-tách-khỏi-dữ-liệu-nghiệp-vụ).
 
 **Phạm vi create-only:** collector nhận sự kiện nguồn rồi lọc phía client, chỉ publish commit-create thuộc post/like/repost sang Kafka nghiệp vụ; không giả định Bluesky có bộ lọc operation phía server. Processing tin cậy input này, không xử lý update/delete, không rút đóng góp khi bài hay tương tác bị xóa. Luồng live và tập backfill dùng cho demo cùng tuân theo ngữ nghĩa phát sinh create. Cơ chế dedup nghiệp vụ khi replay hoặc trộn live/backfill chưa chốt; retry insert có cửa sổ trong runtime không thay thế cơ chế đó.
 
@@ -26,7 +26,7 @@ Tài liệu nối [raw L1/L2/L4 trong file 02](02_ingestion_vi.md) với dữ li
 | `post_created_at` | `record.createdAt` của chính post; bằng `event_time` trong post-create. |
 | `subject_created_at` | `record.createdAt` của bài đích từ L1/L4; không dùng thay giờ phát sinh like/repost/reply/quote. |
 | `message.payload.time`, `witnessedAt` nếu có | Mốc thông báo/quan sát nguồn; giữ trong raw để đối chiếu, không dùng thay `record.createdAt` cho thống kê create. |
-| `ingest.ingest_time`, `kafka_timestamp`, `ingested_at` | Lần lượt là giờ collector tiếp nhận, timestamp Kafka và giờ micro-batch xử lý; phục vụ truy vết độ trễ/vận hành; riêng giờ collector còn được ghi vào `*_check_counter.ingest_time` khi bật counter, không thay giờ nghiệp vụ. |
+| `ingest.ingest_time`, `kafka_timestamp`, `ingested_at` | Lần lượt là giờ collector tiếp nhận, timestamp Kafka và giờ micro-batch xử lý; phục vụ truy vết độ trễ/vận hành; riêng giờ collector luôn lưu trong normalized và được MV sao chép vào `*_check_counter.ingest_time` khi bật counter, không thay giờ nghiệp vụ. |
 | Giờ gọi/nhận L4 | Không thay đổi thời gian phát sinh tương tác; runtime hiện không lưu field `fetched_at`. |
 
 Ví dụ post tạo lúc 09:00 UTC, like tạo lúc 10:00 UTC, collector nhận like lúc 10:05 UTC và L4 trả metadata lúc 10:06 UTC: post thuộc bucket 09:00, like thuộc bucket 10:00. Chờ enrichment, retry hoặc chạy lại processing vẫn giữ các mốc phát sinh ban đầu. Một phút gom URI gọi L4 là lịch xử lý, không phải bucket thời gian nghiệp vụ. Không tự lấy giờ nhận, giờ xử lý hoặc giờ hiện tại để bù `createdAt` thiếu/sai. Kiểm thử chuẩn hóa phải dùng các mốc khác nhau để phát hiện việc lấy nhầm thời gian; không cần kiểm thử lỗi hạ tầng chuyên sâu cho yêu cầu này.
@@ -43,6 +43,7 @@ Ví dụ post tạo lúc 09:00 UTC, like tạo lúc 10:00 UTC, collector nhận 
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 5.2.0 | 2026-11-16 | Nhóm BlueskyPulse | Normalized lưu ingest_time, MV ghi counter và ATTACH/DETACH điều khiển runtime. |
 | 5.1.0 | 2026-11-16 | Nhóm BlueskyPulse | Truyền ingest_time Kafka tới ba counter tùy chọn, giữ nguyên schema normalized và event_time nghiệp vụ. |
 | 5.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Khôi phục sơ đồ gom getPosts và đồng bộ các sơ đồ post, interaction, watchlist với runtime hai stream. |
 | 5.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast/Kafka/RAM, lọc hashtag enabled không interval, bỏ archive AppView và SQLite. |

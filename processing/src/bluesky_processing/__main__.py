@@ -17,6 +17,7 @@ def main() -> None:
         "init-postgres", "track-hashtag", "untrack-hashtag", "list-hashtags",
         "set-topic", "enable-topic", "disable-topic", "list-topics",
         "stream-interactions",
+        "check-counters",
         "set-watchlist", "enable-watchlist", "disable-watchlist", "list-watchlists",
     ])
     parser.add_argument("--hashtag", help="Label to enable or disable, optionally prefixed with #")
@@ -26,11 +27,16 @@ def main() -> None:
     parser.add_argument("--keyword", action="append", default=[], help="Topic or watchlist word/phrase; repeat for more rules")
     parser.add_argument("--topic-hashtag", action="append", default=[], help="Topic hashtag rule, independent of tracked labels")
     parser.add_argument("--available-now", action="store_true", help="Process available input, then exit")
+    counter_switch = parser.add_mutually_exclusive_group()
+    counter_switch.add_argument("--enable", action="store_true", help="Attach the counter materialized views")
+    counter_switch.add_argument("--disable", action="store_true", help="Permanently detach the counter materialized views")
     parser.add_argument(
         "--checkpoint", nargs="?", const="", default=None, metavar="PATH",
         help="Resume the latest run in the default checkpoint directory, or override its directory",
     )
     args = parser.parse_args()
+    if args.command != "check-counters" and (args.enable or args.disable):
+        parser.error("--enable and --disable are only supported with check-counters")
     if (args.command in {"track-hashtag", "untrack-hashtag"}) != (args.hashtag is not None):
         parser.error("--hashtag is required only for track-hashtag and untrack-hashtag")
     if (args.command in {"set-topic", "enable-topic", "disable-topic"}) != (args.topic_id is not None):
@@ -54,6 +60,18 @@ def main() -> None:
 
     if args.command == "config":
         print(json.dumps(settings.model_dump(mode="json", exclude={"clickhouse_password", "postgres_dsn", "kafka_producer_config"}), indent=2))
+        return
+
+    if args.command == "check-counters":
+        from bluesky_processing.clickhouse import ClickHouseClient
+
+        client = ClickHouseClient(settings)
+        try:
+            states = (client.set_check_counters_enabled(args.enable) if args.enable or args.disable
+                      else client.check_counter_status())
+        except RuntimeError as exc:
+            parser.exit(2, f"{exc}\n")
+        print(json.dumps({"database": settings.clickhouse_database, "views": states}))
         return
 
     if args.command in {"set-watchlist", "enable-watchlist", "disable-watchlist", "list-watchlists"}:
@@ -123,22 +141,27 @@ def main() -> None:
         directory = MODULE_ROOT.parent / "clickhouse" / "migrations"
         names = ("001_normalized_tables.sql", "002_tag_rollups.sql", "003_topic_rollups.sql",
                  "004_watchlist_rollups.sql", "005_interaction_rollups.sql", "006_language_rollups.sql",
-                 "007_author_topic_rollups.sql", "008_check_counters.sql")
+                 "007_author_topic_rollups.sql", "008_check_counters.sql", "upgrades/002_add_ingest_time.sql")
         if args.command == "migrate-clickhouse":
-            names = ("upgrades/001_remove_ingestion_metadata.sql",)
+            names = ("upgrades/001_remove_ingestion_metadata.sql", "upgrades/002_add_ingest_time.sql",
+                     "008_check_counters.sql")
         migrations = [directory / name for name in names]
-        if not all(path.is_file() for path in migrations):
+        counter_views = directory / "009_check_counter_views.sql"
+        if not all(path.is_file() for path in [*migrations, counter_views]):
             parser.exit(2, "ClickHouse migration is missing; use the Compose migration mount\n")
         try:
+            client = ClickHouseClient(settings)
             for migration in migrations:
                 for statement in migration.read_text(encoding="utf-8").split(";"):
                     if statement.strip():
-                        ClickHouseClient(settings).execute(statement)
+                        client.execute(statement)
+            client.initialize_check_counter_views(counter_views.read_text(encoding="utf-8"))
         except RuntimeError as exc:
             parser.exit(2, f"{exc}\n")
         if args.command == "migrate-clickhouse":
             print(json.dumps({"database": settings.clickhouse_database,
-                              "upgrade": "001_remove_ingestion_metadata", "status": "applied"}))
+                              "upgrade": "001_remove_ingestion_metadata",
+                              "upgrades": ["001_remove_ingestion_metadata", "002_add_ingest_time"], "status": "applied"}))
             return
         print(json.dumps({"database": settings.clickhouse_database,
                           "tables": ["post_changes", "tag_minute", "tag_hour", "topic_minute", "topic_hour",

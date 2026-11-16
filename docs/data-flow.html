@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>BlueskyPulse Data Flow</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: one reading column; a wide run-flow diagram that scrolls on its own, then reference tables. */
+:root {
+  --bg: #f6f7fa;
+  --surface: #ffffff;
+  --ink: #111a2e;
+  --muted: #56607a;
+  --line: #cfd6e4;
+  --navy: #1d3a7a;
+  --navy-soft: #e6ecf8;
+  --rollup: #17705a;
+  --rollup-soft: #e2f3ec;
+  --raw: #a35f00;
+  --raw-soft: #fbf0dc;
+  --pg: #6a3fa0;
+  --pg-soft: #efe7f8;
+  --font-display: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0b1120; --surface: #121a2e; --ink: #e6eaf4; --muted: #9aa5bf; --line: #2c3854;
+    --navy: #8fb0f2; --navy-soft: #1a2747; --rollup: #5fd0ad; --rollup-soft: #10302a;
+    --raw: #f0b45a; --raw-soft: #33260f; --pg: #c3a2ef; --pg-soft: #261b3a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0b1120; --surface: #121a2e; --ink: #e6eaf4; --muted: #9aa5bf; --line: #2c3854;
+  --navy: #8fb0f2; --navy-soft: #1a2747; --rollup: #5fd0ad; --rollup-soft: #10302a;
+  --raw: #f0b45a; --raw-soft: #33260f; --pg: #c3a2ef; --pg-soft: #261b3a;
+  color-scheme: dark;
+}
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.55; }
+.page {
+  max-width: 1280px; margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 64px;
+  display: grid; gap: 48px;
+}
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+h1 { font-size: 2rem; }
+h2 { font-size: 1.35rem; }
+h3 { font-size: 0.95rem; }
+p { margin: 0; max-width: 72ch; }
+code { font-family: var(--font-mono); font-size: 0.86em; }
+header { display: grid; gap: 12px; }
+.eyebrow { font-family: var(--font-mono); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.lede { color: var(--muted); }
+section { display: grid; gap: 16px; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 0.85rem; color: var(--muted); align-items: center; }
+.chip { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.78rem; white-space: nowrap; border: 1px solid transparent; }
+.chip.raw { background: var(--raw-soft); color: var(--raw); border-color: color-mix(in srgb, var(--raw) 35%, transparent); }
+.chip.rollup { background: var(--rollup-soft); color: var(--rollup); border-color: color-mix(in srgb, var(--rollup) 35%, transparent); }
+.chip.pg { background: var(--pg-soft); color: var(--pg); border-color: color-mix(in srgb, var(--pg) 35%, transparent); }
+.chip.sys { background: var(--navy-soft); color: var(--navy); border-color: color-mix(in srgb, var(--navy) 35%, transparent); }
+
+/* Diagram */
+.diagram-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.diagram-wrap svg { display: block; width: 100%; min-width: 1100px; height: auto; }
+.d-bg { fill: var(--surface); }
+.d-box { fill: var(--surface); stroke: var(--line); stroke-width: 1.2; }
+.d-ext { fill: var(--navy-soft); stroke: color-mix(in srgb, var(--navy) 45%, var(--line)); stroke-width: 1.2; }
+.d-raw { fill: var(--raw-soft); stroke: color-mix(in srgb, var(--raw) 55%, var(--line)); stroke-width: 1.2; }
+.d-roll { fill: var(--rollup-soft); stroke: color-mix(in srgb, var(--rollup) 55%, var(--line)); stroke-width: 1.2; }
+.d-pg { fill: var(--pg-soft); stroke: color-mix(in srgb, var(--pg) 55%, var(--line)); stroke-width: 1.2; }
+.d-inner { fill: var(--surface); stroke: color-mix(in srgb, var(--raw) 40%, var(--line)); stroke-width: 1; }
+.d-lane { stroke: var(--line); stroke-dasharray: 2 4; }
+.t-lane { font: 500 10.5px var(--font-mono); letter-spacing: 0.08em; fill: var(--muted); text-transform: uppercase; }
+.t-title { font: 600 12.5px var(--font-body); fill: var(--ink); }
+.t-sub { font: 400 11px var(--font-body); fill: var(--muted); }
+.t-mono { font: 400 10.5px var(--font-mono); fill: var(--muted); }
+.t-mono.ink { fill: var(--ink); }
+.t-label { font: 500 10.5px var(--font-body); fill: var(--ink); paint-order: stroke; stroke: var(--surface); stroke-width: 4px; stroke-linejoin: round; }
+.t-label.raw { fill: var(--raw); }
+.t-label.roll { fill: var(--rollup); }
+.t-label.pg { fill: var(--pg); }
+.e { fill: none; stroke: var(--navy); stroke-width: 1.5; }
+.e.raw { stroke: var(--raw); stroke-dasharray: 5 4; }
+.e.roll { stroke: var(--rollup); stroke-width: 2; }
+.e.pg { stroke: var(--pg); }
+.m-navy { fill: var(--navy); }
+.m-raw { fill: var(--raw); }
+.m-roll { fill: var(--rollup); }
+.m-pg { fill: var(--pg); }
+
+.flow-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.note { border-left: 3px solid var(--line); padding: 4px 0 4px 12px; font-size: 0.88rem; min-width: 0; }
+.note.raw { border-left-color: var(--raw); }
+.note.rollup { border-left-color: var(--rollup); }
+.note.pg { border-left-color: var(--pg); }
+.note.sys { border-left-color: var(--navy); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; font-size: 0.86rem; }
+th, td { text-align: left; vertical-align: top; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+tbody tr:last-child td { border-bottom: 0; }
+th { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; background: var(--bg); }
+td .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+td.page-name { font-weight: 600; background: var(--bg); border-right: 1px solid var(--line); }
+td.page-name span { display: block; font-weight: 400; font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); }
+tr.is-raw td:not(.page-name) { background: color-mix(in srgb, var(--raw-soft) 55%, transparent); }
+.features { min-width: 900px; }
+.rollmap { min-width: 760px; }
+.kind { display: inline-flex; padding: 2px 8px; border-radius: 999px; font-size: 0.76rem; font-weight: 600; white-space: nowrap; }
+.kind.rollup { background: var(--rollup-soft); color: var(--rollup); }
+.kind.raw { background: var(--raw-soft); color: var(--raw); }
+.kind.pg { background: var(--pg-soft); color: var(--pg); }
+.kinds { display: flex; flex-wrap: wrap; gap: 4px; }
+.small { font-size: 0.8rem; color: var(--muted); }
+.summary { display: flex; flex-wrap: wrap; gap: 12px; }
+.stat { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 10px 14px; display: grid; gap: 2px; min-width: 150px; }
+.stat b { font-family: var(--font-display); font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+.stat.rollup b { color: var(--rollup); }
+.stat.raw b { color: var(--raw); }
+.stat.pg b { color: var(--pg); }
+.stat span { font-size: 0.8rem; color: var(--muted); }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.card { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 16px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.card header { display: grid; gap: 6px; justify-items: start; }
+.card dl { margin: 0; display: grid; gap: 6px; font-size: 0.88rem; }
+.card dt { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+.card dd { margin: 0; }
+.card ol { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.plan { min-width: 640px; }
+.diagram-wrap:focus-visible, .table-wrap:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+</style>
+</head>
+<body>
+
+<div class="page">
+  <header>
+    <span class="eyebrow">BlueskyPulse · nhánh App_Implement · 2026-11-16</span>
+    <h1>BlueskyPulse Data Flow</h1>
+    <p class="lede">Luồng chạy từ Bluesky tới dashboard, công nghệ ở từng bước, mỗi phần trên màn hình đọc bảng rollup, bảng normalized hay PostgreSQL, và hướng xử lý cho 3 query đang đọc normalized.</p>
+    <div class="legend">
+      <span class="chip sys">dịch vụ / luồng</span>
+      <span class="chip raw">ClickHouse normalized (Silver)</span>
+      <span class="chip rollup">ClickHouse rollup</span>
+      <span class="chip pg">PostgreSQL</span>
+    </div>
+  </header>
+
+  <section aria-labelledby="flow">
+    <h2 id="flow">1. Luồng chạy và công nghệ</h2>
+    <div class="diagram-wrap" tabindex="0" aria-label="Sơ đồ luồng chạy, cuộn ngang trên màn hình hẹp">
+      <svg viewBox="0 0 1240 640" role="img" aria-labelledby="dg-title">
+        <title id="dg-title">Jetstream → Collector → Kafka → Spark → ClickHouse Silver → Rollup → Backend → Dashboard</title>
+        <defs>
+          <marker id="a-navy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="m-navy" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="a-raw" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="m-raw" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="a-roll" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="m-roll" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="a-pg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="m-pg" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+        <rect class="d-bg" x="0" y="0" width="1240" height="640"/>
+
+        <!-- lane captions -->
+        <text class="t-lane" x="20" y="40">Nguồn</text>
+        <text class="t-lane" x="210" y="40">Thu thập</text>
+        <text class="t-lane" x="410" y="40">Hàng đợi</text>
+        <text class="t-lane" x="620" y="40">Xử lý</text>
+        <text class="t-lane" x="840" y="40">Lưu trữ</text>
+        <text class="t-lane" x="1050" y="40">Tổng hợp</text>
+        <line class="d-lane" x1="20" y1="425" x2="1220" y2="425"/>
+        <text class="t-lane" x="20" y="452">Ứng dụng</text>
+
+        <!-- edges (drawn first so boxes sit on top) -->
+        <path class="e" d="M170 112 L208 112" marker-end="url(#a-navy)"/>
+        <path class="e" d="M370 112 L408 112" marker-end="url(#a-navy)"/>
+        <path class="e" d="M580 112 L618 112" marker-end="url(#a-navy)"/>
+        <path class="e" d="M800 120 L838 120" marker-end="url(#a-navy)"/>
+        <path class="e" d="M710 144 L710 166" marker-end="url(#a-navy)"/>
+        <path class="e" d="M620 200 L582 200" marker-start="url(#a-navy)" marker-end="url(#a-navy)"/>
+        <path class="e" d="M640 232 L640 246 L495 246 L495 258" marker-end="url(#a-navy)"/>
+        <path class="e" d="M580 292 L618 292" marker-end="url(#a-navy)"/>
+        <path class="e" d="M800 292 L838 292" marker-end="url(#a-navy)"/>
+        <path class="e roll" d="M1010 200 L1048 200" marker-end="url(#a-roll)"/>
+        <path class="e pg" d="M290 144 L290 258" marker-start="url(#a-pg)" marker-end="url(#a-pg)"/>
+        <path class="e pg" d="M370 330 L395 330 L395 154 L680 154 L680 146" marker-start="url(#a-pg)" marker-end="url(#a-pg)"/>
+        <path class="e raw" d="M925 330 L925 448" marker-end="url(#a-raw)"/>
+        <path class="e roll" d="M1135 330 L1135 410 L1040 410 L1040 448" marker-end="url(#a-roll)"/>
+        <path class="e" d="M860 505 L782 505" marker-end="url(#a-navy)"/>
+        <path class="e" d="M510 500 L558 500" marker-start="url(#a-navy)" marker-end="url(#a-navy)"/>
+        <path class="e pg" d="M970 560 L970 605 L290 605 L290 412" marker-start="url(#a-pg)" marker-end="url(#a-pg)"/>
+
+        <!-- edge labels -->
+        <text class="t-label pg" x="298" y="205">job</text>
+        <text class="t-label pg" x="402" y="345">danh mục mỗi batch · heartbeat</text>
+        <text class="t-label" x="726" y="160">tương tác</text>
+        <text class="t-label roll" x="1016" y="192">MV</text>
+        <text class="t-label raw" x="933" y="378">chi tiết bài</text>
+        <text class="t-label raw" x="933" y="392">(normalized)</text>
+        <text class="t-label roll" x="1143" y="372">số liệu</text>
+        <text class="t-label roll" x="1143" y="386">(rollup)</text>
+        <text class="t-label" x="821" y="497" text-anchor="middle">JSON</text>
+        <text class="t-label pg" x="630" y="600" text-anchor="middle">tài khoản · session · danh mục · pipeline status</text>
+
+        <!-- Nguồn -->
+        <rect class="d-ext" x="20" y="80" width="150" height="64" rx="6"/>
+        <text class="t-title" x="30" y="101">Bluesky Jetstream</text>
+        <text class="t-sub" x="30" y="118">WebSocket (WSS)</text>
+        <text class="t-sub" x="30" y="134">realtime + backfill</text>
+
+        <!-- Thu thập -->
+        <rect class="d-box" x="210" y="80" width="160" height="64" rx="6"/>
+        <text class="t-title" x="220" y="101">Collector</text>
+        <text class="t-sub" x="220" y="118">Python · websockets</text>
+        <text class="t-sub" x="220" y="134">confluent-kafka · psycopg</text>
+
+        <rect class="d-pg" x="210" y="260" width="160" height="150" rx="6"/>
+        <text class="t-title" x="220" y="281">PostgreSQL 16</text>
+        <text class="t-sub" x="220" y="299">public — pipeline</text>
+        <text class="t-mono ink" x="220" y="315">job · heartbeat</text>
+        <text class="t-mono ink" x="220" y="330">tracked_hashtags</text>
+        <text class="t-mono ink" x="220" y="345">topic_dictionary</text>
+        <text class="t-mono ink" x="220" y="360">watchlist_dictionary</text>
+        <text class="t-sub" x="220" y="380">app — Flyway</text>
+        <text class="t-mono ink" x="220" y="396">user · session · workspace</text>
+
+        <!-- Hàng đợi -->
+        <rect class="d-box" x="410" y="80" width="170" height="64" rx="6"/>
+        <text class="t-title" x="420" y="101">Kafka 3.8 · raw</text>
+        <text class="t-mono" x="420" y="118">bsky.raw.jetstream.live</text>
+        <text class="t-mono" x="420" y="134">.backfill · .dlq</text>
+
+        <rect class="d-ext" x="410" y="168" width="170" height="64" rx="6"/>
+        <text class="t-title" x="420" y="189">Bluesky AppView</text>
+        <text class="t-sub" x="420" y="206">HTTP getPosts</text>
+        <text class="t-sub" x="420" y="222">≤ 25 URI mỗi request</text>
+
+        <rect class="d-box" x="410" y="260" width="170" height="64" rx="6"/>
+        <text class="t-title" x="420" y="281">Kafka · enriched</text>
+        <text class="t-mono" x="420" y="298">bsky.enriched.</text>
+        <text class="t-mono" x="420" y="313">interactions</text>
+
+        <!-- Xử lý -->
+        <rect class="d-box" x="620" y="80" width="180" height="64" rx="6"/>
+        <text class="t-title" x="630" y="101">Spark Streaming</text>
+        <text class="t-sub" x="630" y="118">PySpark 4.2 · foreachBatch</text>
+        <text class="t-sub" x="630" y="134">raw → Bronze Parquet</text>
+
+        <rect class="d-box" x="620" y="168" width="180" height="64" rx="6"/>
+        <text class="t-title" x="630" y="189">Enrichment worker</text>
+        <text class="t-sub" x="630" y="206">Python · Hazelcast 5.6 LRU</text>
+        <text class="t-sub" x="630" y="222">cache miss → AppView</text>
+
+        <rect class="d-box" x="620" y="260" width="180" height="64" rx="6"/>
+        <text class="t-title" x="630" y="281">Spark sink tương tác</text>
+        <text class="t-sub" x="630" y="298">đọc topic enriched</text>
+        <text class="t-sub" x="630" y="314">checkpoint riêng</text>
+
+        <!-- Lưu trữ: Silver -->
+        <rect class="d-raw" x="840" y="70" width="170" height="260" rx="6"/>
+        <text class="t-title" x="850" y="91">ClickHouse 26.8</text>
+        <text class="t-sub" x="850" y="107">Silver · MergeTree</text>
+        <rect class="d-inner" x="850" y="116" width="150" height="30" rx="4"/>
+        <text class="t-mono ink" x="858" y="135">post_changes</text>
+        <rect class="d-inner" x="850" y="152" width="150" height="30" rx="4"/>
+        <text class="t-mono ink" x="858" y="171">post_watchlist_checks</text>
+        <text class="t-sub" x="850" y="208">ORDER BY theo URI,</text>
+        <text class="t-sub" x="850" y="224">không partition thời gian</text>
+        <text class="t-sub" x="850" y="240">→ lọc theo giờ là quét bảng</text>
+        <rect class="d-inner" x="850" y="277" width="150" height="30" rx="4"/>
+        <text class="t-mono ink" x="858" y="296">interaction_changes</text>
+
+        <!-- Tổng hợp: Rollup -->
+        <rect class="d-roll" x="1050" y="70" width="170" height="260" rx="6"/>
+        <text class="t-title" x="1060" y="91">ClickHouse · Rollup</text>
+        <text class="t-sub" x="1060" y="107">MV → AggregatingMergeTree</text>
+        <text class="t-mono ink" x="1060" y="132">BR1 tag_* · topic_*</text>
+        <text class="t-mono ink" x="1060" y="150">BR2 watchlist_*</text>
+        <text class="t-mono ink" x="1060" y="168">BR3 post_interaction_*</text>
+        <text class="t-mono ink" x="1060" y="186">BR4 language_*</text>
+        <text class="t-mono ink" x="1060" y="204">BR5 dùng lại *_hour</text>
+        <text class="t-mono ink" x="1060" y="222">BR6 author_topic_*</text>
+        <text class="t-sub" x="1060" y="252">_minute → _hour</text>
+        <text class="t-sub" x="1060" y="268">PARTITION BY ngày</text>
+        <text class="t-sub" x="1060" y="284">chỉ lưu số đếm / state,</text>
+        <text class="t-sub" x="1060" y="300">không có text của bài</text>
+
+        <!-- Ứng dụng -->
+        <rect class="d-ext" x="380" y="470" width="130" height="60" rx="6"/>
+        <text class="t-title" x="390" y="494">Người dùng</text>
+        <text class="t-sub" x="390" y="512">trình duyệt</text>
+
+        <rect class="d-box" x="560" y="450" width="220" height="110" rx="6"/>
+        <text class="t-title" x="572" y="473">Dashboard</text>
+        <text class="t-sub" x="572" y="492">React 19 · React Router 7</text>
+        <text class="t-sub" x="572" y="509">Vite 7 · Tailwind 4</text>
+        <text class="t-sub" x="572" y="526">nginx 1.28: file tĩnh +</text>
+        <text class="t-sub" x="572" y="543">proxy /api → backend</text>
+
+        <rect class="d-box" x="860" y="450" width="220" height="110" rx="6"/>
+        <text class="t-title" x="872" y="473">Backend /api/v1</text>
+        <text class="t-sub" x="872" y="492">Spring Boot 3.5 · Java 21</text>
+        <text class="t-sub" x="872" y="509">ClickHouse qua HTTP (read-only)</text>
+        <text class="t-sub" x="872" y="526">JDBC PostgreSQL · Spring Session</text>
+        <text class="t-sub" x="872" y="543">mode live | fixture</text>
+      </svg>
+    </div>
+    <div class="flow-notes">
+      <p class="note sys"><b>Bài viết.</b> Jetstream → Collector → Kafka raw → Spark. Spark lưu raw vào Bronze Parquet, chuẩn hóa rồi insert thẳng <code>post_changes</code> và <code>post_watchlist_checks</code>. <code>event_time</code> lấy từ <code>record.createdAt</code>.</p>
+      <p class="note sys"><b>Tương tác.</b> Spark tách like/repost/reply/quote, worker tra metadata bài đích trong Hazelcast; miss thì gom và gọi AppView. Kết quả đi qua Kafka enriched, Spark sink ghi <code>interaction_changes</code>.</p>
+      <p class="note rollup"><b>Rollup.</b> Mỗi lần insert vào Silver, MV tự cộng vào bảng <code>_minute</code>, rồi MV khác gộp lên <code>_hour</code>. Backend chọn <code>_hour</code> khi cửa sổ tròn giờ, ngược lại dùng <code>_minute</code>.</p>
+      <p class="note pg"><b>PostgreSQL.</b> App ghi danh mục hashtag/topic/watchlist; processing đọc lại ở batch kế tiếp. Collector ghi job, processing ghi heartbeat cho trang Pipeline status.</p>
+    </div>
+  </section>
+
+  <section aria-labelledby="features">
+    <h2 id="features">2. Mỗi phần trên màn hình đọc từ đâu</h2>
+    <div class="summary">
+      <div class="stat rollup"><b>14</b><span>phần đọc rollup</span></div>
+      <div class="stat raw"><b>3</b><span>phần đọc normalized</span></div>
+      <div class="stat pg"><b>7</b><span>phần đọc PostgreSQL</span></div>
+    </div>
+    <div class="table-wrap" tabindex="0">
+      <table class="features">
+        <thead><tr><th>Màn hình</th><th>Phần trên màn hình</th><th>Bảng</th><th>Loại nguồn</th><th>Ghi chú</th></tr></thead>
+        <tbody>
+          <tr>
+            <td class="page-name" rowspan="4">Topics &amp; hashtags<span>/topics · BR1</span></td>
+            <td>Biểu đồ số bài theo thời gian</td>
+            <td><div class="chips"><span class="chip rollup">topic_minute / _hour</span><span class="chip rollup">tag_minute / _hour</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">Bucket trống là 0 quan sát được.</td>
+          </tr>
+          <tr>
+            <td>Top N topic / hashtag</td>
+            <td><div class="chips"><span class="chip rollup">topic_minute</span><span class="chip rollup">tag_minute</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">Luôn đọc bảng phút.</td>
+          </tr>
+          <tr>
+            <td>Danh sách nhãn để chọn</td>
+            <td><div class="chips"><span class="chip rollup">topic_hour / tag_hour</span><span class="chip pg">topic_dictionary</span><span class="chip pg">tracked_hashtags</span></div></td>
+            <td><div class="kinds"><span class="kind rollup">Rollup</span><span class="kind pg">PostgreSQL</span></div></td>
+            <td class="small">Danh mục + nhãn từng có dữ liệu.</td>
+          </tr>
+          <tr class="is-raw">
+            <td>Drawer bài làm căn cứ</td>
+            <td><div class="chips"><span class="chip raw">post_changes</span></div></td>
+            <td><span class="kind raw">Normalized</span></td>
+            <td class="small">Count + trang, lọc <code>event_time</code> và <code>has(hashtags/topic_ids)</code>.</td>
+          </tr>
+
+          <tr>
+            <td class="page-name" rowspan="3">Watchlist<span>/watchlist · BR2</span></td>
+            <td>Biểu đồ mention</td>
+            <td><div class="chips"><span class="chip rollup">watchlist_minute / _hour</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">Mention = bài mới khớp.</td>
+          </tr>
+          <tr>
+            <td>Danh sách watchlist</td>
+            <td><div class="chips"><span class="chip rollup">watchlist_hour</span><span class="chip pg">watchlist_dictionary</span></div></td>
+            <td><div class="kinds"><span class="kind rollup">Rollup</span><span class="kind pg">PostgreSQL</span></div></td>
+            <td class="small"></td>
+          </tr>
+          <tr class="is-raw">
+            <td>Drawer Matching posts</td>
+            <td><div class="chips"><span class="chip raw">post_watchlist_checks</span><span class="chip raw">post_changes</span></div></td>
+            <td><span class="kind raw">Normalized</span></td>
+            <td class="small">JOIN sang <code>post_changes</code> cả cửa sổ để lấy text. Nặng nhất.</td>
+          </tr>
+
+          <tr>
+            <td class="page-name" rowspan="2">Top posts<span>/posts · BR3</span></td>
+            <td>Xếp hạng và chi tiết điểm</td>
+            <td><div class="chips"><span class="chip rollup">post_interaction_*</span><span class="chip rollup">…_by_topic_*</span><span class="chip rollup">…_by_hashtag_*</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">Điểm = tổng like/repost/reply/quote × trọng số. Giữ self-engagement.</td>
+          </tr>
+          <tr class="is-raw">
+            <td>Preview tác giả, text của bài</td>
+            <td><div class="chips"><span class="chip raw">interaction_changes</span></div></td>
+            <td><span class="kind raw">Normalized</span></td>
+            <td class="small">Chạy mỗi lần load ranking. Lọc <code>subject_uri</code>, không lọc thời gian.</td>
+          </tr>
+
+          <tr>
+            <td class="page-name" rowspan="3">Languages<span>/languages · BR4</span></td>
+            <td>So sánh ngôn ngữ, diễn biến theo giờ</td>
+            <td><div class="chips"><span class="chip rollup">language_minute / _hour</span><span class="chip rollup">language_topic_minute / _hour</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">Giữ self-engagement.</td>
+          </tr>
+          <tr>
+            <td>Top hashtag của một ngôn ngữ</td>
+            <td><div class="chips"><span class="chip rollup">language_hashtag_minute / _hour</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">Chỉ phạm vi toàn tập.</td>
+          </tr>
+          <tr>
+            <td>Danh sách ngôn ngữ, topic</td>
+            <td><div class="chips"><span class="chip rollup">language_hour</span><span class="chip rollup">language_topic_hour</span><span class="chip pg">topic_dictionary</span></div></td>
+            <td><div class="kinds"><span class="kind rollup">Rollup</span><span class="kind pg">PostgreSQL</span></div></td>
+            <td class="small"></td>
+          </tr>
+
+          <tr>
+            <td class="page-name" rowspan="2">Activity hours<span>/hours · BR5</span></td>
+            <td>Toàn tập / theo ngôn ngữ</td>
+            <td><div class="chips"><span class="chip rollup">language_hour</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">Chỉ bảng giờ.</td>
+          </tr>
+          <tr>
+            <td>Theo topic / hashtag</td>
+            <td><div class="chips"><span class="chip rollup">topic_hour</span><span class="chip rollup">tag_hour</span><span class="chip rollup">post_interaction_by_topic_hour</span><span class="chip rollup">post_interaction_by_hashtag_hour</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">UNION số bài + số tương tác. Coverage luôn <code>unknown</code>.</td>
+          </tr>
+
+          <tr>
+            <td class="page-name">Authors by topic<span>/authors · BR6</span></td>
+            <td>Xếp hạng tác giả, diễn biến của một tác giả</td>
+            <td><div class="chips"><span class="chip rollup">author_topic_minute / _hour</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">Loại self-engagement ngay trong MV. Tác giả hiển thị bằng DID.</td>
+          </tr>
+
+          <tr>
+            <td class="page-name">Overview<span>/</span></td>
+            <td>Panel Topics, Top posts, Languages, Authors</td>
+            <td class="small">Gọi lại API của các trang trên</td>
+            <td><div class="kinds"><span class="kind rollup">Rollup</span><span class="kind raw">Normalized</span></div></td>
+            <td class="small">Normalized chỉ qua preview Top posts. Tự tải lại khi có dữ liệu mới.</td>
+          </tr>
+
+          <tr>
+            <td class="page-name" rowspan="2">Management<span>/manage</span></td>
+            <td>Danh mục hashtag, topic, watchlist</td>
+            <td><div class="chips"><span class="chip pg">tracked_hashtags</span><span class="chip pg">topic_dictionary</span><span class="chip pg">watchlist_dictionary</span><span class="chip pg">app.catalogue_change</span></div></td>
+            <td><span class="kind pg">PostgreSQL</span></td>
+            <td class="small">App ghi, processing đọc ở batch sau. Không backfill.</td>
+          </tr>
+          <tr>
+            <td>Thành viên, vai trò, quyền</td>
+            <td><div class="chips"><span class="chip pg">app.workspace_*</span><span class="chip pg">app.permission_*</span></div></td>
+            <td><span class="kind pg">PostgreSQL</span></td>
+            <td class="small"></td>
+          </tr>
+
+          <tr>
+            <td class="page-name" rowspan="2">Pipeline status<span>/status</span></td>
+            <td>Job collector, heartbeat processing</td>
+            <td><div class="chips"><span class="chip pg">public.job</span><span class="chip pg">public.pipeline_heartbeat</span></div></td>
+            <td><span class="kind pg">PostgreSQL</span></td>
+            <td class="small"></td>
+          </tr>
+          <tr>
+            <td>Độ tươi dữ liệu</td>
+            <td><div class="chips"><span class="chip rollup">tag_minute</span><span class="chip rollup">topic_minute</span></div></td>
+            <td><span class="kind rollup">Rollup</span></td>
+            <td class="small">Bucket mới nhất.</td>
+          </tr>
+
+          <tr>
+            <td class="page-name">Đăng nhập, workspace<span>/login · /register</span></td>
+            <td>Tài khoản, session, workspace</td>
+            <td><div class="chips"><span class="chip pg">app.user_account</span><span class="chip pg">app.spring_session*</span><span class="chip pg">app.workspace*</span></div></td>
+            <td><span class="kind pg">PostgreSQL</span></td>
+            <td class="small">Flyway quản lý schema <code>app</code>.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">Mọi phần ClickHouse ở trên đổi sang JSON mẫu khi chạy <code>APP_ANALYTICS_MODE=fixture</code>. Ở mode <code>live</code> mà không có ClickHouse URL thì API analytics trả 409 <code>SOURCE_NOT_CONNECTED</code>.</p>
+  </section>
+
+  <section aria-labelledby="normalized">
+    <h2 id="normalized">3. Ba query đọc normalized: lý do và hướng xử lý</h2>
+    <p>Tất cả số liệu và biểu đồ BR1–BR6 đọc rollup, đúng thiết kế. Riêng 3 phần cần <b>danh sách bài cụ thể</b> (URI, tác giả, text) phải đọc bảng Silver, vì rollup chỉ lưu số đếm theo <code>(bucket_time, nhãn)</code> và không có cột nào về từng bài. <code>docs/04_serving_vi.md</code> mục BR2 cũng ghi "bài làm căn cứ… chưa nằm trong hai bảng này; sẽ thiết kế tiếp". Ba query này đang được dashboard dùng, không phải code cũ.</p>
+    <p>Vấn đề là cả 3 bảng Silver có <code>ORDER BY</code> bắt đầu bằng URI và không partition theo thời gian. Query lọc theo <code>event_time</code> hay <code>subject_uri</code> nên ClickHouse không bỏ qua được phần nào, phải quét gần toàn bảng. Chi phí tăng theo tổng lịch sử, không theo độ dài cửa sổ người dùng chọn.</p>
+
+    <div class="cards">
+      <article class="card">
+        <header><span class="kind raw">Normalized</span><h3>BR1 · Drawer bài làm căn cứ</h3></header>
+        <p class="small"><code>ClickHouseBr1DataSource.evidence</code> · bảng <code>post_changes</code></p>
+        <dl>
+          <dt>Vì sao đọc normalized</dt><dd>Cần danh sách bài có hashtag/topic trong cửa sổ, kèm text và tác giả. <code>tag_*</code> / <code>topic_*</code> chỉ có số bài.</dd>
+          <dt>Vấn đề</dt><dd>Chạy 2 lần mỗi lần mở drawer: một <code>count()</code> và một trang <code>ORDER BY event_time DESC LIMIT/OFFSET</code>. Cả hai quét cột <code>event_time</code> và mảng <code>hashtags</code>/<code>topic_ids</code> của toàn bảng. Mức độ trung bình vì chỉ chạy khi người dùng bấm mở và cần quyền evidence.</dd>
+          <dt>Hướng xử lý</dt>
+          <dd><ol>
+            <li>Lấy tổng từ rollup: <code>sumMerge(post_count_state)</code> trên <code>tag_minute</code>/<code>topic_minute</code> cùng cửa sổ cho đúng con số đó. Bỏ được một lần quét. Chỉ sửa backend.</li>
+            <li>Thêm <code>PARTITION BY toYYYYMMDD(event_time)</code> cho <code>post_changes</code>, cùng kiểu với rollup, để query trang chỉ đọc những ngày trong cửa sổ. Phải tạo bảng mới, copy dữ liệu và đổi tên, nên cần tạm dừng processing.</li>
+          </ol></dd>
+        </dl>
+      </article>
+
+      <article class="card">
+        <header><span class="kind raw">Normalized</span><h3>BR2 · Drawer Matching posts</h3></header>
+        <p class="small"><code>ClickHouseWatchlistDataSource.evidence</code> · bảng <code>post_watchlist_checks</code> + <code>post_changes</code></p>
+        <dl>
+          <dt>Vì sao đọc normalized</dt><dd>Cần bài khớp watchlist kèm keyword. <code>post_watchlist_checks</code> chỉ có URI và keyword, nên phải ghép <code>post_changes</code> để lấy text, tác giả, ngôn ngữ.</dd>
+          <dt>Vấn đề</dt><dd>Nặng nhất. Câu <code>LEFT ANY JOIN</code> dựng phía phải thành bảng băm trong RAM, tức nạp text của <b>mọi bài trong cửa sổ</b> chỉ để ghép với khoảng 20 dòng của trang. Cửa sổ 7 ngày có thể là hàng triệu bài, dễ chạm <code>max_memory_usage</code>. Thêm một <code>count()</code> quét toàn bộ <code>post_watchlist_checks</code> kèm <code>ARRAY JOIN</code>.</dd>
+          <dt>Hướng xử lý</dt>
+          <dd><ol>
+            <li>Tách làm 2 bước: lấy trang URI từ <code>post_watchlist_checks</code>, rồi tra <code>post_changes WHERE record_uri IN (…)</code>. <code>record_uri</code> là đầu primary key nên lần tra rất nhanh. Chỉ sửa backend. <b>Nên làm đầu tiên.</b></li>
+            <li>Lấy tổng mention từ <code>watchlist_minute</code> thay cho <code>count()</code>.</li>
+            <li>Partition theo ngày cho <code>post_watchlist_checks</code>, cùng đợt với <code>post_changes</code>.</li>
+          </ol></dd>
+        </dl>
+      </article>
+
+      <article class="card">
+        <header><span class="kind raw">Normalized</span><h3>BR3 · Preview bài trong Top posts</h3></header>
+        <p class="small"><code>ClickHouseTopPostsDataSource.previews</code> · bảng <code>interaction_changes</code></p>
+        <dl>
+          <dt>Vì sao đọc normalized</dt><dd>Phần xếp hạng đã đọc rollup <code>post_interaction_*</code>. Preview cần tác giả, text, giờ tạo của N bài. Bài được like thường tạo trước khi collector chạy nên không có trong <code>post_changes</code>; chỉ <code>interaction_changes</code> có <code>subject_*</code> do worker lấy từ AppView.</dd>
+          <dt>Vấn đề</dt><dd>Lọc <code>subject_uri IN (…)</code>, trong khi key bắt đầu bằng <code>source_record_uri</code> (URI của chính lượt like), và không lọc thời gian. Mỗi lần quét cột <code>subject_uri</code> của toàn bộ lịch sử tương tác, bảng lớn nhất hệ thống. Chạy ở mọi lần load ranking và detail, kể cả panel Top posts trên Overview. Tần suất cao nhất.</dd>
+          <dt>Hướng xử lý</dt>
+          <dd><ol>
+            <li>Nhanh: thêm skip index <code>ALTER TABLE interaction_changes ADD INDEX idx_subject_uri subject_uri TYPE bloom_filter(0.01) GRANULARITY 4</code> rồi <code>MATERIALIZE INDEX</code>. Không đổi schema, backend giữ nguyên.</li>
+            <li>Bền: bảng <code>post_preview</code> (<code>ReplacingMergeTree</code>, <code>ORDER BY subject_uri</code>) do một MV ghi từ <code>interaction_changes</code>, mỗi bài một dòng. Backend tra theo primary key. Cần một lần <code>INSERT … SELECT</code> cho dữ liệu cũ. Đây là "rollup cho metadata", đúng tinh thần thiết kế.</li>
+          </ol></dd>
+        </dl>
+      </article>
+    </div>
+
+    <div class="table-wrap" tabindex="0">
+      <table class="plan">
+        <thead><tr><th>Thứ tự</th><th>Việc</th><th>Phạm vi</th><th>Ảnh hưởng dữ liệu</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>Watchlist evidence: bỏ JOIN, tra theo <code>record_uri IN (…)</code></td><td>Backend</td><td>Không</td></tr>
+          <tr><td>2</td><td>Tổng của 2 drawer lấy từ rollup thay vì <code>count()</code></td><td>Backend</td><td>Không</td></tr>
+          <tr><td>3</td><td>Preview Top posts: bloom filter, sau đó bảng <code>post_preview</code> + MV</td><td>ClickHouse migration + backend</td><td>Thêm index / bảng mới, backfill một lần</td></tr>
+          <tr><td>4</td><td>Partition theo ngày cho <code>post_changes</code>, <code>post_watchlist_checks</code></td><td>ClickHouse migration, phối hợp processing</td><td>Tạo lại bảng, copy dữ liệu, dừng pipeline tạm thời</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small"><b>Trạng thái:</b> mới là đề xuất, chưa triển khai. Chưa benchmark; nhận định dựa trên DDL ở <code>clickhouse/migrations/001_normalized_tables.sql</code> và SQL trong backend. Mục 3 và 4 đụng bảng dùng chung với processing nên cần nhóm chốt phạm vi trước khi chạy trên dữ liệu thật.</p>
+  </section>
+
+  <section aria-labelledby="rollups">
+    <h2 id="rollups">4. Bảng Silver nào nuôi rollup nào</h2>
+    <div class="table-wrap" tabindex="0">
+      <table class="rollmap">
+        <thead><tr><th>Bảng Silver</th><th>Rollup phút (MV ghi khi insert)</th><th>Rollup giờ</th><th>Phục vụ</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><span class="chip raw">post_changes</span></td>
+            <td><div class="chips"><span class="chip rollup">tag_minute</span><span class="chip rollup">topic_minute</span><span class="chip rollup">language_minute</span><span class="chip rollup">language_hashtag_minute</span><span class="chip rollup">language_topic_minute</span><span class="chip rollup">author_topic_minute</span></div></td>
+            <td class="small">cùng tên, đuôi <code>_hour</code></td>
+            <td>BR1, BR4, BR5, BR6</td>
+          </tr>
+          <tr>
+            <td><span class="chip raw">post_watchlist_checks</span></td>
+            <td><div class="chips"><span class="chip rollup">watchlist_minute</span></div></td>
+            <td class="small"><code>watchlist_hour</code></td>
+            <td>BR2</td>
+          </tr>
+          <tr>
+            <td><span class="chip raw">interaction_changes</span></td>
+            <td><div class="chips"><span class="chip rollup">post_interaction_minute</span><span class="chip rollup">post_interaction_by_topic_minute</span><span class="chip rollup">post_interaction_by_hashtag_minute</span><span class="chip rollup">language_minute</span><span class="chip rollup">language_hashtag_minute</span><span class="chip rollup">language_topic_minute</span><span class="chip rollup">author_topic_minute</span></div></td>
+            <td class="small">cùng tên, đuôi <code>_hour</code></td>
+            <td>BR3, BR4, BR5, BR6</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="small">Bảng <code>language_*</code> và <code>author_topic_*</code> nhận dữ liệu từ hai MV: một MV từ bài, một MV từ tương tác. Rollup chỉ đếm create, không trừ khi bài bị xóa.</p>
+  </section>
+</div>
+</body>
+</html>

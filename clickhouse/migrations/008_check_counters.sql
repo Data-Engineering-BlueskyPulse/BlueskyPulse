@@ -1,4 +1,4 @@
--- Optional ingestion-time audit rows. Writers control whether these tables receive data.
+-- Ingestion-time audit rows populated by the optional counter materialized views.
 CREATE TABLE IF NOT EXISTS post_changes_check_counter
 (
     record_uri String,

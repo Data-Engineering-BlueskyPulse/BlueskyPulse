@@ -145,6 +145,7 @@ def test_tracked_silver_bronze_and_minute_hour_rollups(tmp_path, monkeypatch, ru
             "value", F.lit(bytearray(json.dumps(value).encode()))
         ).withColumn("offset", F.lit(5).cast("long"))
         disabled = settings.model_copy(update={"clickhouse_check_counters_enabled": False})
+        client.set_check_counters_enabled(False)
         assert prepare_run(disabled, resume=True) == run
         process_batch(next_records, 1, disabled, run, runtime)
         assert int(client.execute("SELECT count() FROM post_changes")) == 6

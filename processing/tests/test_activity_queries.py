@@ -53,7 +53,7 @@ def test_activity_queries_all_language_hashtag_topic(monkeypatch):
             operation="create", interaction_type=kind, actor_did="did:plc:actor", subject_uri=target["record_uri"],
             event_time=time, subject_author_did=target["author_did"], subject_created_at=target["post_created_at"],
             subject_text=target["text_raw"], subject_lang=target["lang"], subject_hashtags=target["hashtags"],
-            subject_topic_ids=target["topic_ids"]))
+            subject_topic_ids=target["topic_ids"], ingest_time="2026-11-16T03:05:00.654321Z"))
 
     def select(query, **params):
         return [json.loads(line) for line in client.execute(query + " FORMAT JSONEachRow", **params).splitlines()]

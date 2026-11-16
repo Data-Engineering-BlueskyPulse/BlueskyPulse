@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 4.1.0
+**Phiên bản:** 4.2.1
 
 **Ngày cập nhật:** 2026-11-16
 
@@ -29,6 +29,8 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 4.2.1 | 2026-11-16 | Nhóm BlueskyPulse | Đổi khóa interaction_changes thành (event_time, subject_uri, interaction_type). |
+| 4.2.0 | 2026-11-16 | Nhóm BlueskyPulse | Normalized lưu ingest_time; counter qua MV ATTACH/DETACH runtime, không writer riêng hoặc WHERE. |
 | 4.1.0 | 2026-11-16 | Nhóm BlueskyPulse | Đổi khóa post/watchlist, thêm ba bảng counter ingestion tùy chọn và đối chiếu query backend. |
 | 4.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Giữ tám sơ đồ phục vụ; đồng bộ nguồn interaction qua Kafka sink, cache eviction và trạng thái triển khai rollup. |
 | 4.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Interaction qua Kafka sink, metadata Hazelcast, hashtag enabled không interval; schema/query giữ nguyên. |
@@ -110,7 +112,7 @@ sequenceDiagram
 
 **Schema bảng chuẩn hóa**
 
-Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark nguồn ghi post/watchlist trực tiếp từ raw micro-batch; interaction qua buffer Python → Kafka kết quả → Spark sink riêng. Chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime 001](../clickhouse/migrations/001_normalized_tables.sql) tạo cả `post_changes`, `interaction_changes` và `post_watchlist_checks`, giữ cửa sổ dedup cho retry insert. Metadata collector/Kafka và giờ xử lý giữ ở Bronze/state nội bộ, không lưu trong ba bảng normalized. Tương tác chỉ nhận đủ metadata qua buffer enrichment và Kafka sink tại [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4); [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql) chỉ tạo rollup watchlist BR2. Database cũ nâng cấp bằng `migrate-clickhouse` theo [hướng dẫn ClickHouse](../clickhouse/README.md#b-khởi-tạo). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup/query BR3 đã có ở D; BR4 đã có ở E; SQL BR5 đã có ở F; BR6 đã có ở G; phần tính toán BR5 ở backend vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
+Silver là dữ liệu chuẩn hóa trong ClickHouse, không phải lớp Parquet trung gian. Spark nguồn ghi post/watchlist trực tiếp từ raw micro-batch; interaction qua buffer Python → Kafka kết quả → Spark sink riêng. Chỉ raw Bronze lưu Parquet. Các DDL dưới đây trình bày field nghiệp vụ; [migration runtime 001](../clickhouse/migrations/001_normalized_tables.sql) tạo cả `post_changes`, `interaction_changes` và `post_watchlist_checks`, giữ cửa sổ dedup cho retry insert. Metadata Kafka và giờ xử lý giữ ở Bronze/state nội bộ; riêng ingest_time collector được lưu trong ba bảng normalized để MV counter đối soát. Tương tác chỉ nhận đủ metadata qua buffer enrichment và Kafka sink tại [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4); [004_watchlist_rollups.sql](../clickhouse/migrations/004_watchlist_rollups.sql) chỉ tạo rollup watchlist BR2. Database cũ nâng cấp bằng `migrate-clickhouse` theo [hướng dẫn ClickHouse](../clickhouse/README.md#b-khởi-tạo). [002_tag_rollups.sql](../clickhouse/migrations/002_tag_rollups.sql) đã triển khai nhánh hashtag BR1; [003_topic_rollups.sql](../clickhouse/migrations/003_topic_rollups.sql) triển khai nhánh topic BR1 từ dictionary post. Rollup/query BR3 đã có ở D; BR4 đã có ở E; SQL BR5 đã có ở F; BR6 đã có ở G; phần tính toán BR5 ở backend vẫn là thiết kế; baseline/cảnh báo BR2 chưa triển khai.
 
 ```sql
 CREATE TABLE post_changes
@@ -124,7 +126,8 @@ CREATE TABLE post_changes
     text_match Nullable(String),
     lang Nullable(String),
     hashtags Array(String),
-    topic_ids Array(String)
+    topic_ids Array(String),
+    ingest_time DateTime64(6, 'UTC')
 )
 ENGINE = MergeTree
 ORDER BY (event_time, record_uri);
@@ -142,17 +145,19 @@ CREATE TABLE interaction_changes
     subject_text String,
     subject_lang LowCardinality(String),
     subject_hashtags Array(String),
-    subject_topic_ids Array(String)
+    subject_topic_ids Array(String),
+    ingest_time DateTime64(6, 'UTC')
 )
 ENGINE = MergeTree
-ORDER BY (source_record_uri, interaction_type, event_time);
+ORDER BY (event_time, subject_uri, interaction_type);
 
 CREATE TABLE post_watchlist_checks
 (
     record_uri String,
     operation LowCardinality(String),
     event_time DateTime64(6, 'UTC'),
-    matches Array(Tuple(watchlist_id String, matched_keywords Array(String)))
+    matches Array(Tuple(watchlist_id String, matched_keywords Array(String))),
+    ingest_time DateTime64(6, 'UTC')
 )
 ENGINE = MergeTree
 ORDER BY (event_time, record_uri);
@@ -199,7 +204,7 @@ Ví dụ P khớp `wl_spark` và `wl_technology`:
 
 MV mở `matches`, mỗi phần tử đóng góp một mention mới cho watchlist tương ứng; không mở tiếp `matched_keywords`. P đóng góp một mention cho từng watchlist. Không rút đóng góp nếu P được sửa hoặc xóa sau đó.
 
-`ORDER BY` là khóa sắp xếp/index: post/watchlist ưu tiên khoảng event_time; interaction ưu tiên URI record nguồn, không phải unique constraint và không tự dedup. Chưa chốt partition, TTL hoặc index phụ. Retention cần giữ đủ dữ liệu để đối soát và xử lý lại khoảng lịch sử được hỗ trợ.
+`ORDER BY` là khóa sắp xếp/index: cả ba bảng ưu tiên khoảng event_time; interaction sắp tiếp theo subject_uri và interaction_type. Khóa không phải unique constraint và không tự dedup; source_record_uri vẫn giữ định danh hoạt động. Chưa chốt partition, TTL hoặc index phụ. Retention cần giữ đủ dữ liệu để đối soát và xử lý lại khoảng lịch sử được hỗ trợ.
 
 **Phạm vi hashtag trong Silver:** `post_changes.hashtags` và `interaction_changes.subject_hashtags` chứa giao của hashtag gốc đã chuẩn hóa với tập `tracked_hashtags.enabled=true` trong snapshot batch nguồn. Không có interval hoặc so sánh event_time với thời điểm bật/tắt. Topic dùng metadata đầy đủ trước lọc. Mảng rỗng không loại cả record. Interaction đến CH qua Kafka enriched và sink riêng; không SQLite/outbox hay archive AppView. Schema/query/MV giữ nguyên; cấu hình thay đổi không tự sửa số liệu đã ghi.
 
@@ -213,7 +218,7 @@ Bộ rule chủ đề và watchlist do nhóm hoặc người dùng tạo, lưu t
 
 ### A.1. Counter theo giờ thu thập, tách khỏi dữ liệu nghiệp vụ
 
-[Migration 008](../clickhouse/migrations/008_check_counters.sql) bổ sung ba bảng `MergeTree` để counter flow tự đếm dữ liệu theo `ingest_time = ingest.ingest_time` từ Kafka, UTC và microsecond. Ba bảng normalized phía trên không thêm field này; rollup BR1–BR6 tiếp tục dùng `event_time`.
+[Migration 008](../clickhouse/migrations/008_check_counters.sql) giữ ba bảng `MergeTree`; [009](../clickhouse/migrations/009_check_counter_views.sql) thêm ba MV projection 1–1 từ normalized, không WHERE hoặc POPULATE. Ba bảng normalized luôn lưu `ingest_time = ingest.ingest_time` từ collector qua Kafka, UTC/microsecond; rollup BR1–BR6 tiếp tục dùng `event_time`.
 
 | Bảng counter | Field giữ lại | ORDER BY |
 |---|---|---|
@@ -221,7 +226,7 @@ Bộ rule chủ đề và watchlist do nhóm hoặc người dùng tạo, lưu t
 | `interaction_changes_check_counter` | `operation`, `source_record_uri`, `interaction_type`, `ingest_time` | `(source_record_uri, interaction_type, ingest_time)` |
 | `post_watchlist_checks_check_counter` | `record_uri`, `ingest_time` | `(ingest_time, record_uri)` |
 
-Các URI dùng `String`, operation/interaction_type dùng `LowCardinality(String)`, ingest_time dùng `DateTime64(6, 'UTC')`. Chưa có partition, TTL hoặc index phụ. Counter được ghi sau normalized khi `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true` (mặc định false), không qua MV. Tắt không xóa counter cũ, bật không backfill các batch đã hoàn tất. Hai lần insert không atomic; counter không chứng nhận độ phủ thu thập hoặc thay timestamp nghiệp vụ. Watchlist counter đếm post khớp ít nhất một watchlist; interaction counter đếm quan hệ, có thể nhiều dòng trên cùng URI nguồn.
+Các URI dùng `String`, operation/interaction_type dùng `LowCardinality(String)`, ingest_time dùng `DateTime64(6, 'UTC')`. Chưa có partition, TTL hoặc index phụ. Writer chỉ ghi normalized; MV ghi counter khi attached. Lệnh `check-counters --enable/--disable` dùng ATTACH TABLE/DETACH TABLE ... PERMANENTLY SYNC, không restart writer. Biến env `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED` mặc định false chỉ chọn trạng thái MV mới; init/migrate lại giữ trạng thái runtime. Tắt giữ dữ liệu cũ, bật không backfill khoảng tắt. MV đồng bộ nhưng không atomic rollback cùng bảng gốc khi lỗi; sink giữ chính sách log/bỏ hiện tại. Counter không chứng nhận coverage hoặc thay timestamp nghiệp vụ. Watchlist đếm post có match; interaction đếm quan hệ, reply/quote có thể cùng URI nguồn. Dòng lịch sử được thêm cột ingest_time có mặc định Unix epoch, không phải giờ collector đã biết.
 
 Xem [cấu hình, retry và giới hạn](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập), [SQL đếm theo cửa sổ ingestion](../clickhouse/queries/check_ingest_counts.sql) và [review query backend](processing_backend_review_vi.md).
 

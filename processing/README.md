@@ -1,6 +1,6 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Ghi chú triển khai Processing
 
-**Phiên bản:** 2.1.0
+**Phiên bản:** 2.2.0
 
 **Ngày cập nhật:** 2026-11-16
 
@@ -92,6 +92,7 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 2.2.0 | 2026-11-16 | Counter chuyển sang MV; thêm ingest_time vào normalized và lệnh ATTACH/DETACH runtime. |
 | 2.1.0 | 2026-11-16 | Nhóm BlueskyPulse | Khóa post/watchlist ưu tiên event_time; thêm counter ingestion bật/tắt qua env và review backend. |
 | 2.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Rà tài liệu theo code; sửa checklist, lệnh khởi tạo/hai stream, ngưỡng timer và giới hạn cache; tách nghiệm thu lịch sử. |
 | 2.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast LRU, nhóm miss RAM, topic enriched và sink riêng; hashtag enabled không interval; retry producer native. |
@@ -836,7 +837,7 @@ Nhóm miss chỉ nằm trong Python driver RAM, tồn tại xuyên micro-batch; 
 
 ### L.3. Kafka kết quả và ClickHouse
 
-Topic mặc định `bsky.enriched.interactions`, một message/interaction, key subject_uri, value `schema_version=1` và `interaction` có đúng cột nghiệp vụ. Không archive response AppView. Post AppView không thành post-create/watchlist.
+Topic mặc định `bsky.enriched.interactions`, một message/interaction, key subject_uri, value `schema_version=1` và `interaction` có cột nghiệp vụ cùng ingest_time collector. Không archive response AppView. Post AppView không thành post-create/watchlist.
 
 Kafka producer dùng `kafka-python` và retry native qua `PROCESSING_KAFKA_PRODUCER_CONFIG` JSON, mặc định `{}` dùng cấu hình thư viện. Có thể đặt `retries`, `retry_backoff_ms`, `delivery_timeout_ms`; không vòng retry ứng dụng. Lỗi cuối cùng log và bỏ.
 
@@ -895,7 +896,7 @@ Các JSON tại `tests/fixtures/br1_br3/` là snapshot đọc thêm của lượ
 
 ### N.1. Rollup và ngữ nghĩa
 
-[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` hiện chạy 001–008, bao gồm BR4 tại 006 và counter tùy chọn tại 008; chạy khi cả hai stream dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
+[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` hiện chạy 001–009, bao gồm BR4 tại 006 và counter tùy chọn tại 008; chạy khi cả hai stream dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
 
 Post-create đóng góp bài mới, URI bài và DID tác giả. Tương tác đóng góp URI/DID của **bài đích**, số tương tác và URI có phản hồi nếu là reply/quote. Không coi bài chỉ biết qua L4 là bài mới. Self-engagement vẫn được tính; tác giả ở đây là tác giả bài có hoạt động, không phải người like/repost. Bucket dùng event_time nguồn, kể cả khi enrichment đến muộn.
 
@@ -950,7 +951,7 @@ Test `test_activity_queries.py` dùng ClickHouse/database riêng và dữ liệu
 
 ### P.1. Rollup và cách đếm
 
-[007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_rollups.sql) tạo `author_topic_minute/hour` cùng ba MV. `init-clickhouse` chạy 001–007; tạo đủ bảng/MV khi cả hai stream dừng trước khi nạp dữ liệu mới. Không tự backfill dữ liệu normalized đã có.
+[007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_rollups.sql) tạo `author_topic_minute/hour` cùng ba MV. `init-clickhouse` chạy 001–009; tạo đủ bảng/MV khi cả hai stream dừng trước khi nạp dữ liệu mới. Không tự backfill dữ liệu normalized đã có.
 
 Post-create đóng góp một bài mới cho mỗi topic của tác giả. Tương tác create đóng góp một lần cho **tác giả bài đích**, dùng `subject_author_did` và `subject_topic_ids`; không phải người like/repost. BR6 loại `actor_did = subject_author_did` ngay ở MV; normalized và BR3/BR4 vẫn giữ/tính self-engagement. Topic rỗng không sinh dòng.
 
@@ -972,10 +973,22 @@ Test ClickHouse BR6 đối chiếu bằng bộ đếm/tập hợp Python độc 
 
 ## Q. Counter đối soát theo thời gian thu thập
 
-Thiết lập `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true` trong `.env` root để ghi thêm vào `post_changes_check_counter`, `interaction_changes_check_counter`, `post_watchlist_checks_check_counter`; mặc định false. Cả stream nguồn và sink cần nhận cùng cấu hình, restart/recreate process khi đổi. `init-clickhouse` tạo đủ bảng ở migration 008; cờ chỉ quyết định có insert counter hay không. Bật/tắt có thể resume checkpoint, không tự bổ sung counter cho batch đã hoàn tất.
+Ba bảng normalized luôn lưu ingest_time UTC/microsecond từ collector. Writer chỉ insert normalized; ba MV ở migration 009 sao chép dòng sang counter, không WHERE hoặc backfill tự động. Rollup nghiệp vụ tiếp tục dùng event_time; interaction_changes có khóa (event_time, subject_uri, interaction_type), post/watchlist giữ (event_time, record_uri).
 
-Ba schema normalized không thêm ingest_time; post/watchlist đổi ORDER BY sang `(event_time, record_uri)`, interaction giữ nguyên. Chuẩn hóa vẫn truyền ingest_time nội bộ và qua Kafka enriched; giờ collector được giữ nguyên khi cache miss/chờ API, không dùng giờ xử lý để bù. Các dòng counter có schema, khóa, ví dụ query và giới hạn ghi một phần tại [ClickHouse/K](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập). Đây là đối soát dòng đã ghi, không phải độ phủ toàn bộ Kafka.
+```bash
+python -m bluesky_processing check-counters --enable
+python -m bluesky_processing check-counters --disable
+python -m bluesky_processing check-counters
+```
 
-Review query và các điểm bàn giao app nằm trong [processing_backend_review_vi.md](../docs/processing_backend_review_vi.md); không sửa code backend trong thay đổi này.
+Lệnh bật dùng ATTACH TABLE, tắt dùng DETACH TABLE ... PERMANENTLY SYNC cho riêng ba MV counter. Không cần restart stream/sink. Tắt giữ dữ liệu và metadata; restart CH vẫn tắt; bật lại không bù insert lúc tắt. Không có switch thì xem từng MV. Trạng thái chung cho database, không riêng process. Cần mốc chuyển đồng nhất thì dừng/drain writer; không đổi trạng thái giữa batch đang retry.
+
+PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=false chỉ là mặc định khi init/migrate tạo MV mới; chạy lại giữ lựa chọn runtime. Với database cũ, dừng writers rồi chạy migrate-clickhouse để thêm ingest_time và cài MV trước khi dùng writer mới; cột lịch sử có Unix epoch vì không biết giờ collector cũ. Message enriched cũ thiếu ingest_time bị log/bỏ; không lấy giờ xử lý thay thế. Cần xử lý backlog định dạng cũ hoặc replay từ nguồn còn timestamp.
+
+Sink giữ chính sách lỗi insert/MV log/bỏ và tiến checkpoint; không thêm retry. MV đồng bộ không bảo đảm transaction chung khi lỗi. Counter là đối soát đầu ra; cần Kafka/Bronze để kiểm chứng mất dữ liệu đầu vào. Chi tiết tại [ClickHouse/K](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập). Review query backend tại [processing_backend_review_vi.md](../docs/processing_backend_review_vi.md).
+
+**Kiểm chứng MV 2026-11-16:** suite processing Linux đạt **193 passed, 1 deselected**, không skip; loại hai test pipeline_live khỏi lượt chạy và deselect audit script không có trong runtime image. ClickHouse 26.8.36.3/PostgreSQL riêng, Spark thật; đã test projection từng dòng cả ba cặp bảng, retry, migration và init lặp. Kiểm tra riêng restart CH xác nhận ba MV vẫn detached, CLI bật/tắt/bật lại đúng và không backfill. Dùng source mount chỉ đọc; bổ sung kafka-python đúng phiên bản pin vào thư mục tạm container, không đổi dependency repo. Chưa chạy lại Kafka end-to-end, backend/API/UI hoặc benchmark khóa.
+
+Các kết quả dưới đây là nghiệm thu lịch sử trước thay đổi MV, không đại diện kết quả chạy lại phiên bản này.
 
 **Kiểm chứng 2026-11-16:** full suite processing chạy trong container Linux bằng image runtime sẵn có và source mới đạt **183 passed, 0 failed, 0 skipped** trong 130,74 giây. Sau khi bổ sung SQL counter và trường hợp một post khớp hai watchlist, chạy lại hai biến thể Kafka pipeline counter tắt/bật đạt **2 passed** trong 58,45 giây. Bao gồm schema/khóa mới, UTC microsecond qua cache hit/miss, counter theo giờ collector, retry token và bật/tắt khi resume; dữ liệu/topic/database riêng, AppView HTTP fixture. Chưa build lại image, chạy collector live, public AppView, Java backend/API/UI hoặc benchmark.

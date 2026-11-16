@@ -120,7 +120,7 @@ def test_kafka_cache_hydration_and_separate_clickhouse_consumer(tmp_path, monkey
         for table, count in (("post_changes", 1), ("post_watchlist_checks", 1), ("interaction_changes", 4)):
             assert int(client.execute(f"SELECT count() FROM {table}_check_counter")) == (
                 count if counters_enabled else 0)
-            assert "ingest_time" not in client.execute(f"DESCRIBE TABLE {table}")
+            assert "ingest_time" in client.execute(f"DESCRIBE TABLE {table}")
             if counters_enabled:
                 assert int(client.execute(f"SELECT count() FROM {table}_check_counter "
                     "WHERE ingest_time >= '2026-11-11 03:05:00' AND ingest_time < '2026-11-11 03:06:00'")) == count

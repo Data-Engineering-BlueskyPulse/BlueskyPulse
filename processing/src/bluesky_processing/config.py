@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     clickhouse_password: SecretStr = Field(default="", validation_alias="CLICKHOUSE_PASSWORD")
     clickhouse_timeout_seconds: int = Field(default=30, gt=0)
     clickhouse_batch_rows: int = Field(default=1000, gt=0)
+    # Initial state for newly installed counter views; runtime state lives in ClickHouse.
     clickhouse_check_counters_enabled: bool = False
 
     appview_url: AnyHttpUrl = "https://public.api.bsky.app"
