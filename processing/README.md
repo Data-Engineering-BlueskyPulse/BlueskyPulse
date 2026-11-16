@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Ghi chú triển khai Processing
 
-**Phiên bản:** 2.0.1
+**Phiên bản:** 2.1.0
 
-**Ngày cập nhật:** 2026-11-10
+**Ngày cập nhật:** 2026-11-16
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -86,11 +86,13 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
 - [N. Hoạt động theo ngôn ngữ BR4](#n-hoạt-động-theo-ngôn-ngữ-br4)
 - [O. SQL dữ liệu hoạt động BR5](#o-sql-dữ-liệu-hoạt-động-br5)
 - [P. Tác giả và topic BR6](#p-tác-giả-và-topic-br6)
+- [Q. Counter đối soát theo thời gian thu thập](#q-counter-đối-soát-theo-thời-gian-thu-thập)
 
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 2.1.0 | 2026-11-16 | Nhóm BlueskyPulse | Khóa post/watchlist ưu tiên event_time; thêm counter ingestion bật/tắt qua env và review backend. |
 | 2.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Rà tài liệu theo code; sửa checklist, lệnh khởi tạo/hai stream, ngưỡng timer và giới hạn cache; tách nghiệm thu lịch sử. |
 | 2.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast LRU, nhóm miss RAM, topic enriched và sink riêng; hashtag enabled không interval; retry producer native. |
 | 1.26.0 | 2026-11-03 | Nhóm BlueskyPulse | Rollup tác giả–topic BR6 phút/giờ, loại self-engagement, distinct người tương tác và SQL xếp hạng/diễn biến giờ. |
@@ -893,7 +895,7 @@ Các JSON tại `tests/fixtures/br1_br3/` là snapshot đọc thêm của lượ
 
 ### N.1. Rollup và ngữ nghĩa
 
-[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` hiện chạy 001–007, bao gồm BR4 tại 006; chạy khi cả hai stream dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
+[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` hiện chạy 001–008, bao gồm BR4 tại 006 và counter tùy chọn tại 008; chạy khi cả hai stream dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
 
 Post-create đóng góp bài mới, URI bài và DID tác giả. Tương tác đóng góp URI/DID của **bài đích**, số tương tác và URI có phản hồi nếu là reply/quote. Không coi bài chỉ biết qua L4 là bài mới. Self-engagement vẫn được tính; tác giả ở đây là tác giả bài có hoạt động, không phải người like/repost. Bucket dùng event_time nguồn, kể cả khi enrichment đến muộn.
 
@@ -966,3 +968,14 @@ Query xếp hạng nhận topic_id, date_from/date_to UTC `[from,to)` căn phút
 ### P.3. Kiểm chứng
 
 Test ClickHouse BR6 đối chiếu bằng bộ đếm/tập hợp Python độc lập: đủ bốn loại tương tác, self ở nhiều tác giả, người tương tác lặp qua phút/giờ, nhiều bài cùng tác giả, nhiều topic/topic rỗng, tác giả chỉ có bài mới hoặc chỉ có tương tác trong cửa sổ, late event, biên thời gian, ba cách xếp hạng, đồng điểm, Top N, init lặp, retry và merge state. Đồng thời kiểm tra BR3 vẫn giữ toàn bộ tương tác. Kịch bản Kafka ngày 2026-11-03 từng đối soát hai bảng BR6 trong flow cũ; luồng Kafka mới kiểm tra ở L.5, còn BR6 có test storage/query riêng trong suite mới. Storage BR6 chạy riêng đạt **1 passed**; full suite runtime ngày 2026-11-03 đạt **123 passed, 1 deselected, 0 skipped** trong **119.91 giây**. Loại audit script `invalid_spark_archive` ngoài runtime image như trước. Log `/tmp/blueskypulse-br6-suite.log`, báo cáo JUnit `/tmp/blueskypulse-br6-suite.xml`. Compose config hợp lệ; `processing/data/` vẫn trống. Chưa chạy collector live, backfill, API/UI hoặc benchmark.
+
+
+## Q. Counter đối soát theo thời gian thu thập
+
+Thiết lập `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true` trong `.env` root để ghi thêm vào `post_changes_check_counter`, `interaction_changes_check_counter`, `post_watchlist_checks_check_counter`; mặc định false. Cả stream nguồn và sink cần nhận cùng cấu hình, restart/recreate process khi đổi. `init-clickhouse` tạo đủ bảng ở migration 008; cờ chỉ quyết định có insert counter hay không. Bật/tắt có thể resume checkpoint, không tự bổ sung counter cho batch đã hoàn tất.
+
+Ba schema normalized không thêm ingest_time; post/watchlist đổi ORDER BY sang `(event_time, record_uri)`, interaction giữ nguyên. Chuẩn hóa vẫn truyền ingest_time nội bộ và qua Kafka enriched; giờ collector được giữ nguyên khi cache miss/chờ API, không dùng giờ xử lý để bù. Các dòng counter có schema, khóa, ví dụ query và giới hạn ghi một phần tại [ClickHouse/K](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập). Đây là đối soát dòng đã ghi, không phải độ phủ toàn bộ Kafka.
+
+Review query và các điểm bàn giao app nằm trong [processing_backend_review_vi.md](../docs/processing_backend_review_vi.md); không sửa code backend trong thay đổi này.
+
+**Kiểm chứng 2026-11-16:** full suite processing chạy trong container Linux bằng image runtime sẵn có và source mới đạt **183 passed, 0 failed, 0 skipped** trong 130,74 giây. Sau khi bổ sung SQL counter và trường hợp một post khớp hai watchlist, chạy lại hai biến thể Kafka pipeline counter tắt/bật đạt **2 passed** trong 58,45 giây. Bao gồm schema/khóa mới, UTC microsecond qua cache hit/miss, counter theo giờ collector, retry token và bật/tắt khi resume; dữ liệu/topic/database riêng, AppView HTTP fixture. Chưa build lại image, chạy collector live, public AppView, Java backend/API/UI hoặc benchmark.

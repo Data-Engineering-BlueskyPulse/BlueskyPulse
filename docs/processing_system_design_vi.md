@@ -1,7 +1,7 @@
 # Tài Liệu Thiết Kế Hệ Thống BlueskyPulse Processing
 
-**Phiên bản:** 2.0.1
-**Ngày cập nhật:** 2026-11-10
+**Phiên bản:** 2.1.0
+**Ngày cập nhật:** 2026-11-16
 **Tác giả:** Nhóm BlueskyPulse
 
 Tài liệu mô tả kiến trúc, luồng xử lý, dữ liệu và module của processing theo triển khai hiện tại. Stream nguồn lưu raw Kafka vào Bronze và ghi post/watchlist vào ClickHouse. Enrichment dùng Hazelcast/RAM để publish interaction đủ metadata lên Kafka kết quả; Spark sink riêng ghi interaction vào ClickHouse. Các phần dưới trình bày thiết kế hệ thống, không bao gồm hướng dẫn triển khai hoặc quy trình phát triển.
@@ -38,6 +38,7 @@ Tài liệu mô tả kiến trúc, luồng xử lý, dữ liệu và module củ
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 2.1.0 | 2026-11-16 | Nhóm BlueskyPulse | Khóa post/watchlist ưu tiên event_time; counter tùy chọn theo giờ collector và bàn giao review backend. |
 | 2.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Đối chiếu lại mã nguồn; khôi phục sơ đồ micro-batch, insert/MV và phụ thuộc module; làm rõ timer, cache và chính sách lỗi hai stream. |
 | 2.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast LRU, buffer RAM và Kafka enrichment; hashtag theo danh sách hiện tại; bỏ SQLite và raw AppView. |
 | 1.0.0 | 2026-11-03 | Nhóm BlueskyPulse | Thiết kế processing create-only, enrichment, trạng thái bền, normalized và rollup/query BR1–BR6 theo mã nguồn hiện tại. |
@@ -638,11 +639,17 @@ Ba bảng được định nghĩa tại [001_normalized_tables.sql](../clickhous
 
 | Bảng | ORDER BY |
 |---|---|
-| post_changes | `(record_uri,event_time)` |
-| post_watchlist_checks | `(record_uri,event_time)` |
+| post_changes | `(event_time,record_uri)` |
+| post_watchlist_checks | `(event_time,record_uri)` |
 | interaction_changes | `(source_record_uri,interaction_type,event_time)` |
 
 ORDER BY là khóa sắp xếp phục vụ lưu/đọc dữ liệu, không phải unique constraint theo URI. Các bảng normalized hiện không khai báo partition, TTL hoặc skip index phụ. Không lưu metadata Kafka/collector và giờ xử lý vào ba schema này; dữ liệu truy vết nằm ở Bronze và state nội bộ. Writer giữ tọa độ Kafka trong DataFrame nguồn hoặc DataFrame sink để ổn định thứ tự chunk; không có pending SQLite.
+
+#### D.4.6. Counter ingestion tùy chọn
+
+Ba bảng `post_changes_check_counter`, `interaction_changes_check_counter` và `post_watchlist_checks_check_counter` giữ URI và `ingest_time` từ envelope Kafka; post/interaction còn giữ operation, interaction giữ thêm interaction_type. Không thêm cột vào normalized hoặc đổi rollup nghiệp vụ. Writer ghi counter sau normalized theo từng chunk khi `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true`, mặc định false; init tạo bảng kể cả khi tắt. Post/watchlist counter ưu tiên ingest_time trong khóa; interaction counter giữ source_record_uri, interaction_type rồi ingest_time.
+
+Hai insert độc lập và dùng token riêng; source có thể resume/retry batch khi counter lỗi, sink interaction log lỗi counter và giữ kết quả normalized đã ghi theo chính sách demo. Cờ có thể đổi khi restart và resume checkpoint; không tự backfill batch đã xong. Counter không thay nguồn coverage và không đếm input bị bỏ trước khi ghi. Xem [ClickHouse/K](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập) và [review backend](processing_backend_review_vi.md).
 
 ### D.5. Dữ liệu trạng thái và checkpoint
 

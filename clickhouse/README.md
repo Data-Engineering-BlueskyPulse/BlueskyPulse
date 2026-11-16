@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — ClickHouse runtime
 
-**Phiên bản:** 2.0.1
+**Phiên bản:** 2.1.0
 
-**Ngày cập nhật:** 2026-11-10
+**Ngày cập nhật:** 2026-11-16
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -19,11 +19,13 @@
 - [H. Thống kê ngôn ngữ BR4](#h-thống-kê-ngôn-ngữ-br4)
 - [I. SQL dữ liệu hoạt động BR5](#i-sql-dữ-liệu-hoạt-động-br5)
 - [J. Tác giả và topic BR6](#j-tác-giả-và-topic-br6)
+- [K. Counter đối soát theo giờ thu thập](#k-counter-đối-soát-theo-giờ-thu-thập)
 
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
+| 2.1.0 | 2026-11-16 | Đổi khóa post/watchlist sang event_time trước; thêm ba counter ingestion bật/tắt qua env, migration 008. |
 | 2.0.1 | 2026-11-10 | Đồng bộ hai đường ghi CH, hashtag enabled theo snapshot batch và giới hạn lỗi sink; schema/MV không đổi. |
 | 1.9.0 | 2026-11-03 | Migration 007 thêm hai bảng/ba MV BR6, distinct người tương tác và SQL xếp hạng/diễn biến; loại self riêng BR6. |
 | 1.8.0 | 2026-11-03 | Bốn query BR5 dùng lại rollup, kiểm chứng grain giờ/phút; không thêm bảng/MV, tính heatmap/xếp hạng để backend. |
@@ -38,13 +40,13 @@
 
 ## A. Schema hiện tại
 
-[001_normalized_tables.sql](migrations/001_normalized_tables.sql) tạo ba bảng normalized thấp nhất: `post_changes`, `interaction_changes` và `post_watchlist_checks`. Các file `002–007` chỉ tạo rollup/materialized view. Schema normalized chỉ giữ field nghiệp vụ theo [thiết kế phục vụ](../docs/04_serving_vi.md); metadata collector/Kafka và giờ xử lý nằm trong Bronze hoặc state nội bộ. Các mốc thời gian dùng `DateTime64(6, 'UTC')`, giữ microsecond. `post_changes` có khóa sắp xếp `(record_uri, event_time)`; không đổi kiểu field nghiệp vụ, khóa hoặc cửa sổ dedup.
+[001_normalized_tables.sql](migrations/001_normalized_tables.sql) tạo ba bảng normalized thấp nhất: `post_changes`, `interaction_changes` và `post_watchlist_checks`. Các file `002–007` chỉ tạo rollup/materialized view. Schema normalized chỉ giữ field nghiệp vụ theo [thiết kế phục vụ](../docs/04_serving_vi.md); metadata collector/Kafka và giờ xử lý nằm trong Bronze hoặc state nội bộ. Các mốc thời gian dùng `DateTime64(6, 'UTC')`, giữ microsecond. `post_changes` và `post_watchlist_checks` có khóa sắp xếp `(event_time, record_uri)`; `interaction_changes` giữ `(source_record_uri, interaction_type, event_time)`. Kiểu field nghiệp vụ và cửa sổ dedup giữ nguyên.
 
 Spark nguồn chuẩn hóa raw micro-batch rồi insert post/watchlist; buffer Python publish interaction đã enrich lên Kafka để Spark sink riêng ghi CH. Cả hai đường ghi dùng synchronous `JSONEachRow`; không đọc/ghi Silver Parquet. `non_replicated_deduplication_window=10000` cho phép nhận diện lại token của run/batch/chunk khi retry; không phải unique constraint hay dedup sự kiện nghiệp vụ vô hạn. `002_tag_rollups.sql` thêm `tag_minute/hour` và hai MV BR1. Rollup `tag_minute/hour` cũng giữ cửa sổ dedup 10000; writer bật dedup MV để retry không tăng state. Nhánh topic BR1 đã có tại D; BR2 đã có ở E; interaction_changes đã có ở F; rollup BR3 đã có ở G; BR4 đã có ở H; SQL BR5 đã có ở I; rollup/query BR6 đã có ở J; phần tính toán BR5 phía backend chưa triển khai. `post_changes.hashtags` mới chỉ giữ hashtag theo dõi đã lọc trong processing, không phải toàn bộ nhãn nguồn; Bronze vẫn giữ nguyên. Chỉ tạo MV không tự tổng hợp Silver đã tồn tại trước đó.
 
 ## B. Khởi tạo
 
-Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized cùng rollup BR1–BR4/BR6 ở 001–007 sau khi ClickHouse healthy (BR5 dùng lại rollup, không thêm migration):
+Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized, rollup BR1–BR4/BR6 ở 001–007 và ba bảng counter ở 008 sau khi ClickHouse healthy (BR5 dùng lại rollup, không thêm migration):
 
 ```powershell
 docker compose --env-file .env -f infra/docker-compose.yml up -d clickhouse processing
@@ -85,7 +87,7 @@ ORDER BY tag, bucket_time;
 
 [003_topic_rollups.sql](migrations/003_topic_rollups.sql) tạo topic_minute/hour bằng AggregatingMergeTree theo `(topic_id,bucket_time)`, partition ngày UTC, chưa có TTL/index phụ. mv_topic_minute mở topic_ids của post-create; mv_topic_hour gộp state phút lên giờ. Cả hai bảng giữ cửa sổ dedup 10000 để hỗ trợ retry cùng token của writer, không phải dedup nghiệp vụ cross-run.
 
-Topic được processing gắn từ dictionary/text/hashtag đầy đủ trước khi lọc hashtag Silver; MV không đọc PostgreSQL hoặc tự khớp lại nội dung. Một post thuộc nhiều topic đóng góp cho từng topic; không cộng các topic để suy tổng toàn tập. Mảng topic rỗng không tạo dòng rollup và không làm mất post Silver. init-clickhouse chạy 001–007 theo thứ tự, không tự tính lại lịch sử hoặc sửa bảng cũ có schema khác.
+Topic được processing gắn từ dictionary/text/hashtag đầy đủ trước khi lọc hashtag Silver; MV không đọc PostgreSQL hoặc tự khớp lại nội dung. Một post thuộc nhiều topic đóng góp cho từng topic; không cộng các topic để suy tổng toàn tập. Mảng topic rỗng không tạo dòng rollup và không làm mất post Silver. init-clickhouse chạy 001–008 theo thứ tự, không tự tính lại lịch sử hoặc sửa bảng cũ có schema khác.
 
 ```sql
 SELECT topic_id, bucket_time, sumMerge(post_count_state) AS new_posts
@@ -215,3 +217,30 @@ Partition ngày UTC, ORDER BY `(bucket_time,topic_id,author_did)` phục vụ me
 Nhánh tương tác lọc operation=create và actor_did khác subject_author_did. Đây là loại self riêng BR6; không xóa self khỏi Silver hoặc thay BR3/BR4. Topic rỗng không sinh dòng, nhiều topic đóng góp riêng từng nhãn. Luôn sumMerge/uniqExactMerge trên cả cửa sổ; không cộng distinct từng bucket.
 
 SQL Top tác giả theo [tương tác](queries/br6_top_authors_by_interactions.sql), [bài mới](queries/br6_top_authors_by_posts.sql), [người tương tác](queries/br6_top_authors_by_engagers.sql); [diễn biến giờ](queries/br6_author_hourly.sql). Tham số và kiểm chứng ở [processing/P](../processing/README.md#p-tác-giả-và-topic-br6). API/UI, metadata hồ sơ hiển thị và chỉ số trung bình mỗi bài chưa triển khai; không suy trung bình từ interaction_count/new_post_count.
+
+
+## K. Counter đối soát theo giờ thu thập
+
+[Migration 008](migrations/008_check_counters.sql) tạo ba bảng counter độc lập. `init-clickhouse` luôn tạo bảng; writer chỉ ghi khi bật cấu hình sau trong `.env` root:
+
+```dotenv
+PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true
+```
+
+Mặc định `false`. Cấu hình áp dụng cho cả stream nguồn và interaction sink; cần khởi động lại process hoặc recreate các container processing khi đổi env. Tắt không xóa dữ liệu counter đã có, bật không tự bổ sung các batch đã hoàn tất khi tắt. Có thể resume checkpoint khi đổi cờ. Không thêm `ingest_time` vào ba bảng normalized.
+
+| Bảng | Các cột | ORDER BY |
+|---|---|---|
+| `post_changes_check_counter` | `record_uri String`, `operation LowCardinality(String)`, `ingest_time DateTime64(6, 'UTC')` | `(ingest_time, record_uri)` |
+| `interaction_changes_check_counter` | `source_record_uri String`, `operation LowCardinality(String)`, `interaction_type LowCardinality(String)`, `ingest_time DateTime64(6, 'UTC')` | `(source_record_uri, interaction_type, ingest_time)` |
+| `post_watchlist_checks_check_counter` | `record_uri String`, `ingest_time DateTime64(6, 'UTC')` | `(ingest_time, record_uri)` |
+
+Cả ba dùng `MergeTree`, giữ cửa sổ dedup 10000; chưa khai báo partition, TTL hoặc skip index phụ. Khóa interaction giữ thứ tự tương ứng bảng normalized theo yêu cầu; query chỉ lọc `ingest_time` không có lợi thế tiền tố khóa như hai bảng còn lại. Không có MV nối counter với rollup nghiệp vụ.
+
+`ingest_time` lấy từ `ingest.ingest_time` trong Kafka raw, chuẩn hóa UTC và giữ microsecond qua Spark, buffer, Kafka enriched và sink. Đây là giờ collector tạo envelope, không phải giờ ghi ClickHouse. Counter interaction giữ giờ của hoạt động nguồn, không dùng giờ bài đích hoặc giờ enrichment. Sink vẫn đọc được Kafka enriched cũ thiếu field khi counter tắt; khi bật, message thiếu timestamp bị log/bỏ theo chính sách malformed input, không tự lấy giờ hiện tại bù vào.
+
+Writer ghi normalized trước, rồi ghi counter của đúng các dòng trong chunk đó. Chunk và token của normalized giữ nguyên; counter dùng token thêm hậu tố `:counter`. Retry cùng run/batch/chunk được dedup trong cửa sổ hiện tại; cross-run/replay chưa có dedup nghiệp vụ. Hai lần insert độc lập, không có transaction chung: normalized có thể đã ghi dù counter thất bại hoặc process dừng giữa hai bước. Lỗi counter ở stream nguồn làm batch thất bại để resume/retry; sink interaction log lỗi counter, vẫn ghi nhận normalized thành công và tiến checkpoint theo chính sách demo, không tự replay counter. Số counter vì vậy là căn cứ đối soát, không phải cam kết khớp tuyệt đối khi có lỗi một phần.
+
+[Query đối soát](queries/check_ingest_counts.sql) đếm dòng và distinct hoạt động trong `[from,to)` theo giờ thu thập. Watchlist counter đếm post có ít nhất một match, không đếm số watchlist khớp. Một post có cả reply/quote tạo hai hoạt động interaction; distinct dùng tuple `(source_record_uri, interaction_type)`. Counter chỉ đếm dữ liệu tới bước ghi, không đếm input bị bỏ trước đó. Counter flow cần tự biết thời gian bật/tắt, bộ lọc và đợi backlog/enrichment/sink hoàn tất trước khi so với input Kafka; không suy coverage đầy đủ từ min/max hoặc số dòng khác 0.
+
+Thiết kế khóa mới áp dụng khi tạo database mới. `CREATE TABLE IF NOT EXISTS` và upgrade bỏ metadata cũ không đổi khóa bảng đã tồn tại; chưa thêm migration đổi khóa cho dữ liệu triển khai cũ.

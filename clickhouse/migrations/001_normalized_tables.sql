@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS post_changes
     topic_ids Array(String)
 )
 ENGINE = MergeTree
-ORDER BY (record_uri, event_time)
+ORDER BY (event_time, record_uri)
 SETTINGS non_replicated_deduplication_window = 10000;
 
 -- Complete target metadata is attached before this table receives an interaction.
@@ -45,5 +45,5 @@ CREATE TABLE IF NOT EXISTS post_watchlist_checks
     matches Array(Tuple(watchlist_id String, matched_keywords Array(String)))
 )
 ENGINE = MergeTree
-ORDER BY (record_uri, event_time)
+ORDER BY (event_time, record_uri)
 SETTINGS non_replicated_deduplication_window = 10000;

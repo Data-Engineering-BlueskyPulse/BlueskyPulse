@@ -38,7 +38,7 @@ def test_tracked_silver_bronze_and_minute_hour_rollups(tmp_path, monkeypatch, ru
             clickhouse_url=base.clickhouse_url, clickhouse_user=base.clickhouse_user,
             clickhouse_password=base.clickhouse_password, clickhouse_database=database,
             data_dir=tmp_path / "data", checkpoint_dir=tmp_path / "checkpoints",
-            cache_dir=tmp_path / "cache", clickhouse_batch_rows=2)
+            cache_dir=tmp_path / "cache", clickhouse_batch_rows=2, clickhouse_check_counters_enabled=True)
         client = ClickHouseClient(settings)
         monkeypatch.setattr(cli, "Settings", lambda: settings)
         for command in ["init-postgres", "init-clickhouse", "init-clickhouse"]:
@@ -128,6 +128,10 @@ def test_tracked_silver_bronze_and_minute_hour_rollups(tmp_path, monkeypatch, ru
         store.set_enabled("kafka", False)
         process_batch(records, 0, settings, run, runtime)
         assert int(client.execute("SELECT count() FROM post_changes")) == 5
+        assert int(client.execute("SELECT count() FROM post_changes_check_counter")) == 5
+        assert int(client.execute("SELECT count() FROM post_watchlist_checks_check_counter")) == 5
+        assert client.execute("SELECT DISTINCT toString(ingest_time) FROM post_changes_check_counter").strip() == (
+            "2026-01-01 00:00:00.000000")
         assert rollup("tag_minute") == expected_minute
         assert rollup("tag_hour") == expected_hour
         assert snapshot_for_batch(store, run.checkpoint, 0) == saved
@@ -140,8 +144,11 @@ def test_tracked_silver_bronze_and_minute_hour_rollups(tmp_path, monkeypatch, ru
         next_records = records.where("offset = 4").withColumn(
             "value", F.lit(bytearray(json.dumps(value).encode()))
         ).withColumn("offset", F.lit(5).cast("long"))
-        process_batch(next_records, 1, settings, run, runtime)
+        disabled = settings.model_copy(update={"clickhouse_check_counters_enabled": False})
+        assert prepare_run(disabled, resume=True) == run
+        process_batch(next_records, 1, disabled, run, runtime)
         assert int(client.execute("SELECT count() FROM post_changes")) == 6
+        assert int(client.execute("SELECT count() FROM post_changes_check_counter")) == 5
         assert client.execute("SELECT hashtags FROM post_changes WHERE record_uri = "
                               "'at://did:plc:tags/app.bsky.feed.post/new-disabled' FORMAT JSONEachRow").strip() == '{"hashtags":[]}'
         assert rollup("tag_minute") == expected_minute

@@ -4,13 +4,13 @@ import json
 import logging
 from itertools import islice
 
-from bluesky_processing.clickhouse import ClickHouseClient, INTERACTION_COLUMNS
+from bluesky_processing.clickhouse import ClickHouseClient, CounterInsertError, INTERACTION_COLUMNS
 from bluesky_processing.interactions import utc_timestamp
 
 log = logging.getLogger(__name__)
 
 
-def decode_interaction(value) -> dict:
+def decode_interaction(value, *, require_ingest_time: bool = False) -> dict:
     message = json.loads(value)
     if message.get("schema_version") != 1:
         raise ValueError("Unsupported enriched message version")
@@ -26,6 +26,11 @@ def decode_interaction(value) -> dict:
         raise ValueError("Unsupported interaction activity")
     result["event_time"] = utc_timestamp(result["event_time"])
     result["subject_created_at"] = utc_timestamp(result["subject_created_at"])
+    ingest_time = row.get("ingest_time")
+    if ingest_time is not None:
+        result["ingest_time"] = utc_timestamp(ingest_time)
+    elif require_ingest_time:
+        raise ValueError("Counter rows require the collector ingest_time")
     return result
 
 
@@ -40,7 +45,8 @@ def insert_interaction_batch(records, batch_id, settings, run, *, client=None, h
         malformed = 0
         for record in chunk:
             try:
-                rows.append(decode_interaction(bytes(record.value)))
+                rows.append(decode_interaction(
+                    bytes(record.value), require_ingest_time=settings.clickhouse_check_counters_enabled))
             except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
                 log.warning("Malformed enriched Kafka message dropped in batch %s", batch_id)
                 malformed += 1
@@ -50,6 +56,10 @@ def insert_interaction_batch(records, batch_id, settings, run, *, client=None, h
             try:
                 client.insert_interaction_rows(rows, f"{run.run_id}:{batch_id}:{chunk_id}")
                 stored += len(rows)
+            except CounterInsertError:
+                stored += len(rows)
+                log.exception("Counter insert failed for %d stored interactions in batch %s; no automatic replay",
+                              len(rows), batch_id)
             except RuntimeError:
                 # urllib has no native retry policy; do not rethrow into foreachBatch.
                 log.exception("ClickHouse insert failed; dropped %d interactions in batch %s", len(rows), batch_id)

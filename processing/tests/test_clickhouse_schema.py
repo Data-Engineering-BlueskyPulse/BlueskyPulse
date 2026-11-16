@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from bluesky_processing.clickhouse import ClickHouseClient, INTERACTION_COLUMNS, POST_COLUMNS
+from bluesky_processing.clickhouse import CHECK_COUNTER_COLUMNS, ClickHouseClient, INTERACTION_COLUMNS, POST_COLUMNS
 from bluesky_processing.config import Settings
 
 pytestmark = pytest.mark.skipif(
@@ -61,6 +61,16 @@ def test_upgrade_preserves_business_rows_rollups_and_insert_retry(monkeypatch):
         assert columns("post_changes") == list(POST_COLUMNS)
         assert columns("interaction_changes") == list(INTERACTION_COLUMNS)
         assert columns("post_watchlist_checks") == ["record_uri", "operation", "event_time", "matches"]
+        for table, fields in CHECK_COUNTER_COLUMNS.items():
+            assert columns(f"{table}_check_counter") == list(fields)
+        sorting_keys = {row["name"]: row["sorting_key"] for row in map(json.loads, client.execute(
+            f"SELECT name, sorting_key FROM system.tables WHERE database = '{database}' FORMAT JSONEachRow").splitlines())}
+        assert sorting_keys["post_changes"] == "event_time, record_uri"
+        assert sorting_keys["post_watchlist_checks"] == "event_time, record_uri"
+        assert sorting_keys["interaction_changes"] == "source_record_uri, interaction_type, event_time"
+        assert sorting_keys["post_changes_check_counter"] == "ingest_time, record_uri"
+        assert sorting_keys["post_watchlist_checks_check_counter"] == "ingest_time, record_uri"
+        assert sorting_keys["interaction_changes_check_counter"] == "source_record_uri, interaction_type, ingest_time"
         # Reproduce the old schema without resetting tables, data or materialized views.
         legacy = {"source": "LowCardinality(String)", "ingest_mode": "LowCardinality(String)",
                   "job_id": "Nullable(UInt64)", "source_seq": "UInt64",

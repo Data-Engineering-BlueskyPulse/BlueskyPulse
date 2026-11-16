@@ -18,7 +18,8 @@ def uri(i):
 def activity(i, target=None):
     return dict(source_record_uri=f"at://did:plc:actor/app.bsky.feed.like/{i}", operation="create",
                 interaction_type="like", actor_did="did:plc:actor", subject_uri=target or uri(i),
-                event_time="2026-11-02T03:00:00.123456+00:00")
+                event_time="2026-11-02T03:00:00.123456+00:00",
+                ingest_time="2026-11-10T03:01:00.654321+00:00")
 
 
 def post(target):
@@ -42,6 +43,7 @@ def test_hits_publish_without_buffer_and_keep_full_cache(memory_cache, publisher
     assert len(publisher.rows) == 1
     assert publisher.rows[0]["subject_hashtags"] == ["spark"]
     assert publisher.rows[0]["subject_topic_ids"] == ["tech"]
+    assert publisher.rows[0]["ingest_time"] == activity(0)["ingest_time"]
     assert memory_cache.lookup([uri(0)])[uri(0)]["hashtags"] == ["spark", "untracked"]
     assert not buffer.pending_by_uri and buffer.started_at is None
     buffer.appview.get_posts.assert_not_called()
@@ -56,6 +58,7 @@ def test_25_distinct_uris_flush_and_reset_before_next_arrival(memory_cache, publ
     assert buffer.started_at == 1000.0
     buffer.flush()
     assert len(publisher.rows) == 26 and buffer.started_at is None
+    assert all(row["ingest_time"] == activity(0)["ingest_time"] for row in publisher.rows)
 
 
 def test_1000_interactions_one_uri_flush(memory_cache, publisher):

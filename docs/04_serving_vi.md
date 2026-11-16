@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Bảng chuẩn hóa và MV rollup theo BR
 
-**Phiên bản:** 4.0.1
+**Phiên bản:** 4.1.0
 
-**Ngày cập nhật:** 2026-11-10
+**Ngày cập nhật:** 2026-11-16
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -16,6 +16,7 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 - [Lịch sử thay đổi](#lịch-sử-thay-đổi)
 - [A. Các bảng thấp nhất — Mỗi bảng một loại record chuẩn hóa](#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa)
+  - [A.1. Counter theo giờ thu thập](#a1-counter-theo-giờ-thu-thập-tách-khỏi-dữ-liệu-nghiệp-vụ)
 - [B. BR1 — Đếm post theo tag và topic ở mức phút và giờ](#b-br1--đếm-post-theo-tag-và-topic-ở-mức-phút-và-giờ)
 - [C. BR2 — Tổng hợp mention của watchlist theo phút và giờ](#c-br2--tổng-hợp-mention-của-watchlist-theo-phút-và-giờ)
 - [D. BR3 — Xếp hạng bài theo chủ đề và hashtag](#d-br3--xếp-hạng-bài-theo-chủ-đề-và-hashtag)
@@ -28,6 +29,7 @@ Thiết kế giữ các quyết định hiện tại: chưa lọc chủ đề/wa
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 4.1.0 | 2026-11-16 | Nhóm BlueskyPulse | Đổi khóa post/watchlist, thêm ba bảng counter ingestion tùy chọn và đối chiếu query backend. |
 | 4.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Giữ tám sơ đồ phục vụ; đồng bộ nguồn interaction qua Kafka sink, cache eviction và trạng thái triển khai rollup. |
 | 4.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Interaction qua Kafka sink, metadata Hazelcast, hashtag enabled không interval; schema/query giữ nguyên. |
 | 3.17.0 | 2026-11-03 | Nhóm BlueskyPulse | Triển khai migration 007 BR6, loại self riêng nhánh tác giả, distinct người tương tác, SQL ranking/diễn biến và kiểm thử. |
@@ -125,7 +127,7 @@ CREATE TABLE post_changes
     topic_ids Array(String)
 )
 ENGINE = MergeTree
-ORDER BY (record_uri, event_time);
+ORDER BY (event_time, record_uri);
 
 CREATE TABLE interaction_changes
 (
@@ -153,7 +155,7 @@ CREATE TABLE post_watchlist_checks
     matches Array(Tuple(watchlist_id String, matched_keywords Array(String)))
 )
 ENGINE = MergeTree
-ORDER BY (record_uri, event_time);
+ORDER BY (event_time, record_uri);
 ```
 
 **Nguồn gốc field và cấu hình dùng để tổng hợp**
@@ -197,7 +199,7 @@ Ví dụ P khớp `wl_spark` và `wl_technology`:
 
 MV mở `matches`, mỗi phần tử đóng góp một mention mới cho watchlist tương ứng; không mở tiếp `matched_keywords`. P đóng góp một mention cho từng watchlist. Không rút đóng góp nếu P được sửa hoặc xóa sau đó.
 
-`ORDER BY` là khóa sắp xếp/index để đọc lịch sử cùng đối tượng, không phải unique constraint và không tự dedup. Chưa chốt partition, TTL hoặc index phụ. Retention cần giữ đủ dữ liệu để đối soát và xử lý lại khoảng lịch sử được hỗ trợ.
+`ORDER BY` là khóa sắp xếp/index: post/watchlist ưu tiên khoảng event_time; interaction ưu tiên URI record nguồn, không phải unique constraint và không tự dedup. Chưa chốt partition, TTL hoặc index phụ. Retention cần giữ đủ dữ liệu để đối soát và xử lý lại khoảng lịch sử được hỗ trợ.
 
 **Phạm vi hashtag trong Silver:** `post_changes.hashtags` và `interaction_changes.subject_hashtags` chứa giao của hashtag gốc đã chuẩn hóa với tập `tracked_hashtags.enabled=true` trong snapshot batch nguồn. Không có interval hoặc so sánh event_time với thời điểm bật/tắt. Topic dùng metadata đầy đủ trước lọc. Mảng rỗng không loại cả record. Interaction đến CH qua Kafka enriched và sink riêng; không SQLite/outbox hay archive AppView. Schema/query/MV giữ nguyên; cấu hình thay đổi không tự sửa số liệu đã ghi.
 
@@ -208,6 +210,20 @@ Mỗi phần nêu bảng nguồn thực tế, MV nào đọc bảng đó, bảng
 Khi MV cần thông tin của cả bài và tương tác, việc nối diễn ra trong query xây dựng MV. Các bước chuẩn bị trạng thái có thể được viết thành CTE/SQL dùng lại khi hiện thực; chúng không phải một tầng bảng fact dùng chung bắt buộc trong layout này. Không giả định ClickHouse có thể tự suy ra chủ đề/ngôn ngữ từ URI của like.
 
 Bộ rule chủ đề và watchlist do nhóm hoặc người dùng tạo, lưu trong Database ứng dụng của nhóm; backend/processing đọc bộ cấu hình áp dụng cho đợt xử lý ở 03. Chúng phục vụ phân loại dữ liệu đã thu thập, không lọc bỏ nguồn trước khi lưu. BR1 dùng hashtags và topic_ids đã có trong post_changes; BR3 dùng topic_ids đã gắn trong record chuẩn hóa; BR4 hỗ trợ toàn tập hoặc một topic qua các nguồn riêng tại E; Top hashtag chỉ hỗ trợ toàn tập. Nơi lưu cấu hình là Database ứng dụng; runtime giữ metadata đầy đủ theo URI trong Hazelcast LRU 10.000 entry/member, không TTL; không sửa nhãn đã ghi; sau eviction metadata lấy lại có thể dùng dictionary mới.
+
+### A.1. Counter theo giờ thu thập, tách khỏi dữ liệu nghiệp vụ
+
+[Migration 008](../clickhouse/migrations/008_check_counters.sql) bổ sung ba bảng `MergeTree` để counter flow tự đếm dữ liệu theo `ingest_time = ingest.ingest_time` từ Kafka, UTC và microsecond. Ba bảng normalized phía trên không thêm field này; rollup BR1–BR6 tiếp tục dùng `event_time`.
+
+| Bảng counter | Field giữ lại | ORDER BY |
+|---|---|---|
+| `post_changes_check_counter` | `operation`, `record_uri`, `ingest_time` | `(ingest_time, record_uri)` |
+| `interaction_changes_check_counter` | `operation`, `source_record_uri`, `interaction_type`, `ingest_time` | `(source_record_uri, interaction_type, ingest_time)` |
+| `post_watchlist_checks_check_counter` | `record_uri`, `ingest_time` | `(ingest_time, record_uri)` |
+
+Các URI dùng `String`, operation/interaction_type dùng `LowCardinality(String)`, ingest_time dùng `DateTime64(6, 'UTC')`. Chưa có partition, TTL hoặc index phụ. Counter được ghi sau normalized khi `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true` (mặc định false), không qua MV. Tắt không xóa counter cũ, bật không backfill các batch đã hoàn tất. Hai lần insert không atomic; counter không chứng nhận độ phủ thu thập hoặc thay timestamp nghiệp vụ. Watchlist counter đếm post khớp ít nhất một watchlist; interaction counter đếm quan hệ, có thể nhiều dòng trên cùng URI nguồn.
+
+Xem [cấu hình, retry và giới hạn](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập), [SQL đếm theo cửa sổ ingestion](../clickhouse/queries/check_ingest_counts.sql) và [review query backend](processing_backend_review_vi.md).
 
 ## B. BR1 — Đếm post theo tag và topic ở mức phút và giờ
 
