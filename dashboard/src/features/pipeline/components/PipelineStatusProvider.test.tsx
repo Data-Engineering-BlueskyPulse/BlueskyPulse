@@ -46,7 +46,11 @@ afterEach(() => {
   });
 });
 
-const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const tick = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
 
 it('polls on an interval and stays quiet about the first reading', async () => {
   getPipelineStatus.mockResolvedValue(pipelineStatus('stopped'));
