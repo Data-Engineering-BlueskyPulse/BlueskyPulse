@@ -1,4 +1,4 @@
-% Version 1.4.0, 2026-11-12: Frame schema cells, list tables without BR sections and embed MV SQL.
+% Version 1.4.1, 2026-11-17: Update normalized ClickHouse schemas with ingest_time and current sorting keys.
 \subsection{Xử lý, chuẩn hóa và bổ sung dữ liệu}
 \label{subsec:data-processing}
 
@@ -302,10 +302,11 @@ $\rightarrow$ \texttt{interaction\_changes}}
     \path{lang} & \texttt{Nullable(\allowbreak String)} & Mã ngôn ngữ đã chuẩn hóa. \\ \hline
     \path{hashtags} & \texttt{Array(\allowbreak String)} & Hashtag được giữ theo danh sách đang bật. \\ \hline
     \path{topic_ids} & \texttt{Array(\allowbreak String)} & Danh sách mã chủ đề khớp bài đăng, không lặp. \\ \hline
+    \path{ingest_time} & \texttt{DateTime64(\allowbreak 6,\allowbreak 'UTC')} & Giờ collector tiếp nhận sự kiện, lấy từ Kafka, chuẩn hóa UTC và giữ microsecond để đối soát. \\ \hline
 \end{longtable}
 
 \begin{itemize}
-    \item \textbf{ENGINE:} \texttt{MergeTree}. \textbf{ORDER BY:} \path{(record_uri, event_time)}.
+    \item \textbf{ENGINE:} \texttt{MergeTree}. \textbf{ORDER BY:} \path{(event_time, record_uri)}.
     \item \textbf{PARTITION BY:} Không khai báo. \textbf{GROUP BY:} Không áp dụng ở bảng chi tiết.
     \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
 \end{itemize}
@@ -332,10 +333,11 @@ $\rightarrow$ \texttt{interaction\_changes}}
     \path{subject_lang} & \texttt{LowCardinality(\allowbreak String)} & Ngôn ngữ đã chuẩn hóa của bài đích. \\ \hline
     \path{subject_hashtags} & \texttt{Array(\allowbreak String)} & Hashtag bài đích được giữ theo cấu hình theo dõi. \\ \hline
     \path{subject_topic_ids} & \texttt{Array(\allowbreak String)} & Danh sách chủ đề của bài đích, không lặp. \\ \hline
+    \path{ingest_time} & \texttt{DateTime64(\allowbreak 6,\allowbreak 'UTC')} & Giờ collector tiếp nhận sự kiện, lấy từ Kafka, chuẩn hóa UTC và giữ microsecond để đối soát. \\ \hline
 \end{longtable}
 
 \begin{itemize}
-    \item \textbf{ENGINE:} \texttt{MergeTree}. \textbf{ORDER BY:} \path{(source_record_uri, interaction_type, event_time)}.
+    \item \textbf{ENGINE:} \texttt{MergeTree}. \textbf{ORDER BY:} \path{(event_time, subject_uri, interaction_type)}.
     \item \textbf{PARTITION BY:} Không khai báo. \textbf{GROUP BY:} Không áp dụng ở bảng chi tiết.
     \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
 \end{itemize}
@@ -354,10 +356,11 @@ $\rightarrow$ \texttt{interaction\_changes}}
     \path{operation} & \texttt{LowCardinality(\allowbreak String)} & Loại hoạt động, luôn là \texttt{create} trong phạm vi hiện tại. \\ \hline
     \path{event_time} & \texttt{DateTime64(\allowbreak 6,\allowbreak 'UTC')} & Thời gian tạo hoạt động nguồn, chuẩn hóa UTC và giữ microsecond. \\ \hline
     \path{matches} & \texttt{Array(\allowbreak Tuple(\allowbreak watchlist\_id String,\allowbreak matched\_keywords Array(\allowbreak String)))} & Mảng watchlist khớp, mỗi phần tử chứa mã watchlist và các từ khóa khớp. \\ \hline
+    \path{ingest_time} & \texttt{DateTime64(\allowbreak 6,\allowbreak 'UTC')} & Giờ collector tiếp nhận sự kiện, lấy từ Kafka, chuẩn hóa UTC và giữ microsecond để đối soát. \\ \hline
 \end{longtable}
 
 \begin{itemize}
-    \item \textbf{ENGINE:} \texttt{MergeTree}. \textbf{ORDER BY:} \path{(record_uri, event_time)}.
+    \item \textbf{ENGINE:} \texttt{MergeTree}. \textbf{ORDER BY:} \path{(event_time, record_uri)}.
     \item \textbf{PARTITION BY:} Không khai báo. \textbf{GROUP BY:} Không áp dụng ở bảng chi tiết.
     \item \textbf{SETTINGS:} \path{non_replicated_deduplication_window = 10000}.
 \end{itemize}
