@@ -54,5 +54,6 @@ def to_interaction_candidates(events):
     return events.withColumn("_relation", F.explode(relations("collection", "record_json"))).select(
         F.concat(F.lit("at://"), F.col("did"), F.lit("/"), F.col("collection"), F.lit("/"), F.col("rkey")).alias("source_record_uri"),
         "operation", F.col("did").alias("actor_did"), "_relation.interaction_type", "_relation.subject_uri",
-        "event_time", "kafka_topic", "kafka_partition", "kafka_offset",
+        "event_time", F.col("collector_ingest_time").alias("ingest_time"),
+        "kafka_topic", "kafka_partition", "kafka_offset",
     )

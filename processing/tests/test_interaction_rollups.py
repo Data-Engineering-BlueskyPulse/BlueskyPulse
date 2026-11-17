@@ -51,6 +51,7 @@ def test_interaction_buckets_ranking_and_retry(monkeypatch):
             event_time=f"2026-11-03T{time}Z", subject_author_did="did:plc:actor",
             subject_created_at="2020-01-01T00:00:00Z", subject_text=subject,
             subject_lang="vi", subject_hashtags=tags, subject_topic_ids=topics,
+            ingest_time="2026-11-16T03:05:00.654321Z",
         ))
     try:
         initialize()

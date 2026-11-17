@@ -97,6 +97,7 @@ def to_post_changes(events: "DataFrame", tracked_labels: frozenset[str] | None =
         "operation",
         F.col("did").alias("author_did"),
         "event_time",
+        F.col("collector_ingest_time").alias("ingest_time"),
         F.col("event_time").alias("post_created_at"),
         "_content.text_raw", "_content.text_match", "_content.lang",
         tracked(F.col("_content.hashtags")).alias("hashtags"),
@@ -115,6 +116,6 @@ def to_watchlist_checks(posts: "DataFrame", rules: list) -> "DataFrame":
     match = F.udf(lambda text: match_watchlists(text, rules),
                   "array<struct<watchlist_id:string,matched_keywords:array<string>>>", useArrow=False)
     return posts.withColumn("matches", match("text_match")).where(F.size("matches") > 0).select(
-        "record_uri", "operation", "event_time", "matches",
+        "record_uri", "operation", "event_time", "matches", "ingest_time",
         "kafka_topic", "kafka_partition", "kafka_offset",
     )

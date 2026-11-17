@@ -15,6 +15,37 @@ from bluesky_processing.spark import create_session
 MODULE_ROOT = Path(__file__).resolve().parents[1]
 
 
+@pytest.mark.parametrize("option,enabled", [(None, None), ("--enable", True), ("--disable", False)])
+def test_check_counters_cli_controls_runtime_views_without_spark(monkeypatch, capsys, option, enabled):
+    from bluesky_processing import __main__ as cli
+
+    client = MagicMock()
+    states = {"mv_post_changes_check_counter": "attached" if enabled else "detached"}
+    client.check_counter_status.return_value = states
+    client.set_check_counters_enabled.return_value = states
+    monkeypatch.setattr("bluesky_processing.clickhouse.ClickHouseClient", MagicMock(return_value=client))
+    spark = MagicMock(side_effect=AssertionError("Spark must not start"))
+    monkeypatch.setattr("bluesky_processing.spark.create_session", spark)
+    monkeypatch.setattr(sys, "argv", ["bluesky-processing", "check-counters", *([option] if option else [])])
+    cli.main()
+    assert json.loads(capsys.readouterr().out)["views"] == states
+    if enabled is None:
+        client.check_counter_status.assert_called_once_with()
+    else:
+        client.set_check_counters_enabled.assert_called_once_with(enabled)
+    spark.assert_not_called()
+
+
+@pytest.mark.parametrize("arguments", [["config", "--enable"], ["check-counters", "--enable", "--disable"]])
+def test_counter_options_are_mutually_exclusive_and_scoped(monkeypatch, arguments):
+    from bluesky_processing import __main__ as cli
+
+    monkeypatch.setattr(sys, "argv", ["bluesky-processing", *arguments])
+    with pytest.raises(SystemExit) as result:
+        cli.main()
+    assert result.value.code == 2
+
+
 def test_missing_spark_fails_before_creating_runtime_paths(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "pyspark", None)
     cache_dir = tmp_path / "spark-cache"

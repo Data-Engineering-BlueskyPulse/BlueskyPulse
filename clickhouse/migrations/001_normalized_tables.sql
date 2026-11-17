@@ -11,10 +11,11 @@ CREATE TABLE IF NOT EXISTS post_changes
     text_match Nullable(String),
     lang Nullable(String),
     hashtags Array(String),
-    topic_ids Array(String)
+    topic_ids Array(String),
+    ingest_time DateTime64(6, 'UTC')
 )
 ENGINE = MergeTree
-ORDER BY (record_uri, event_time)
+ORDER BY (event_time, record_uri)
 SETTINGS non_replicated_deduplication_window = 10000;
 
 -- Complete target metadata is attached before this table receives an interaction.
@@ -31,10 +32,11 @@ CREATE TABLE IF NOT EXISTS interaction_changes
     subject_text String,
     subject_lang LowCardinality(String),
     subject_hashtags Array(String),
-    subject_topic_ids Array(String)
+    subject_topic_ids Array(String),
+    ingest_time DateTime64(6, 'UTC')
 )
 ENGINE = MergeTree
-ORDER BY (source_record_uri, interaction_type, event_time)
+ORDER BY (event_time, subject_uri, interaction_type)
 SETTINGS non_replicated_deduplication_window = 10000;
 
 CREATE TABLE IF NOT EXISTS post_watchlist_checks
@@ -42,8 +44,9 @@ CREATE TABLE IF NOT EXISTS post_watchlist_checks
     record_uri String,
     operation LowCardinality(String),
     event_time DateTime64(6, 'UTC'),
-    matches Array(Tuple(watchlist_id String, matched_keywords Array(String)))
+    matches Array(Tuple(watchlist_id String, matched_keywords Array(String))),
+    ingest_time DateTime64(6, 'UTC')
 )
 ENGINE = MergeTree
-ORDER BY (record_uri, event_time)
+ORDER BY (event_time, record_uri)
 SETTINGS non_replicated_deduplication_window = 10000;

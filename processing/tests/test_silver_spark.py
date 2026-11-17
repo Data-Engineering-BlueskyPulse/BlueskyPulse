@@ -76,6 +76,7 @@ def test_post_route_preserves_business_fields_and_raw_reference(spark):
     post = posts[0]
     assert post.record_uri == "at://did:plc:test/app.bsky.feed.post/record-0"
     assert post.event_time == post.post_created_at == datetime(2026, 10, 30, 16, 59, 59, 123456)
+    assert post.ingest_time == datetime(2026, 10, 31, 3, 0, 0, 654321)
     assert str(post.event_date) == "2026-10-30"
     assert post.text_raw == "HỌC Spark"
     assert post.text_match == "học spark"
@@ -139,6 +140,7 @@ def test_watchlists_route_posts_and_keep_all_keyword_matches_once(spark):
     assert checks[0].matches[0].asDict() == {
         "watchlist_id": "spark", "matched_keywords": ["apache spark", "spark"]}
     assert checks[0].event_time == datetime(2026, 10, 30, 16, 59, 59, 123456)
+    assert checks[0].ingest_time == datetime(2026, 10, 31, 3, 0, 0, 654321)
     assert posts.first().hashtags == []
     assert to_watchlist_checks(posts, []).count() == 0
 
@@ -199,6 +201,7 @@ def test_staged_interactions_keep_utc_across_driver_timezones(spark, tmp_path, m
             assert len(submitted) == 4
             assert {row["interaction_type"] for row in submitted} == {"like", "repost", "reply", "quote"}
             assert all(row["event_time"] == expected_time for row in submitted)
+            assert all(row["ingest_time"] == "2026-10-31T03:00:00.654321+00:00" for row in submitted)
         finally:
             patch.undo()
             time.tzset()
