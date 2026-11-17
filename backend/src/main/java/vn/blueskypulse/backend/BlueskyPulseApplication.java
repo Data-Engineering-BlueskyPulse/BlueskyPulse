@@ -3,9 +3,8 @@ package vn.blueskypulse.backend;
 import java.time.Clock;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.context.annotation.Bean;
-
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
 import vn.blueskypulse.backend.modules.collector.CollectorSettings;
 
 @SpringBootApplication

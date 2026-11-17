@@ -583,6 +583,7 @@ URI bài đích phải có dạng `at://did:.../app.bsky.feed.post/<rkey>` hợp
 | lang | Nullable(String) | Schema cho phép null; chuẩn hóa nội dung hợp lệ tạo mã ngôn ngữ hoặc unknown. |
 | hashtags | Array(String) | Hashtag đang bật trong snapshot batch nguồn. |
 | topic_ids | Array(String) | Topic đã phân loại. |
+| ingest_time | DateTime64(6, UTC) | Giờ collector ghi trong envelope Kafka (`ingest.ingest_time`), UTC microsecond; không thay `event_time`. |
 
 Với ví dụ D.2, giả sử chỉ spark đang bật trong snapshot batch, topic tech khớp keyword spark và topic full khớp hashtag other, kết quả minh họa là:
 
@@ -611,6 +612,7 @@ Post vẫn được ghi nếu hashtags/topic_ids rỗng. Giờ nghiệp vụ tro
 | operation | LowCardinality(String) | create. |
 | event_time | DateTime64(6, UTC) | Giờ tạo post nguồn. |
 | matches | Array(Tuple(watchlist_id String, matched_keywords Array(String))) | Các watchlist khớp, mỗi watchlist có một phần tử. |
+| ingest_time | DateTime64(6, UTC) | Cùng giá trị collector như dòng `post_changes` tương ứng. |
 
 Ví dụ watchlist brand có hai keyword học spark và spark thì post trên tạo một phần tử `matches=[{"watchlist_id":"brand","matched_keywords":["học spark","spark"]}]`. Bảng không ghi các post không có match; không dùng số dòng checks làm tổng số post toàn tập.
 
@@ -630,6 +632,7 @@ Ví dụ watchlist brand có hai keyword học spark và spark thì post trên t
 | subject_lang | LowCardinality(String) | Ngôn ngữ bài đích, có thể unknown sau khi đã lấy được metadata. |
 | subject_hashtags | Array(String) | Hashtag đầy đủ trong metadata, lọc theo tập nhãn enabled của snapshot batch nguồn. |
 | subject_topic_ids | Array(String) | Topic trong metadata chuẩn của bài đích. |
+| ingest_time | DateTime64(6, UTC) | Giờ collector trên activity nguồn; giữ qua enrichment và Kafka enriched. |
 
 Ví dụ A like lúc 12:00 một bài của B tạo lúc 08:00 thì event_time là 12:00, subject_created_at là 08:00, actor_did là A, subject_author_did là B. Nếu like tự thân thì hai DID bằng nhau; dòng vẫn được ghi normalized, BR6 loại ở MV của riêng BR6.
 
@@ -641,15 +644,23 @@ Ba bảng được định nghĩa tại [001_normalized_tables.sql](../clickhous
 |---|---|
 | post_changes | `(event_time,record_uri)` |
 | post_watchlist_checks | `(event_time,record_uri)` |
-| interaction_changes | `(source_record_uri,interaction_type,event_time)` |
+| interaction_changes | `(event_time,subject_uri,interaction_type)` |
 
-ORDER BY là khóa sắp xếp phục vụ lưu/đọc dữ liệu, không phải unique constraint theo URI. Các bảng normalized hiện không khai báo partition, TTL hoặc skip index phụ. Không lưu metadata Kafka/collector và giờ xử lý vào ba schema này; dữ liệu truy vết nằm ở Bronze và state nội bộ. Writer giữ tọa độ Kafka trong DataFrame nguồn hoặc DataFrame sink để ổn định thứ tự chunk; không có pending SQLite.
+ORDER BY là khóa sắp xếp phục vụ lưu/đọc dữ liệu, không phải unique constraint theo URI. Các bảng normalized hiện không khai báo partition, TTL hoặc skip index phụ. Metadata Kafka đầy đủ (offset, topic, …) và giờ xử lý micro-batch không lưu trong ClickHouse; chỉ `ingest_time` collector được persist trong ba bảng normalized. Bronze và state nội bộ giữ phần truy vết còn lại. Writer giữ tọa độ Kafka trong DataFrame nguồn hoặc DataFrame sink để ổn định thứ tự chunk; không có pending SQLite.
 
-#### D.4.6. Counter ingestion tùy chọn
+#### D.4.6. Counter ingestion tùy chọn (MV + ingest_time)
 
-Ba bảng `post_changes_check_counter`, `interaction_changes_check_counter` và `post_watchlist_checks_check_counter` giữ URI và `ingest_time` từ envelope Kafka; post/interaction còn giữ operation, interaction giữ thêm interaction_type. Không thêm cột vào normalized hoặc đổi rollup nghiệp vụ. Writer ghi counter sau normalized theo từng chunk khi `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true`, mặc định false; init tạo bảng kể cả khi tắt. Post/watchlist counter ưu tiên ingest_time trong khóa; interaction counter giữ source_record_uri, interaction_type rồi ingest_time.
+[Migrations 008](../clickhouse/migrations/008_check_counters.sql) và [009](../clickhouse/migrations/009_check_counter_views.sql) tạo ba bảng `*_check_counter` và ba materialized view projection 1–1 từ normalized. MV không WHERE, không POPULATE. Writer **chỉ** insert normalized (luôn kèm `ingest_time`); khi MV đang **attached**, ClickHouse sao chép dòng sang counter đồng bộ trên đường insert.
 
-Hai insert độc lập và dùng token riêng; source có thể resume/retry batch khi counter lỗi, sink interaction log lỗi counter và giữ kết quả normalized đã ghi theo chính sách demo. Cờ có thể đổi khi restart và resume checkpoint; không tự backfill batch đã xong. Counter không thay nguồn coverage và không đếm input bị bỏ trước khi ghi. Xem [ClickHouse/K](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập) và [review backend](processing_backend_review_vi.md).
+| Bảng audit | Field | ORDER BY |
+|---|---|---|
+| post_changes_check_counter | record_uri, operation, ingest_time | (ingest_time, record_uri) |
+| interaction_changes_check_counter | source_record_uri, operation, interaction_type, ingest_time | (source_record_uri, interaction_type, ingest_time) |
+| post_watchlist_checks_check_counter | record_uri, ingest_time | (ingest_time, record_uri) |
+
+`PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED` (mặc định false) chỉ chọn attached/detached khi **tạo mới** ba MV lần đầu trong `init-clickhouse` / `migrate-clickhouse`. Runtime đổi bằng `python -m bluesky_processing check-counters --enable|--disable` (ATTACH / DETACH PERMANENTLY SYNC), không restart Spark. Tắt giữ dữ liệu counter; bật lại không backfill cửa sổ đã tắt. Lỗi insert normalized vẫn theo chính sách sink hiện tại; MV không tạo transaction chung với bảng gốc.
+
+Đối soát theo cửa sổ ingestion UTC: [check_ingest_counts.sql](../clickhouse/queries/check_ingest_counts.sql), [check_ingest_vs_normalized.sql](../clickhouse/queries/check_ingest_vs_normalized.sql). Service `bluesky-counter` và bảng `counter_counts` (bucket theo `createdAt`) là luồng độc lập so raw Kafka với processing theo `event_time`, không thay MV audit. Chi tiết vận hành tại [ClickHouse/K](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập) và [review backend](processing_backend_review_vi.md).
 
 ### D.5. Dữ liệu trạng thái và checkpoint
 

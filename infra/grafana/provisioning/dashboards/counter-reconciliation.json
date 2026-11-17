@@ -22,7 +22,7 @@
           "showLineNumbers": false,
           "showMiniMap": false
         },
-        "content": "## Jetstream counter ↔ processing\n\n**Nguồn counter:** service `bluesky-counter` (group `bluesky-counter`), cùng topic raw Kafka, ghi `counter_counts` theo **phút UTC** (`bucket` = `record.createdAt`).\n\n| `metric` | Ý nghĩa |\n|---|---|\n| **record** | Một commit Jetstream trên collection post / like / repost (mọi `operation`: create, update, delete) |\n| **interaction** | Cạnh suy ra khi `operation=create` và record hợp lệ: **like**, **repost** (từ record like/repost), **reply** / **quote** (từ post) |\n| **malformed** | Payload Kafka không parse được |\n\n**Đối chiếu processing:** `post_changes` (chỉ post) vs counter `record` post **create**; `interaction_changes` vs counter `interaction` theo `interaction_type`. Enrichment có thể làm lệch like/repost/reply/quote — delta ≠ 0 không luôn là lỗi counter.\n\nTime range Grafana lọc `bucket` (counter) và `event_time` (bảng processing) — chọn cửa sổ đủ rộng sau khi counter-worker chạy.\n\n**Đọc status:** `OK` khớp · `ENRICHMENT_DROP` counter > processing do AppView không hydrate được post đích (dòng *Interactions total* có delta ≈ stat **Enrichment dropped**) · `CHECK` sanity (like/repost có subject URI không hợp lệ) · `MISMATCH` lệch thật cần điều tra (vd. post create, hoặc processing > counter).\n\nRecord có `createdAt` ở tương lai (đồng hồ client lệch) chỉ hiện khi time range kết thúc sau `now`.",
+        "content": "## Hai lớp đối soát\n\n### 1. Processing audit (ingest_time) — bảng dưới *Processing audit (ingest_time)*\n\nSpark ghi `post_changes`, `interaction_changes`, `post_watchlist_checks` kèm **`ingest_time`** (collector `ingest.ingest_time`). Ba MV `mv_*_check_counter` (migration 009) sao chép sang `*_check_counter` khi **attached** (`check-counters --enable` hoặc `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true` lúc init MV mới). Grafana time range lọc **`ingest_time`**. Delta normalized − audit = **0** khi MV bật suốt cửa sổ; delta > 0 thường do MV đang detached hoặc mới bật sau cửa sổ đó.\n\n### 2. Jetstream counter ↔ processing (cùng trục ingest_time)\n\n**Nguồn:** `bluesky-counter` → `counter_counts`, **`bucket` = phút UTC của `ingest.ingest_time`** (trùng trục với MV).\n\n**Processing:** so với `post_changes_check_counter` / `interaction_changes_check_counter` (MV), lọc **`ingest_time`** — cùng time range Grafana.\n\n| `metric` | Ý nghĩa |\n|---|---|\n| **record** | Commit Jetstream post / like / repost (mọi `operation`) |\n| **interaction** | Cạnh create: like, repost, reply, quote |\n| **malformed** | Payload không parse được |\n\nEnrichment có thể làm `counter` > MV với interaction — xem **Enrichment dropped**.\n\n**Status:** `OK` · `ENRICHMENT_DROP` · `CHECK` · `MISMATCH` — panel *Đối chiếu counter ↔ processing* bên dưới.",
         "mode": "markdown"
       },
       "title": "Hướng dẫn",
@@ -203,7 +203,7 @@
           },
           "format": 1,
           "queryType": "sql",
-          "rawSql": "SELECT count() AS v FROM post_changes WHERE $__timeFilter(event_time) AND operation = 'create'",
+          "rawSql": "SELECT count() AS v FROM post_changes_check_counter WHERE $__timeFilter(ingest_time) AND operation = 'create'",
           "refId": "A"
         }
       ],
@@ -249,7 +249,7 @@
           },
           "format": 1,
           "queryType": "sql",
-          "rawSql": "SELECT count() AS v FROM interaction_changes WHERE $__timeFilter(event_time)",
+          "rawSql": "SELECT count() AS v FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time)",
           "refId": "A"
         }
       ],
@@ -529,7 +529,7 @@
           },
           "format": 1,
           "queryType": "sql",
-          "rawSql": "WITH\n  cc AS (\n    SELECT\n      sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.post' AND operation = 'create') AS post_create,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'like') AS like_i,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'repost') AS repost_i,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'reply') AS reply_i,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'quote') AS quote_i,\n      sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.like' AND operation = 'create') AS like_commit,\n      sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.repost' AND operation = 'create') AS repost_commit,\n      sumIf(count, metric = 'malformed') AS malformed\n    FROM counter_counts\n    WHERE $__timeFilter(bucket)\n  ),\n  ch_posts AS (SELECT count() AS n FROM post_changes WHERE $__timeFilter(event_time) AND operation = 'create'),\n  ch_like AS (SELECT count() AS n FROM interaction_changes WHERE $__timeFilter(event_time) AND interaction_type = 'like'),\n  ch_repost AS (SELECT count() AS n FROM interaction_changes WHERE $__timeFilter(event_time) AND interaction_type = 'repost'),\n  ch_reply AS (SELECT count() AS n FROM interaction_changes WHERE $__timeFilter(event_time) AND interaction_type = 'reply'),\n  ch_quote AS (SELECT count() AS n FROM interaction_changes WHERE $__timeFilter(event_time) AND interaction_type = 'quote'),\n  rows AS (\n    SELECT 1 AS sort, 'Post create' AS check_name,\n      (SELECT post_create FROM cc) AS counter_value,\n      (SELECT n FROM ch_posts) AS processing_value,\n      'counter post record create vs post_changes' AS note\n    UNION ALL\n    SELECT 2, 'Like interaction',\n      (SELECT like_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_like) AS processing_value,\n      'like commit interaction edge' AS note\n    UNION ALL\n    SELECT 3, 'Repost interaction',\n      (SELECT repost_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_repost) AS processing_value,\n      'repost commit interaction edge' AS note\n    UNION ALL\n    SELECT 4, 'Reply interaction',\n      (SELECT reply_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_reply) AS processing_value,\n      'from post with reply parent' AS note\n    UNION ALL\n    SELECT 5, 'Quote interaction',\n      (SELECT quote_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_quote) AS processing_value,\n      'from post with quote embed' AS note\n    UNION ALL\n    SELECT 51, 'Interactions total',\n      (SELECT like_i + repost_i + reply_i + quote_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_like) + (SELECT n FROM ch_repost) + (SELECT n FROM ch_reply) + (SELECT n FROM ch_quote) AS processing_value,\n      'delta should equal enrichment dropped (PostgreSQL panel)' AS note\n    UNION ALL\n    SELECT 6, 'Like commit vs interaction (Sanity)',\n      (SELECT like_commit FROM cc) AS counter_value,\n      (SELECT like_i FROM cc) AS processing_value,\n      'Jetstream like create vs derived like' AS note\n    UNION ALL\n    SELECT 7, 'Repost commit vs interaction (Sanity)',\n      (SELECT repost_commit FROM cc) AS counter_value,\n      (SELECT repost_i FROM cc) AS processing_value,\n      'Jetstream repost create vs derived repost' AS note\n    UNION ALL\n    SELECT 8, 'Malformed payloads',\n      (SELECT malformed FROM cc) AS counter_value,\n      toUInt64(0) AS processing_value,\n      'Parse errors on Kafka' AS note\n  )\nSELECT\n  sort,\n  check_name,\n  counter_value,\n  processing_value,\n  counter_value - processing_value AS delta,\n  multiIf(\n    counter_value = 0 AND processing_value = 0, 'OK',\n    check_name LIKE '%Sanity%', if(counter_value = processing_value, 'OK', 'CHECK'),\n    check_name = 'Malformed payloads', if(counter_value = 0, 'OK', 'MISMATCH'),\n    abs(counter_value - processing_value) = 0, 'OK',\n    sort BETWEEN 2 AND 51 AND counter_value > processing_value, 'ENRICHMENT_DROP',\n    'MISMATCH'\n  ) AS status,\n  note\nFROM rows\nORDER BY sort",
+          "rawSql": "WITH\n  cc AS (\n    SELECT\n      sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.post' AND operation = 'create') AS post_create,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'like') AS like_i,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'repost') AS repost_i,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'reply') AS reply_i,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'quote') AS quote_i,\n      sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.like' AND operation = 'create') AS like_commit,\n      sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.repost' AND operation = 'create') AS repost_commit,\n      sumIf(count, metric = 'malformed') AS malformed\n    FROM counter_counts\n    WHERE $__timeFilter(bucket)\n  ),\n  ch_posts AS (SELECT count() AS n FROM post_changes_check_counter WHERE $__timeFilter(ingest_time) AND operation = 'create'),\n  ch_like AS (SELECT count() AS n FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time) AND interaction_type = 'like'),\n  ch_repost AS (SELECT count() AS n FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time) AND interaction_type = 'repost'),\n  ch_reply AS (SELECT count() AS n FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time) AND interaction_type = 'reply'),\n  ch_quote AS (SELECT count() AS n FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time) AND interaction_type = 'quote'),\n  rows AS (\n    SELECT 1 AS sort, 'Post create' AS check_name,\n      (SELECT post_create FROM cc) AS counter_value,\n      (SELECT n FROM ch_posts) AS processing_value,\n      'counter post record create vs MV post_changes_check_counter' AS note\n    UNION ALL\n    SELECT 2, 'Like interaction',\n      (SELECT like_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_like) AS processing_value,\n      'like commit interaction edge' AS note\n    UNION ALL\n    SELECT 3, 'Repost interaction',\n      (SELECT repost_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_repost) AS processing_value,\n      'repost commit interaction edge' AS note\n    UNION ALL\n    SELECT 4, 'Reply interaction',\n      (SELECT reply_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_reply) AS processing_value,\n      'from post with reply parent' AS note\n    UNION ALL\n    SELECT 5, 'Quote interaction',\n      (SELECT quote_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_quote) AS processing_value,\n      'from post with quote embed' AS note\n    UNION ALL\n    SELECT 51, 'Interactions total',\n      (SELECT like_i + repost_i + reply_i + quote_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_like) + (SELECT n FROM ch_repost) + (SELECT n FROM ch_reply) + (SELECT n FROM ch_quote) AS processing_value,\n      'delta should equal enrichment dropped (PostgreSQL panel)' AS note\n    UNION ALL\n    SELECT 6, 'Like commit vs interaction (Sanity)',\n      (SELECT like_commit FROM cc) AS counter_value,\n      (SELECT like_i FROM cc) AS processing_value,\n      'Jetstream like create vs derived like' AS note\n    UNION ALL\n    SELECT 7, 'Repost commit vs interaction (Sanity)',\n      (SELECT repost_commit FROM cc) AS counter_value,\n      (SELECT repost_i FROM cc) AS processing_value,\n      'Jetstream repost create vs derived repost' AS note\n    UNION ALL\n    SELECT 8, 'Malformed payloads',\n      (SELECT malformed FROM cc) AS counter_value,\n      toUInt64(0) AS processing_value,\n      'Parse errors on Kafka' AS note\n  )\nSELECT\n  sort,\n  check_name,\n  counter_value,\n  processing_value,\n  counter_value - processing_value AS delta,\n  multiIf(\n    counter_value = 0 AND processing_value = 0, 'OK',\n    check_name LIKE '%Sanity%', if(counter_value = processing_value, 'OK', 'CHECK'),\n    check_name = 'Malformed payloads', if(counter_value = 0, 'OK', 'MISMATCH'),\n    abs(counter_value - processing_value) = 0, 'OK',\n    sort BETWEEN 2 AND 51 AND counter_value > processing_value, 'ENRICHMENT_DROP',\n    'MISMATCH'\n  ) AS status,\n  note\nFROM rows\nORDER BY sort",
           "refId": "A"
         }
       ],
@@ -674,7 +674,7 @@
           },
           "format": 1,
           "queryType": "sql",
-          "rawSql": "SELECT\n  interaction_type,\n  sum(counter_n) AS counter_interactions,\n  sum(processing_n) AS processing_interactions,\n  sum(counter_n) - sum(processing_n) AS delta\nFROM (\n  SELECT interaction_type, sum(count) AS counter_n, toUInt64(0) AS processing_n\n  FROM counter_counts\n  WHERE $__timeFilter(bucket) AND metric = 'interaction' AND interaction_type != ''\n  GROUP BY interaction_type\n  UNION ALL\n  SELECT interaction_type, toUInt64(0), count() AS processing_n\n  FROM interaction_changes\n  WHERE $__timeFilter(event_time)\n  GROUP BY interaction_type\n)\nGROUP BY interaction_type\nORDER BY interaction_type",
+          "rawSql": "SELECT\n  interaction_type,\n  sum(counter_n) AS counter_interactions,\n  sum(processing_n) AS processing_interactions,\n  sum(counter_n) - sum(processing_n) AS delta\nFROM (\n  SELECT interaction_type, sum(count) AS counter_n, toUInt64(0) AS processing_n\n  FROM counter_counts\n  WHERE $__timeFilter(bucket) AND metric = 'interaction' AND interaction_type != ''\n  GROUP BY interaction_type\n  UNION ALL\n  SELECT interaction_type, toUInt64(0), count() AS processing_n\n  FROM interaction_changes_check_counter\n  WHERE $__timeFilter(ingest_time)\n  GROUP BY interaction_type\n)\nGROUP BY interaction_type\nORDER BY interaction_type",
           "refId": "A"
         }
       ],
@@ -711,7 +711,7 @@
           },
           "format": 1,
           "queryType": "sql",
-          "rawSql": "SELECT\n  coalesce(c.operation, p.operation) AS operation,\n  coalesce(c.counter_records, 0) AS counter_records,\n  coalesce(p.post_changes_rows, 0) AS post_changes_rows,\n  coalesce(c.counter_records, 0) - coalesce(p.post_changes_rows, 0) AS delta\nFROM (\n  SELECT operation, sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.post') AS counter_records\n  FROM counter_counts WHERE $__timeFilter(bucket) GROUP BY operation\n) c\nFULL OUTER JOIN (\n  SELECT operation, count() AS post_changes_rows FROM post_changes WHERE $__timeFilter(event_time) GROUP BY operation\n) p ON c.operation = p.operation\nORDER BY operation",
+          "rawSql": "SELECT\n  coalesce(c.operation, p.operation) AS operation,\n  coalesce(c.counter_records, 0) AS counter_records,\n  coalesce(p.post_changes_rows, 0) AS post_changes_rows,\n  coalesce(c.counter_records, 0) - coalesce(p.post_changes_rows, 0) AS delta\nFROM (\n  SELECT operation, sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.post') AS counter_records\n  FROM counter_counts WHERE $__timeFilter(bucket) GROUP BY operation\n) c\nFULL OUTER JOIN (\n  SELECT operation, count() AS post_changes_rows FROM post_changes_check_counter WHERE $__timeFilter(ingest_time) GROUP BY operation\n) p ON c.operation = p.operation\nORDER BY operation",
           "refId": "A"
         }
       ],
@@ -755,7 +755,7 @@
           },
           "format": 0,
           "queryType": "sql",
-          "rawSql": "SELECT $__timeInterval(event_time) AS time, 'processing posts' AS series, count() AS n FROM post_changes WHERE $__timeFilter(event_time) AND operation = 'create' GROUP BY time ORDER BY time",
+          "rawSql": "SELECT $__timeInterval(ingest_time) AS time, 'processing posts (MV)' AS series, count() AS n FROM post_changes_check_counter WHERE $__timeFilter(ingest_time) AND operation = 'create' GROUP BY time ORDER BY time",
           "refId": "A"
         },
         {
@@ -819,6 +819,78 @@
       ],
       "title": "Enrichment dropped",
       "type": "stat"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "delta"
+            },
+            "properties": [
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 62
+      },
+      "id": 102,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": []
+      },
+      "pluginVersion": "10.0.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  dataset,\n  normalized_rows,\n  audit_rows,\n  normalized_rows - audit_rows AS delta\nFROM (\n  SELECT 'post_changes' AS dataset,\n    toUInt64((SELECT count() FROM post_changes WHERE $__timeFilter(ingest_time))) AS normalized_rows,\n    toUInt64((SELECT count() FROM post_changes_check_counter WHERE $__timeFilter(ingest_time))) AS audit_rows\n  UNION ALL\n  SELECT 'interaction_changes',\n    toUInt64((SELECT count() FROM interaction_changes WHERE $__timeFilter(ingest_time))),\n    toUInt64((SELECT count() FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time)))\n  UNION ALL\n  SELECT 'post_watchlist_checks',\n    toUInt64((SELECT count() FROM post_watchlist_checks WHERE $__timeFilter(ingest_time))),\n    toUInt64((SELECT count() FROM post_watchlist_checks_check_counter WHERE $__timeFilter(ingest_time)))\n)\nORDER BY dataset",
+          "refId": "A"
+        }
+      ],
+      "title": "Processing audit (ingest_time): normalized vs MV check_counter",
+      "type": "table",
+      "description": "So số dòng theo collector ingest_time. Cần bật MV: `docker compose exec processing python -m bluesky_processing check-counters --enable`."
     }
   ],
   "refresh": "30s",
@@ -845,7 +917,7 @@
     ]
   },
   "timezone": "utc",
-  "title": "Jetstream counter reconciliation",
+  "title": "Ingest-time counter reconciliation",
   "uid": "bluesky-counter-reconcile",
   "version": 5,
   "weekStart": ""

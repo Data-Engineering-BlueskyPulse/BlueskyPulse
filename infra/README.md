@@ -65,6 +65,15 @@ docker compose --env-file .env -f infra/docker-compose.yml exec processing pytho
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing init-clickhouse
 ```
 
+Database đã có từ trước: thêm `ingest_time`, bảng counter và MV (009):
+
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing migrate-clickhouse
+docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing check-counters --enable
+```
+
+Trong `.env`, `PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED=true` chỉ áp dụng khi **tạo mới** MV; với DB hiện có dùng lệnh `check-counters` ở trên. `infra/up.sh --with-pipeline` hoặc `--full` tự chạy `migrate-clickhouse` và `--enable` khi biến đó là `true`. Đối soát: [check_ingest_counts.sql](../clickhouse/queries/check_ingest_counts.sql), [check_ingest_vs_normalized.sql](../clickhouse/queries/check_ingest_vs_normalized.sql); Grafana dashboard *Jetstream counter reconciliation* có panel theo `ingest_time`.
+
 Chờ PostgreSQL và Kafka sẵn sàng trước khi chạy migration. `prepare-kafka` tải/kiểm tra connector theo lockfile và chính sách audit đã có. Migration SQL của collector được copy vào image và mount tại `/app/migrations`.
 
 Kiểm tra job đã có trước khi tạo job mới:

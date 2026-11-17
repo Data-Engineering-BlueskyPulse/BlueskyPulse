@@ -42,14 +42,12 @@ class CollectorJobApiTest extends CollaborationTestSupport {
 
     assertThat(admin.call("POST", "/collector/jobs/" + id + "/pause", null, false).statusCode())
         .isEqualTo(204);
-    var paused =
-        admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
+    var paused = admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
     assertThat(paused.get("desired_state").asText()).isEqualTo("paused");
 
     assertThat(admin.call("POST", "/collector/jobs/" + id + "/resume", null, false).statusCode())
         .isEqualTo(204);
-    var resumed =
-        admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
+    var resumed = admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
     assertThat(resumed.get("desired_state").asText()).isEqualTo("running");
   }
 
@@ -60,11 +58,12 @@ class CollectorJobApiTest extends CollaborationTestSupport {
     makeUser(membershipOfWorkspace(workspace));
 
     assertThat(
-            admin.call(
-                "POST",
-                "/collector/jobs/realtime",
-                "{\"name\":\"x\",\"kinds\":[\"commit\"]}",
-                false)
+            admin
+                .call(
+                    "POST",
+                    "/collector/jobs/realtime",
+                    "{\"name\":\"x\",\"kinds\":[\"commit\"]}",
+                    false)
                 .statusCode())
         .isEqualTo(403);
   }

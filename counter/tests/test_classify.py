@@ -30,6 +30,14 @@ def test_plain_post_record_only():
     assert _metrics(keys) == {("record", "app.bsky.feed.post", "")}
 
 
+def test_bucket_uses_collector_ingest_time_not_created_at():
+    record = {"$type": "app.bsky.feed.post", "text": "hi", "createdAt": "2024-06-01T12:34:56.789Z"}
+    envelope = _envelope("app.bsky.feed.post", "create", record)
+    envelope["ingest"]["ingest_time"] = "2024-06-01T15:40:22.123456Z"
+    keys = classify_envelope(envelope, "live")
+    assert keys[0].bucket == "2024-06-01 15:40:00"
+
+
 def test_post_reply_and_quote():
     record = {
         "$type": "app.bsky.feed.post",

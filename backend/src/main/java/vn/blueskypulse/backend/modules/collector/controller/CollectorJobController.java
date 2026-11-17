@@ -22,8 +22,7 @@ public class CollectorJobController {
   }
 
   @GetMapping("/{jobId}")
-  public JobDetail get(
-      @AuthenticationPrincipal SessionPrincipal user, @PathVariable long jobId) {
+  public JobDetail get(@AuthenticationPrincipal SessionPrincipal user, @PathVariable long jobId) {
     return service.get(user.id(), jobId);
   }
 

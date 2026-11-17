@@ -43,10 +43,13 @@ def _record_dict(payload: dict) -> dict | None:
     return record if isinstance(record, dict) else None
 
 
-def bucket_for_payload(payload: dict, record: dict | None) -> str:
-    """Minute-truncated UTC bucket aligned with post_changes.event_time."""
-    record = record or {}
-    instant = _parse_instant(record.get("createdAt")) or _parse_instant(payload.get("time"))
+def bucket_for_envelope(envelope: dict, payload: dict, record: dict | None) -> str:
+    """Minute-truncated UTC bucket aligned with normalized ingest_time and MV check_counter."""
+    ingest = envelope.get("ingest")
+    instant = _parse_instant(ingest.get("ingest_time")) if isinstance(ingest, dict) else None
+    if instant is None:
+        record = record or {}
+        instant = _parse_instant(record.get("createdAt")) or _parse_instant(payload.get("time"))
     if instant is None:
         instant = datetime.now(timezone.utc)
     truncated = instant.replace(second=0, microsecond=0)
@@ -84,7 +87,7 @@ def classify_envelope(envelope: dict, kafka_topic: str) -> list[CountKey]:
 
     operation = str(payload.get("operation") or "")
     record = _record_dict(payload)
-    bucket = bucket_for_payload(payload, record)
+    bucket = bucket_for_envelope(envelope, payload, record)
     keys = [CountKey(bucket, kafka_topic, collection, operation, "record", "")]
     if operation != "create" or record is None:
         return keys
