@@ -26,6 +26,7 @@ def decode_interaction(value) -> dict:
         raise ValueError("Unsupported interaction activity")
     result["event_time"] = utc_timestamp(result["event_time"])
     result["subject_created_at"] = utc_timestamp(result["subject_created_at"])
+    result["ingest_time"] = utc_timestamp(result["ingest_time"])
     return result
 
 

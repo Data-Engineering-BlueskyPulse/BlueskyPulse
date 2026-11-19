@@ -1,0 +1,1347 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": {
+        "h": 22,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 100,
+      "options": {
+        "code": {
+          "language": "plaintext",
+          "showLineNumbers": false,
+          "showMiniMap": false
+        },
+        "content": "## Cách đọc dashboard\n\n**Time range (UTC):** lọc đồng thời `counter_counts.bucket` và `*_check_counter.ingest_time` — cùng trục **giờ collector** (`ingest.ingest_time`), không dùng `event_time` / `createdAt`.\n\n**Thứ tự trên dashboard (trên → dưới):** (0) Audit MV · (A) Stat · (B) Đối chiếu (+ Enrichment dropped trong hàng A) · (C) Chi tiết Jetstream · (D) Biểu đồ.\n\n---\n\n## Schema ClickHouse (bảng dùng trên dashboard)\n\n### `counter_counts` — Jetstream counter (`bluesky-counter`)\n\n| Field | Ý nghĩa |\n|---|---|\n| `bucket` | Đầu **phút UTC** của `ingest.ingest_time` trong envelope Kafka |\n| `kafka_topic` | Topic raw (live / backfill) |\n| `collection` | `app.bsky.feed.post` · `like` · `repost` |\n| `operation` | `create` · `update` · `delete` (commit Jetstream) |\n| `metric` | `record` = 1 commit · `interaction` = cạnh suy ra (create) · `malformed` = JSON lỗi |\n| `interaction_type` | `like` · `repost` · `reply` · `quote` (rỗng nếu `metric≠interaction`) |\n| `flush_id` | UUID một lần flush consumer → CH |\n| `count` | Số event cộng dồn trong lô flush |\n| `flushed_at` | Giờ insert lô (mặc định `now64`) |\n\n### `post_changes_check_counter` (MV từ `post_changes`)\n\n| Field | Ý nghĩa |\n|---|---|\n| `record_uri` | URI post create đã normalize |\n| `operation` | Thường `create` |\n| `ingest_time` | Collector ingest, microsecond UTC |\n\n### `interaction_changes_check_counter` (MV từ `interaction_changes`)\n\n| Field | Ý nghĩa |\n|---|---|\n| `source_record_uri` | URI record tạo like/repost/reply/quote |\n| `operation` | `create` |\n| `interaction_type` | `like` · `repost` · `reply` · `quote` |\n| `ingest_time` | Collector ingest của activity nguồn |\n\n### `post_watchlist_checks_check_counter` (MV từ `post_watchlist_checks`)\n\n| Field | Ý nghĩa |\n|---|---|\n| `record_uri` | Post có ≥1 watchlist khớp |\n| `ingest_time` | Collector ingest |\n\n*Bảng normalized gốc (`post_changes`, …) có thêm field nghiệp vụ (`event_time`, text, …). Panel audit so **số dòng** normalized vs MV.*\n\n---\n\n## Các đoạn (panel) trên dashboard\n\n| Đoạn | Panel | Ý nghĩa |\n|---|---|---|\n| **0** | Processing audit | MV ghi đủ normalized? (**đọc trước**) |\n| **A** | Stat hàng trên | Tổng nhanh counter vs MV |\n| **B** | Đối chiếu counter ↔ processing | Kết luận chính Jetstream vs MV |\n| **C** | Bảng Jetstream chi tiết | Phân rã `counter_counts` |\n| **D** | Biểu đồ & bảng phụ | Xu hướng và drill-down |\n\n---\n\n## Bảng *Đối chiếu counter ↔ processing* — cột kết quả\n\n| Cột | Ý nghĩa |\n|---|---|\n| `check_name` | Tên hàng kiểm tra |\n| `counter_value` | Tổng từ `counter_counts` (Jetstream, đã suy interaction) |\n| `processing_value` | Số dòng MV `*_check_counter` cùng `ingest_time` |\n| `delta` | `counter_value − processing_value` |\n| `status` | Xem bảng dưới |\n| `note` | Gợi ý đọc nhanh |\n\n### Giá trị `status`\n\n| Status | Khi nào |\n|---|---|\n| **OK** | Khớp hoặc cả hai bằng 0 |\n| **ENRICHMENT_DROP** | Interaction (hàng 2–51): counter **>** MV — thường do enrich/AppView bỏ, không ghi CH |\n| **CHECK** | Hàng Sanity: logic đếm derived vs commit nội bộ counter |\n| **MISMATCH** | Lệch khác (post create, processing > counter, malformed, MV tắt, lệch time…) |\n\n*Post create* lệch → **MISMATCH**, không dùng ENRICHMENT_DROP.\n\n---\n\n## Bảng *Processing audit (ingest_time)*\n\n| Cột | Ý nghĩa |\n|---|---|\n| `dataset` | `post_changes` · `interaction_changes` · `post_watchlist_checks` |\n| `normalized_rows` | `count()` bảng normalized, lọc `ingest_time` |\n| `audit_rows` | `count()` bảng `*_check_counter` tương ứng |\n| `delta` | Phải **0** nếu MV **attached** suốt cửa sổ |\n\nMV **detached** hoặc bật muộn → `audit_rows` thấp → delta > 0 (không phải lỗi enrichment).",
+        "mode": "markdown"
+      },
+      "title": "Hướng dẫn & ý nghĩa field",
+      "type": "text"
+    },
+    {
+      "gridPos": {
+        "h": 2,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
+      "id": 113,
+      "options": {
+        "mode": "markdown",
+        "content": "Kiểm **normalized vs `*_check_counter`** — `delta` phải **0** trước khi tin bảng đối chiếu Jetstream bên dưới."
+      },
+      "title": "Đoạn 0 — Audit MV (đọc trước)",
+      "type": "text",
+      "transparent": true
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "decimals": 0,
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "delta"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Lệch"
+              },
+              {
+                "id": "description",
+                "value": "normalized − audit; kỳ vọng 0 khi MV bật"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "dataset"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Bảng"
+              },
+              {
+                "id": "description",
+                "value": "Normalized nguồn"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "normalized_rows"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Normalized"
+              },
+              {
+                "id": "description",
+                "value": "Số dòng bảng gốc, lọc ingest_time"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "audit_rows"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "MV check_counter"
+              },
+              {
+                "id": "description",
+                "value": "Số dòng projection MV"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 102,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": []
+      },
+      "pluginVersion": "10.0.0",
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  dataset,\n  normalized_rows,\n  audit_rows,\n  normalized_rows - audit_rows AS delta\nFROM (\n  SELECT 'post_changes' AS dataset,\n    toUInt64((SELECT count() FROM post_changes WHERE $__timeFilter(ingest_time))) AS normalized_rows,\n    toUInt64((SELECT count() FROM post_changes_check_counter WHERE $__timeFilter(ingest_time))) AS audit_rows\n  UNION ALL\n  SELECT 'interaction_changes',\n    toUInt64((SELECT count() FROM interaction_changes WHERE $__timeFilter(ingest_time))),\n    toUInt64((SELECT count() FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time)))\n  UNION ALL\n  SELECT 'post_watchlist_checks',\n    toUInt64((SELECT count() FROM post_watchlist_checks WHERE $__timeFilter(ingest_time))),\n    toUInt64((SELECT count() FROM post_watchlist_checks_check_counter WHERE $__timeFilter(ingest_time)))\n)\nORDER BY dataset",
+          "refId": "A"
+        }
+      ],
+      "title": "Processing audit (ingest_time): normalized vs MV check_counter",
+      "type": "table",
+      "description": "Kiểm MV: normalized và `*_check_counter` phải khớp từng dòng khi MV attached. Xem chú thích cột ở panel Hướng dẫn."
+    },
+    {
+      "gridPos": {
+        "h": 2,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      },
+      "id": 109,
+      "options": {
+        "mode": "markdown",
+        "content": "Stat trong time range: counter vs MV, malformed. Icon **ⓘ** trên từng ô."
+      },
+      "title": "Đoạn A — Tóm tắt",
+      "type": "text",
+      "transparent": true
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 33
+      },
+      "id": 1,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "horizontal",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT sumIf(count, metric IN ('record', 'malformed')) AS v FROM counter_counts",
+          "refId": "A"
+        }
+      ],
+      "title": "Kafka messages đã đếm (toàn bộ)",
+      "type": "stat",
+      "description": "Tổng message counter đã đọc từ topic raw, không lọc time range. So trực tiếp với số message trên Kafka UI (khi topic chưa bị retention/purge xoá bớt)."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 33
+      },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT sumIf(count, metric = 'interaction') AS v FROM counter_counts WHERE $__timeFilter(bucket)",
+          "refId": "A"
+        }
+      ],
+      "title": "Derived interactions",
+      "type": "stat",
+      "description": "Tổng `metric=interaction` trong `counter_counts`, lọc `bucket` (ingest minute). Mỗi like/repost/reply/quote create hợp lệ = 1."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 33
+      },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.post' AND operation = 'create') AS v FROM counter_counts WHERE $__timeFilter(bucket)",
+          "refId": "A"
+        }
+      ],
+      "title": "Posts create (counter)",
+      "type": "stat",
+      "description": "Post create trong counter: `metric=record`, collection post, `operation=create`. Lọc `bucket`."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          }
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 33
+      },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT count() AS v FROM post_changes_check_counter WHERE $__timeFilter(ingest_time) AND operation = 'create'",
+          "refId": "A"
+        }
+      ],
+      "title": "Posts create (processing)",
+      "type": "stat",
+      "description": "Post create đã qua Spark và có trong MV `post_changes_check_counter`. Lọc `ingest_time`."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "purple"
+          }
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 33
+      },
+      "id": 5,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT count() AS v FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time)",
+          "refId": "A"
+        }
+      ],
+      "title": "Interactions (processing)",
+      "type": "stat",
+      "description": "Mọi interaction đã ghi MV `interaction_changes_check_counter`. Lọc `ingest_time`."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 2,
+        "x": 20,
+        "y": 33
+      },
+      "id": 6,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT sumIf(count, metric = 'malformed') AS v FROM counter_counts WHERE $__timeFilter(bucket)",
+          "refId": "A"
+        }
+      ],
+      "title": "Malformed payloads",
+      "type": "stat",
+      "description": "JSON Kafka không parse được; chỉ tồn tại phía counter."
+    },
+    {
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "postgres"
+      },
+      "description": "Tổng interaction bỏ từ lần start `processing-source` (PostgreSQL `pipeline_heartbeat.dropped_since_start`). So với delta *Interactions total* ở bảng đối chiếu.",
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          }
+        }
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 2,
+        "x": 22,
+        "y": 33
+      },
+      "id": 7,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "postgres"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code",
+          "rawSql": "SELECT dropped_since_start AS v FROM pipeline_heartbeat WHERE component = 'processing-source'",
+          "refId": "A"
+        }
+      ],
+      "title": "Enrichment dropped",
+      "type": "stat"
+    },
+    {
+      "gridPos": {
+        "h": 2,
+        "w": 24,
+        "x": 0,
+        "y": 37
+      },
+      "id": 111,
+      "options": {
+        "mode": "markdown",
+        "content": "`counter_value` (Jetstream) vs `processing_value` (MV). **Enrichment dropped** giải thích interaction `ENRICHMENT_DROP`."
+      },
+      "title": "Đoạn B — Đối chiếu chính",
+      "type": "text",
+      "transparent": true
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "delta"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Lệch"
+              },
+              {
+                "id": "description",
+                "value": "counter_value − processing_value"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-background"
+                }
+              },
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "yellow",
+                      "value": 1
+                    },
+                    {
+                      "color": "red",
+                      "value": 50
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "status"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Trạng thái"
+              },
+              {
+                "id": "description",
+                "value": "ENRICHMENT_DROP = counter > MV trên interaction (thường do AppView bỏ)"
+              },
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "OK": {
+                        "color": "green",
+                        "text": "OK"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "CHECK": {
+                        "color": "orange",
+                        "text": "CHECK"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "MISMATCH": {
+                        "color": "red",
+                        "text": "MISMATCH"
+                      }
+                    }
+                  },
+                  {
+                    "type": "value",
+                    "options": {
+                      "ENRICHMENT_DROP": {
+                        "color": "orange",
+                        "text": "ENRICHMENT_DROP"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "sort"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Thứ tự"
+              },
+              {
+                "id": "description",
+                "value": "Sắp xếp nội bộ trong SQL"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "check_name"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Kiểm tra"
+              },
+              {
+                "id": "description",
+                "value": "Loại activity hoặc sanity check"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "counter_value"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Jetstream counter"
+              },
+              {
+                "id": "description",
+                "value": "Từ `counter_counts` (cùng time range `bucket`)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "processing_value"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Processing (MV)"
+              },
+              {
+                "id": "description",
+                "value": "Từ `*_check_counter` (cùng `ingest_time`)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "note"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Ghi chú"
+              },
+              {
+                "id": "description",
+                "value": "Mô tả ngắn hàng kiểm tra"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 39
+      },
+      "id": 20,
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "WITH\n  cc AS (\n    SELECT\n      sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.post' AND operation = 'create') AS post_create,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'like') AS like_i,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'repost') AS repost_i,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'reply') AS reply_i,\n      sumIf(count, metric = 'interaction' AND interaction_type = 'quote') AS quote_i,\n      sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.like' AND operation = 'create') AS like_commit,\n      sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.repost' AND operation = 'create') AS repost_commit,\n      sumIf(count, metric = 'malformed') AS malformed\n    FROM counter_counts\n    WHERE $__timeFilter(bucket)\n  ),\n  ch_posts AS (SELECT count() AS n FROM post_changes_check_counter WHERE $__timeFilter(ingest_time) AND operation = 'create'),\n  ch_like AS (SELECT count() AS n FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time) AND interaction_type = 'like'),\n  ch_repost AS (SELECT count() AS n FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time) AND interaction_type = 'repost'),\n  ch_reply AS (SELECT count() AS n FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time) AND interaction_type = 'reply'),\n  ch_quote AS (SELECT count() AS n FROM interaction_changes_check_counter WHERE $__timeFilter(ingest_time) AND interaction_type = 'quote'),\n  rows AS (\n    SELECT 1 AS sort, 'Post create' AS check_name,\n      (SELECT post_create FROM cc) AS counter_value,\n      (SELECT n FROM ch_posts) AS processing_value,\n      'counter post record create vs MV post_changes_check_counter' AS note\n    UNION ALL\n    SELECT 2, 'Like interaction',\n      (SELECT like_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_like) AS processing_value,\n      'like commit interaction edge' AS note\n    UNION ALL\n    SELECT 3, 'Repost interaction',\n      (SELECT repost_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_repost) AS processing_value,\n      'repost commit interaction edge' AS note\n    UNION ALL\n    SELECT 4, 'Reply interaction',\n      (SELECT reply_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_reply) AS processing_value,\n      'from post with reply parent' AS note\n    UNION ALL\n    SELECT 5, 'Quote interaction',\n      (SELECT quote_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_quote) AS processing_value,\n      'from post with quote embed' AS note\n    UNION ALL\n    SELECT 51, 'Interactions total',\n      (SELECT like_i + repost_i + reply_i + quote_i FROM cc) AS counter_value,\n      (SELECT n FROM ch_like) + (SELECT n FROM ch_repost) + (SELECT n FROM ch_reply) + (SELECT n FROM ch_quote) AS processing_value,\n      'delta should equal enrichment dropped (PostgreSQL panel)' AS note\n    UNION ALL\n    SELECT 6, 'Like commit vs interaction (Sanity)',\n      (SELECT like_commit FROM cc) AS counter_value,\n      (SELECT like_i FROM cc) AS processing_value,\n      'Jetstream like create vs derived like' AS note\n    UNION ALL\n    SELECT 7, 'Repost commit vs interaction (Sanity)',\n      (SELECT repost_commit FROM cc) AS counter_value,\n      (SELECT repost_i FROM cc) AS processing_value,\n      'Jetstream repost create vs derived repost' AS note\n    UNION ALL\n    SELECT 8, 'Malformed payloads',\n      (SELECT malformed FROM cc) AS counter_value,\n      toUInt64(0) AS processing_value,\n      'Parse errors on Kafka' AS note\n  )\nSELECT\n  sort,\n  check_name,\n  counter_value,\n  processing_value,\n  counter_value - processing_value AS delta,\n  multiIf(\n    counter_value = 0 AND processing_value = 0, 'OK',\n    check_name LIKE '%Sanity%', if(counter_value = processing_value, 'OK', 'CHECK'),\n    check_name = 'Malformed payloads', if(counter_value = 0, 'OK', 'MISMATCH'),\n    abs(counter_value - processing_value) = 0, 'OK',\n    sort BETWEEN 2 AND 51 AND counter_value > processing_value, 'ENRICHMENT_DROP',\n    'MISMATCH'\n  ) AS status,\n  note\nFROM rows\nORDER BY sort",
+          "refId": "A"
+        }
+      ],
+      "title": "Đối chiếu counter ↔ processing",
+      "type": "table",
+      "description": "So từng loại: counter (raw Jetstream) vs MV processing. Interaction thiếu thường do enrichment drop — đối chiếu panel Enrichment dropped và audit MV."
+    },
+    {
+      "gridPos": {
+        "h": 2,
+        "w": 24,
+        "x": 0,
+        "y": 51
+      },
+      "id": 110,
+      "options": {
+        "mode": "markdown",
+        "content": "Phân rã `counter_counts` theo collection/operation và nguồn interaction."
+      },
+      "title": "Đoạn C — Chi tiết Jetstream",
+      "type": "text",
+      "transparent": true
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Nguồn `counter_counts`. Cột `jetstream_commits` = `metric=record`; các cột `interactions_*` = `metric=interaction` theo loại.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "filterable": true
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "kind"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Collection"
+              },
+              {
+                "id": "description",
+                "value": "post / like / repost (rút gọn từ NS)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "operation"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Operation"
+              },
+              {
+                "id": "description",
+                "value": "create · update · delete"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "jetstream_commits"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Commits"
+              },
+              {
+                "id": "description",
+                "value": "Số commit Jetstream (record)"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "interactions_like"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Like"
+              },
+              {
+                "id": "description",
+                "value": "Interaction suy từ like create"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "interactions_repost"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Repost"
+              },
+              {
+                "id": "description",
+                "value": "Interaction suy từ repost create"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "interactions_reply"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Reply"
+              },
+              {
+                "id": "description",
+                "value": "Từ post có reply parent URI hợp lệ"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "interactions_quote"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Quote"
+              },
+              {
+                "id": "description",
+                "value": "Từ post có quote embed"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "interactions_total"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Tổng interaction"
+              },
+              {
+                "id": "description",
+                "value": "Tổng metric=interaction"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 14,
+        "x": 0,
+        "y": 53
+      },
+      "id": 10,
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": true,
+          "reducer": [
+            "sum"
+          ],
+          "fields": [
+            "jetstream_commits",
+            "interactions_like",
+            "interactions_repost",
+            "interactions_reply",
+            "interactions_quote",
+            "interactions_total"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  replaceOne(collection, 'app.bsky.feed.', '') AS kind,\n  operation,\n  sumIf(count, metric = 'record') AS jetstream_commits,\n  sumIf(count, metric = 'interaction' AND interaction_type = 'like') AS interactions_like,\n  sumIf(count, metric = 'interaction' AND interaction_type = 'repost') AS interactions_repost,\n  sumIf(count, metric = 'interaction' AND interaction_type = 'reply') AS interactions_reply,\n  sumIf(count, metric = 'interaction' AND interaction_type = 'quote') AS interactions_quote,\n  sumIf(count, metric = 'interaction') AS interactions_total\nFROM counter_counts\nWHERE $__timeFilter(bucket)\n  AND collection IN ('app.bsky.feed.post', 'app.bsky.feed.like', 'app.bsky.feed.repost')\nGROUP BY collection, operation\nORDER BY collection, operation",
+          "refId": "A"
+        }
+      ],
+      "title": "Jetstream theo collection × operation (counter)",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "description": "Chỉ `metric=interaction`. `from_collection` = commit Jetstream sinh ra cạnh đó.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "interaction_type"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Loại"
+              },
+              {
+                "id": "description",
+                "value": "like · repost · reply · quote"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "from_collection"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Collection nguồn"
+              },
+              {
+                "id": "description",
+                "value": "Record Jetstream chứa quan hệ"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "total"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Số lượng"
+              },
+              {
+                "id": "description",
+                "value": "sum(count) trong time range"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 11,
+        "w": 10,
+        "x": 14,
+        "y": 53
+      },
+      "id": 11,
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "footer": {
+          "show": true,
+          "reducer": [
+            "sum"
+          ],
+          "fields": [
+            "total"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  interaction_type,\n  replaceOne(collection, 'app.bsky.feed.', '') AS from_collection,\n  sum(count) AS total\nFROM counter_counts\nWHERE $__timeFilter(bucket)\n  AND metric = 'interaction'\n  AND interaction_type != ''\nGROUP BY interaction_type, collection\nORDER BY total DESC, interaction_type, collection",
+          "refId": "A"
+        }
+      ],
+      "title": "Interactions theo loại × collection nguồn",
+      "type": "table"
+    },
+    {
+      "gridPos": {
+        "h": 2,
+        "w": 24,
+        "x": 0,
+        "y": 64
+      },
+      "id": 112,
+      "options": {
+        "mode": "markdown",
+        "content": "Biểu đồ theo phút `bucket`; bảng delta theo loại và post `operation`."
+      },
+      "title": "Đoạn D — Xu hướng & drill-down",
+      "type": "text",
+      "transparent": true
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 25,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 66
+      },
+      "id": 30,
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 0,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  $__timeInterval(bucket) AS time,\n  replaceOne(collection, 'app.bsky.feed.', '') AS kind,\n  operation,\n  sumIf(count, metric = 'record') AS commits\nFROM counter_counts\nWHERE $__timeFilter(bucket)\n  AND collection IN ('app.bsky.feed.post', 'app.bsky.feed.like', 'app.bsky.feed.repost')\nGROUP BY time, collection, operation\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Jetstream commits / bucket (counter)",
+      "type": "timeseries",
+      "description": "Trục X: `$__timeInterval(bucket)`. Trục Y: số commit `metric=record` theo collection và operation."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 20,
+            "stacking": {
+              "mode": "normal"
+            }
+          },
+          "color": {
+            "mode": "palette-classic"
+          }
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 66
+      },
+      "id": 31,
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "sum"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 0,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  $__timeInterval(bucket) AS time,\n  interaction_type,\n  replaceOne(collection, 'app.bsky.feed.', '') AS from_collection,\n  sum(count) AS interactions\nFROM counter_counts\nWHERE $__timeFilter(bucket)\n  AND metric = 'interaction'\nGROUP BY time, interaction_type, collection\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Interactions / bucket (counter)",
+      "type": "timeseries",
+      "description": "Interaction suy từ counter theo phút ingest, tách `interaction_type` và collection nguồn."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 0,
+        "y": 75
+      },
+      "id": 40,
+      "options": {
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  interaction_type,\n  sum(counter_n) AS counter_interactions,\n  sum(processing_n) AS processing_interactions,\n  sum(counter_n) - sum(processing_n) AS delta\nFROM (\n  SELECT interaction_type, sum(count) AS counter_n, toUInt64(0) AS processing_n\n  FROM counter_counts\n  WHERE $__timeFilter(bucket) AND metric = 'interaction' AND interaction_type != ''\n  GROUP BY interaction_type\n  UNION ALL\n  SELECT interaction_type, toUInt64(0), count() AS processing_n\n  FROM interaction_changes_check_counter\n  WHERE $__timeFilter(ingest_time)\n  GROUP BY interaction_type\n)\nGROUP BY interaction_type\nORDER BY interaction_type",
+          "refId": "A"
+        }
+      ],
+      "title": "Interactions theo loại — counter vs processing",
+      "type": "table",
+      "description": "Cột: `counter_interactions` (counter) · `processing_interactions` (MV) · `delta` theo `interaction_type`."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        }
+      },
+      "gridPos": {
+        "h": 9,
+        "w": 12,
+        "x": 12,
+        "y": 75
+      },
+      "id": 41,
+      "options": {
+        "showHeader": true
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 1,
+          "queryType": "sql",
+          "rawSql": "SELECT\n  coalesce(c.operation, p.operation) AS operation,\n  coalesce(c.counter_records, 0) AS counter_records,\n  coalesce(p.post_changes_rows, 0) AS post_changes_rows,\n  coalesce(c.counter_records, 0) - coalesce(p.post_changes_rows, 0) AS delta\nFROM (\n  SELECT operation, sumIf(count, metric = 'record' AND collection = 'app.bsky.feed.post') AS counter_records\n  FROM counter_counts WHERE $__timeFilter(bucket) GROUP BY operation\n) c\nFULL OUTER JOIN (\n  SELECT operation, count() AS post_changes_rows FROM post_changes_check_counter WHERE $__timeFilter(ingest_time) GROUP BY operation\n) p ON c.operation = p.operation\nORDER BY operation",
+          "refId": "A"
+        }
+      ],
+      "title": "Post theo operation — counter record vs post_changes",
+      "type": "table",
+      "description": "Post: `counter_records` (mọi operation trên collection post) vs `post_changes_rows` trong MV."
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 80
+          }
+        }
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 84
+      },
+      "id": 50,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 0,
+          "queryType": "sql",
+          "rawSql": "SELECT $__timeInterval(ingest_time) AS time, 'processing posts (MV)' AS series, count() AS n FROM post_changes_check_counter WHERE $__timeFilter(ingest_time) AND operation = 'create' GROUP BY time ORDER BY time",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "format": 0,
+          "queryType": "sql",
+          "rawSql": "SELECT $__timeInterval(bucket) AS time, 'counter post create' AS series, sum(count) AS n FROM counter_counts WHERE $__timeFilter(bucket) AND metric = 'record' AND collection = 'app.bsky.feed.post' AND operation = 'create' GROUP BY time ORDER BY time",
+          "refId": "B"
+        }
+      ],
+      "title": "Posts create — counter vs processing (overlay)",
+      "type": "timeseries",
+      "description": "Overlay phút: series counter post create vs MV post create (`ingest_time`)."
+    }
+  ],
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "tags": [
+    "blueskypulse",
+    "counter",
+    "jetstream",
+    "reconciliation"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-24h",
+    "to": "now+1h"
+  },
+  "timepicker": {
+    "refresh_intervals": [
+      "10s",
+      "30s",
+      "1m",
+      "5m"
+    ]
+  },
+  "timezone": "utc",
+  "title": "Ingest-time counter reconciliation",
+  "uid": "bluesky-counter-reconcile",
+  "version": 9,
+  "weekStart": ""
+}

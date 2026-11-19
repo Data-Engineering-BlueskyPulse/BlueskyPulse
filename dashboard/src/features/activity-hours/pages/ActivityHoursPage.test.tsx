@@ -84,7 +84,7 @@ beforeEach(() => {
   );
 });
 it('shows coverage and raw tables, holds metric edits until Apply and keeps scope changes as draft', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   show();
   await screen.findByRole('table', { name: 'Activity cells' });
   expect(screen.getByText(/667 complete hours/)).toBeInTheDocument();

@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — ClickHouse runtime
 
-**Phiên bản:** 2.0.1
+**Phiên bản:** 2.2.1
 
-**Ngày cập nhật:** 2026-11-10
+**Ngày cập nhật:** 2026-11-16
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -19,11 +19,15 @@
 - [H. Thống kê ngôn ngữ BR4](#h-thống-kê-ngôn-ngữ-br4)
 - [I. SQL dữ liệu hoạt động BR5](#i-sql-dữ-liệu-hoạt-động-br5)
 - [J. Tác giả và topic BR6](#j-tác-giả-và-topic-br6)
+- [K. Counter đối soát theo giờ thu thập](#k-counter-đối-soát-theo-giờ-thu-thập)
 
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Nội dung |
 |---|---|---|
+| 2.2.1 | 2026-11-16 | Đổi ORDER BY interaction_changes sang (event_time, subject_uri, interaction_type). |
+| 2.2.0 | 2026-11-16 | Thêm ingest_time vào normalized; counter qua MV 009, bật/tắt runtime bằng ATTACH/DETACH PERMANENTLY. |
+| 2.1.0 | 2026-11-16 | Đổi khóa post/watchlist sang event_time trước; thêm ba counter ingestion bật/tắt qua env, migration 008. |
 | 2.0.1 | 2026-11-10 | Đồng bộ hai đường ghi CH, hashtag enabled theo snapshot batch và giới hạn lỗi sink; schema/MV không đổi. |
 | 1.9.0 | 2026-11-03 | Migration 007 thêm hai bảng/ba MV BR6, distinct người tương tác và SQL xếp hạng/diễn biến; loại self riêng BR6. |
 | 1.8.0 | 2026-11-03 | Bốn query BR5 dùng lại rollup, kiểm chứng grain giờ/phút; không thêm bảng/MV, tính heatmap/xếp hạng để backend. |
@@ -38,13 +42,13 @@
 
 ## A. Schema hiện tại
 
-[001_normalized_tables.sql](migrations/001_normalized_tables.sql) tạo ba bảng normalized thấp nhất: `post_changes`, `interaction_changes` và `post_watchlist_checks`. Các file `002–007` chỉ tạo rollup/materialized view. Schema normalized chỉ giữ field nghiệp vụ theo [thiết kế phục vụ](../docs/04_serving_vi.md); metadata collector/Kafka và giờ xử lý nằm trong Bronze hoặc state nội bộ. Các mốc thời gian dùng `DateTime64(6, 'UTC')`, giữ microsecond. `post_changes` có khóa sắp xếp `(record_uri, event_time)`; không đổi kiểu field nghiệp vụ, khóa hoặc cửa sổ dedup.
+[001_normalized_tables.sql](migrations/001_normalized_tables.sql) tạo ba bảng normalized thấp nhất: `post_changes`, `interaction_changes` và `post_watchlist_checks`. Các file `002–007` chỉ tạo rollup/materialized view. Schema normalized giữ field nghiệp vụ và ingest_time để đối soát theo [thiết kế phục vụ](../docs/04_serving_vi.md); metadata collector/Kafka khác và giờ xử lý nằm trong Bronze hoặc state nội bộ. Các mốc thời gian dùng `DateTime64(6, 'UTC')`, giữ microsecond. `post_changes` và `post_watchlist_checks` có khóa sắp xếp `(event_time, record_uri)`; `interaction_changes` dùng `(event_time, subject_uri, interaction_type)`. Kiểu field nghiệp vụ và cửa sổ dedup giữ nguyên.
 
 Spark nguồn chuẩn hóa raw micro-batch rồi insert post/watchlist; buffer Python publish interaction đã enrich lên Kafka để Spark sink riêng ghi CH. Cả hai đường ghi dùng synchronous `JSONEachRow`; không đọc/ghi Silver Parquet. `non_replicated_deduplication_window=10000` cho phép nhận diện lại token của run/batch/chunk khi retry; không phải unique constraint hay dedup sự kiện nghiệp vụ vô hạn. `002_tag_rollups.sql` thêm `tag_minute/hour` và hai MV BR1. Rollup `tag_minute/hour` cũng giữ cửa sổ dedup 10000; writer bật dedup MV để retry không tăng state. Nhánh topic BR1 đã có tại D; BR2 đã có ở E; interaction_changes đã có ở F; rollup BR3 đã có ở G; BR4 đã có ở H; SQL BR5 đã có ở I; rollup/query BR6 đã có ở J; phần tính toán BR5 phía backend chưa triển khai. `post_changes.hashtags` mới chỉ giữ hashtag theo dõi đã lọc trong processing, không phải toàn bộ nhãn nguồn; Bronze vẫn giữ nguyên. Chỉ tạo MV không tự tổng hợp Silver đã tồn tại trước đó.
 
 ## B. Khởi tạo
 
-Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized cùng rollup BR1–BR4/BR6 ở 001–007 sau khi ClickHouse healthy (BR5 dùng lại rollup, không thêm migration):
+Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized, rollup BR1–BR4/BR6 ở 001–007, ba bảng counter ở 008 và ba MV tùy chọn ở 009 sau khi ClickHouse healthy (BR5 dùng lại rollup, không thêm migration):
 
 ```powershell
 docker compose --env-file .env -f infra/docker-compose.yml up -d clickhouse processing
@@ -60,13 +64,13 @@ docker compose --env-file .env -f infra/docker-compose.yml exec processing pytho
 docker compose --env-file .env -f infra/docker-compose.yml exec processing python -m bluesky_processing migrate-clickhouse
 ```
 
-Lệnh nâng cấp chạy [upgrades/001_remove_ingestion_metadata.sql](migrations/upgrades/001_remove_ingestion_metadata.sql), dùng `ALTER TABLE ... DROP COLUMN IF EXISTS`, chạy lại được. Không drop/recreate bảng, không tính lại rollup hay xóa dòng nghiệp vụ. Hai ALTER độc lập; nếu lỗi giữa chừng, sửa nguyên nhân rồi chạy lại trước khi mở writers.
+Lệnh nâng cấp chạy [upgrades/001_remove_ingestion_metadata.sql](migrations/upgrades/001_remove_ingestion_metadata.sql) và [upgrades/002_add_ingest_time.sql](migrations/upgrades/002_add_ingest_time.sql), rồi bảo đảm bảng counter/MV đã tồn tại. ALTER chạy lại được. Dòng lịch sử chưa biết ingest_time nhận mặc định Unix epoch, không lấy giờ migration thay giờ collector và không tự backfill counter. Không drop/recreate bảng, không tính lại rollup hay xóa dòng nghiệp vụ. Hai ALTER độc lập; nếu lỗi giữa chừng, sửa nguyên nhân rồi chạy lại trước khi mở writers.
 
 - `post_changes` bỏ `source`, `ingest_mode`, `job_id`, `source_seq`, `source_time`, `source_witnessed_at`, `collector_ingest_time`, `kafka_topic`, `kafka_partition`, `kafka_offset`, `kafka_timestamp`, `ingested_at`.
 - `interaction_changes` bỏ `kafka_topic`, `kafka_partition`, `kafka_offset`.
 - Giữ `source_record_uri`: đây là URI record nghiệp vụ tạo tương tác, cần phân biệt với URI bài đích. Giữ `post_created_at` và `subject_created_at` theo contract thời gian.
 
-Bronze giữ raw Kafka và metadata tiếp nhận. Writer chỉ gửi cột nghiệp vụ vào CH. Runtime mới dùng Hazelcast và Kafka enriched topic, manifest pipeline version 6; không có SQLite/outbox hay migration dữ liệu cũ trong phạm vi demo. Script nâng schema CH phía trên là công cụ độc lập đã có, không phải bước chuyển đổi bắt buộc cho luồng mới.
+Bronze giữ raw Kafka và metadata tiếp nhận. Writer gửi cột nghiệp vụ và ingest_time vào CH; không gửi Kafka offset hoặc giờ xử lý. Runtime mới dùng Hazelcast và Kafka enriched topic, manifest pipeline version 6; không có SQLite/outbox hay migration dữ liệu cũ trong phạm vi demo. Script nâng schema CH phía trên là công cụ độc lập đã có, không phải bước chuyển đổi bắt buộc cho luồng mới.
 
 ## C. Rollup hashtag BR1
 
@@ -85,7 +89,7 @@ ORDER BY tag, bucket_time;
 
 [003_topic_rollups.sql](migrations/003_topic_rollups.sql) tạo topic_minute/hour bằng AggregatingMergeTree theo `(topic_id,bucket_time)`, partition ngày UTC, chưa có TTL/index phụ. mv_topic_minute mở topic_ids của post-create; mv_topic_hour gộp state phút lên giờ. Cả hai bảng giữ cửa sổ dedup 10000 để hỗ trợ retry cùng token của writer, không phải dedup nghiệp vụ cross-run.
 
-Topic được processing gắn từ dictionary/text/hashtag đầy đủ trước khi lọc hashtag Silver; MV không đọc PostgreSQL hoặc tự khớp lại nội dung. Một post thuộc nhiều topic đóng góp cho từng topic; không cộng các topic để suy tổng toàn tập. Mảng topic rỗng không tạo dòng rollup và không làm mất post Silver. init-clickhouse chạy 001–007 theo thứ tự, không tự tính lại lịch sử hoặc sửa bảng cũ có schema khác.
+Topic được processing gắn từ dictionary/text/hashtag đầy đủ trước khi lọc hashtag Silver; MV không đọc PostgreSQL hoặc tự khớp lại nội dung. Một post thuộc nhiều topic đóng góp cho từng topic; không cộng các topic để suy tổng toàn tập. Mảng topic rỗng không tạo dòng rollup và không làm mất post Silver. init-clickhouse chạy 001–009 theo thứ tự, không tự tính lại lịch sử hoặc sửa bảng cũ có schema khác.
 
 ```sql
 SELECT topic_id, bucket_time, sumMerge(post_count_state) AS new_posts
@@ -126,7 +130,7 @@ Cả Silver checks và hai bảng rollup có non_replicated_deduplication_window
 | subject_lang | LowCardinality(String) | Ngôn ngữ chuẩn hóa, có thể unknown. |
 | subject_hashtags / subject_topic_ids | Array(String) | Hashtag giữ theo tập enabled trong snapshot batch nguồn, không xét event_time/interval; topic từ metadata đầy đủ trước lọc. |
 
-ORDER BY (source_record_uri,interaction_type,event_time) phục vụ đọc cùng nguồn/quan hệ, không phải unique constraint. Sink Kafka kết quả gửi chunk tối đa 1.000, token run/batch/chunk và dedup window 10.000 block. urllib không retry native: insert interaction lỗi được log/bỏ để checkpoint tiến tiếp. Không có ack/outbox SQLite. Chi tiết tại [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4).
+ORDER BY (event_time,subject_uri,interaction_type) ưu tiên đọc khoảng thời gian, rồi bài đích và loại quan hệ; không phải unique constraint. Sink Kafka kết quả gửi chunk tối đa 1.000, token run/batch/chunk và dedup window 10.000 block. urllib không retry native: insert interaction lỗi được log/bỏ để checkpoint tiến tiếp. Không có ack/outbox SQLite. Chi tiết tại [processing/L](../processing/README.md#l-tương-tác-và-enrichment-l4).
 
 
 ## G. Rollup và xếp hạng BR3
@@ -215,3 +219,40 @@ Partition ngày UTC, ORDER BY `(bucket_time,topic_id,author_did)` phục vụ me
 Nhánh tương tác lọc operation=create và actor_did khác subject_author_did. Đây là loại self riêng BR6; không xóa self khỏi Silver hoặc thay BR3/BR4. Topic rỗng không sinh dòng, nhiều topic đóng góp riêng từng nhãn. Luôn sumMerge/uniqExactMerge trên cả cửa sổ; không cộng distinct từng bucket.
 
 SQL Top tác giả theo [tương tác](queries/br6_top_authors_by_interactions.sql), [bài mới](queries/br6_top_authors_by_posts.sql), [người tương tác](queries/br6_top_authors_by_engagers.sql); [diễn biến giờ](queries/br6_author_hourly.sql). Tham số và kiểm chứng ở [processing/P](../processing/README.md#p-tác-giả-và-topic-br6). API/UI, metadata hồ sơ hiển thị và chỉ số trung bình mỗi bài chưa triển khai; không suy trung bình từ interaction_count/new_post_count.
+
+
+## K. Counter đối soát theo giờ thu thập
+
+[Migration 008](migrations/008_check_counters.sql) giữ ba bảng audit; [009](migrations/009_check_counter_views.sql) tạo ba MV projection 1–1 từ bảng normalized tương ứng. MV không có WHERE, GROUP BY hoặc POPULATE. Writer chỉ insert normalized kèm ingest_time, không gửi request counter riêng.
+
+| Bảng counter | Field | ORDER BY |
+|---|---|---|
+| post_changes_check_counter | record_uri, operation, ingest_time | (ingest_time, record_uri) |
+| interaction_changes_check_counter | source_record_uri, operation, interaction_type, ingest_time | (source_record_uri, interaction_type, ingest_time) |
+| post_watchlist_checks_check_counter | record_uri, ingest_time | (ingest_time, record_uri) |
+
+Ba bảng giữ MergeTree và dedup window 10000; chưa có partition/TTL/index phụ. Field ingest_time trong cả ba bảng gốc dùng DateTime64(6, 'UTC'), lấy từ collector qua Kafka, không dùng giờ insert hoặc giờ enrichment. Writer luôn truyền field này khi counter tắt. Kafka enriched cũ thiếu field bị log/bỏ như malformed input; không tự bù timestamp. Dữ liệu trước migration không phục dựng được giờ ingest: cột mới có mặc định Unix epoch, không tự tạo counter lịch sử.
+
+Bật/tắt runtime bằng một lệnh, không cần restart writer:
+
+```bash
+python -m bluesky_processing check-counters --enable
+python -m bluesky_processing check-counters --disable
+python -m bluesky_processing check-counters
+```
+
+Trong container dùng tiền tố docker compose exec processing như mục B. Không có switch thì trả trạng thái attached/detached/missing của từng MV. Bật dùng ATTACH TABLE; tắt dùng DETACH TABLE ... PERMANENTLY SYNC, giữ metadata MV và toàn bộ dữ liệu counter. PERMANENTLY giữ tắt sau restart ClickHouse. Chạy lại cùng switch không đổi dữ liệu; không thao tác MV BR1–BR6.
+
+PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED mặc định false, chỉ chọn trạng thái ban đầu khi init-clickhouse/migrate-clickhouse tạo MV còn thiếu. Init/migrate lại giữ trạng thái attached/detached đã có, không ghi đè bằng env. Ba thao tác không atomic cùng nhau; cần mốc chuyển đồng nhất thì dừng/drain writer. Cài migration lần đầu cũng cần dừng writer cũ để tránh writer trực tiếp và MV cùng ghi counter. Không đổi trạng thái giữa batch đang retry để backfill counter.
+
+Tắt giữ số cũ; bật lại chỉ nhận insert tiếp theo, không tự bù giai đoạn tắt. Quyết định áp dụng theo lúc insert CH: backlog có ingest_time cũ vẫn được tính nếu ghi lúc bật. Không retry batch cũ chỉ để bổ sung counter sau đổi trạng thái; backfill cần đối soát riêng.
+
+MV đồng bộ trên đường insert, không phải worker độc lập và không tạo transaction rollback chung. Lỗi MV có thể để lại dữ liệu một phần. Giữ token/run/batch/chunk và chính sách sink interaction log/bỏ rồi tiến checkpoint hiện có; không thêm retry hoặc bỏ qua lỗi MV. Counter là công cụ kiểm chứng, không bảo đảm exactly-once hoặc chứng nhận đủ dữ liệu Kafka.
+
+[Query đối soát](queries/check_ingest_counts.sql) đếm dòng và distinct hoạt động trong [from,to) theo UTC ingestion. [So sánh normalized với MV](queries/check_ingest_vs_normalized.sql) kiểm tra projection 1–1 (delta = 0 khi MV attached suốt cửa sổ). Watchlist counter đếm post có match, không đếm số watchlist; reply/quote cùng post là hai hoạt động. Nếu MV bật cho toàn bộ cohort và đã xử lý xong, có thể đối chiếu trực tiếp projection cùng ingest_time giữa normalized và counter. Counter không đo input bị loại trước normalized; cần biết lịch bật/tắt và phạm vi nguồn khi so Kafka/Bronze.
+
+Khóa interaction_changes là (event_time, subject_uri, interaction_type); source_record_uri vẫn giữ định danh hoạt động. Backend ranking đã dùng rollup phút/giờ; preview lọc subject_uri có thể đọc nhiều lịch sử. Đánh giá khóa subject_uri và giới hạn migration tại [review B.1](../docs/processing_backend_review_vi.md#b1-uri-nguồn-và-uri-bài-đích-của-br3). CREATE IF NOT EXISTS không tự thay khóa bảng đã tồn tại.
+
+**Kiểm chứng MV 2026-11-16:** suite processing Linux đạt **193 passed, 1 deselected**, không skip; loại hai test pipeline_live khỏi lượt chạy và deselect audit script không có trong runtime image. ClickHouse 26.8.36.3/PostgreSQL riêng, Spark thật; đã test projection từng dòng cả ba cặp bảng, retry, migration và init lặp. Kiểm tra riêng restart CH xác nhận ba MV vẫn detached, CLI bật/tắt/bật lại đúng và không backfill. Dùng source mount chỉ đọc; bổ sung kafka-python đúng phiên bản pin vào thư mục tạm container, không đổi dependency repo. Chưa chạy lại Kafka end-to-end, backend/API/UI hoặc benchmark khóa.
+
+**Kiểm chứng khóa interaction 2026-11-16:** 4 test schema, rollup tương tác và counter MV đạt **4 passed** trên ClickHouse 26.8.36.3 với database riêng. Xác nhận sorting_key mới, retry và counter projection. Chưa áp dụng vào database dự án; bảng đã tồn tại không tự đổi khóa qua CREATE IF NOT EXISTS.

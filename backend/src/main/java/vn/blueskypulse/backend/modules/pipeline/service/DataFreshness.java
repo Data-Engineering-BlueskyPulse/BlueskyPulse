@@ -26,9 +26,14 @@ public class DataFreshness {
   private record Cached(Reading reading, Instant readAt) {}
 
   private static final Duration FRESH_FOR = Duration.ofSeconds(10);
-  private static final String SQL =
+  private static final String ROLLUP_SQL =
       "SELECT max(bucket_time) AS last, count() AS stored FROM ("
           + "SELECT bucket_time FROM topic_minute UNION ALL SELECT bucket_time FROM tag_minute)";
+
+  /** BR1 rollups stay empty until tracked hashtags/topics exist; posts are the fallback signal. */
+  private static final String POST_SQL =
+      "SELECT max(event_time) AS last, count() AS stored FROM post_changes"
+          + " WHERE operation = 'create'";
 
   private final ClickHouseClient client;
   private final ClickHouseSettings settings;
@@ -55,15 +60,27 @@ public class DataFreshness {
 
   private Reading read() {
     try {
-      var row = client.query(SQL, Map.of()).get(0);
-      if (ClickHouseValues.number(row, "stored") == 0) return new Reading(Availability.EMPTY, null);
-      Instant through =
-          ClickHouseValues.instant(row, "last")
-              .truncatedTo(ChronoUnit.MINUTES)
-              .plus(1, ChronoUnit.MINUTES);
+      var rollup = client.query(ROLLUP_SQL, Map.of()).get(0);
+      long stored = storedCount(rollup);
+      Instant last = stored == 0 ? null : ClickHouseValues.instant(rollup, "last");
+      if (stored == 0) {
+        var posts = client.query(POST_SQL, Map.of()).get(0);
+        stored = storedCount(posts);
+        if (stored > 0) {
+          last = ClickHouseValues.instant(posts, "last");
+        }
+      }
+      if (stored == 0) {
+        return new Reading(Availability.EMPTY, null);
+      }
+      Instant through = last.truncatedTo(ChronoUnit.MINUTES).plus(1, ChronoUnit.MINUTES);
       return new Reading(Availability.KNOWN, through);
     } catch (ApiException unavailable) {
       return new Reading(Availability.UNAVAILABLE, null);
     }
+  }
+
+  private static long storedCount(com.fasterxml.jackson.databind.JsonNode row) {
+    return ClickHouseValues.number(row, "stored");
   }
 }
