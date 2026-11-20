@@ -1,0 +1,12 @@
+**
+!processing/src/
+!processing/src/**
+!processing_alt/src/
+!processing_alt/src/**
+!processing_alt/java/KafkaEnvelope.java
+!processing_alt/requirements.lock
+!clickhouse/migrations/
+!clickhouse/migrations/**
+!backend/db/
+!backend/db/**
+**/__pycache__/
