@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from bluesky_processing.clickhouse import ClickHouseClient, INTERACTION_COLUMNS, POST_COLUMNS
+from bluesky_processing.clickhouse import CHECK_COUNTER_COLUMNS, ClickHouseClient, INTERACTION_COLUMNS, POST_COLUMNS
 from bluesky_processing.config import Settings
 
 pytestmark = pytest.mark.skipif(
@@ -46,11 +46,13 @@ def test_upgrade_preserves_business_rows_rollups_and_insert_retry(monkeypatch):
                 author_did="did:plc:author", event_time="2026-11-02T03:00:00.123456Z",
                 post_created_at="2026-11-02T03:00:00.123456Z", text_raw="Spark",
                 text_match="spark", lang="en", hashtags=["spark"], topic_ids=["tech"])
+    post["ingest_time"] = "2026-11-03T03:00:00.654321Z"
     interaction = dict(source_record_uri="at://did:plc:actor/app.bsky.feed.like/l", operation="create",
                        interaction_type="like", actor_did="did:plc:actor", subject_uri=post["record_uri"],
                        event_time="2026-11-02T04:00:00.654321Z", subject_author_did=post["author_did"],
                        subject_created_at=post["post_created_at"], subject_text=post["text_raw"],
-                       subject_lang="en", subject_hashtags=["spark"], subject_topic_ids=["tech"])
+                       subject_lang="en", subject_hashtags=["spark"], subject_topic_ids=["tech"],
+                       ingest_time=post["ingest_time"])
 
     def insert_post(row=None):
         row = row or post
@@ -65,7 +67,17 @@ def test_upgrade_preserves_business_rows_rollups_and_insert_retry(monkeypatch):
         assert indexes("post_changes") == ["idx_hashtags", "idx_topic_ids"]
         assert columns("post_changes") == list(POST_COLUMNS)
         assert columns("interaction_changes") == list(INTERACTION_COLUMNS)
-        assert columns("post_watchlist_checks") == ["record_uri", "operation", "event_time", "matches"]
+        assert columns("post_watchlist_checks") == ["record_uri", "operation", "event_time", "matches", "ingest_time"]
+        for table, fields in CHECK_COUNTER_COLUMNS.items():
+            assert columns(f"{table}_check_counter") == list(fields)
+        sorting_keys = {row["name"]: row["sorting_key"] for row in map(json.loads, client.execute(
+            f"SELECT name, sorting_key FROM system.tables WHERE database = '{database}' FORMAT JSONEachRow").splitlines())}
+        assert sorting_keys["post_changes"] == "event_time, record_uri"
+        assert sorting_keys["post_watchlist_checks"] == "event_time, record_uri"
+        assert sorting_keys["interaction_changes"] == "event_time, subject_uri, interaction_type"
+        assert sorting_keys["post_changes_check_counter"] == "ingest_time, record_uri"
+        assert sorting_keys["post_watchlist_checks_check_counter"] == "ingest_time, record_uri"
+        assert sorting_keys["interaction_changes_check_counter"] == "source_record_uri, interaction_type, ingest_time"
         # Reproduce the old schema without resetting tables, data or materialized views.
         legacy = {"source": "LowCardinality(String)", "ingest_mode": "LowCardinality(String)",
                   "job_id": "Nullable(UInt64)", "source_seq": "UInt64",

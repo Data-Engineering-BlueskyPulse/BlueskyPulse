@@ -53,7 +53,8 @@ export function AppContent({
   if (pathname === '/languages') return <LanguageAnalyticsPage />;
   if (pathname === '/hours') return <ActivityHoursPage />;
   if (pathname === '/authors') return <AuthorAnalyticsPage />;
-  if (pathname === '/status') return <PipelineStatusPage />;
+  if (pathname === '/status')
+    return <PipelineStatusPage permissions={permissions} />;
   if (pathname === '/manage')
     return <ManagementPage permissions={permissions} />;
 

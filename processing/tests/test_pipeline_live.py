@@ -3,6 +3,7 @@
 import json
 import os
 from datetime import datetime
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -11,7 +12,8 @@ pytestmark = pytest.mark.skipif(os.environ.get("PROCESSING_LIVE_TESTS") != "1",
                                reason="Requires Kafka, Hazelcast, PostgreSQL and ClickHouse")
 
 
-def test_kafka_cache_hydration_and_separate_clickhouse_consumer(tmp_path, monkeypatch, appview_server):
+@pytest.mark.parametrize("counters_enabled", [False, True])
+def test_kafka_cache_hydration_and_separate_clickhouse_consumer(tmp_path, monkeypatch, appview_server, counters_enabled):
     import psycopg
     from psycopg import sql
     from psycopg.conninfo import make_conninfo
@@ -42,7 +44,7 @@ def test_kafka_cache_hydration_and_separate_clickhouse_consumer(tmp_path, monkey
         clickhouse_database=database, postgres_dsn=make_conninfo(base.postgres_dsn.get_secret_value(), dbname=database),
         hazelcast_members=base.hazelcast_members, hazelcast_map_name="acceptance-" + suffix,
         data_dir=tmp_path/"data", checkpoint_dir=tmp_path/"checkpoints", cache_dir=base.cache_dir,
-        appview_url=appview_server.url)
+        appview_url=appview_server.url, clickhouse_check_counters_enabled=counters_enabled)
     spark = producer = query = cache = None
     try:
         admin.create_topics([NewTopic(raw_topic, 1, 1), NewTopic(output_topic, 1, 1)])
@@ -54,6 +56,7 @@ def test_kafka_cache_hydration_and_separate_clickhouse_consumer(tmp_path, monkey
         tags.set_enabled("spark", True)
         TopicStore(settings).upsert("tech", "Tech", hashtags=["untracked"])
         WatchlistStore(settings).upsert("brand", "Brand", ["spark"])
+        WatchlistStore(settings).upsert("brand-two", "Brand two", ["spark"])
         spark = create_session(settings, with_kafka=True)
         spark.sparkContext.setLogLevel("ERROR")
         cache = MetadataCache(settings)
@@ -80,7 +83,8 @@ def test_kafka_cache_hydration_and_separate_clickhouse_consumer(tmp_path, monkey
                        "tags": ["spark", "untracked"], "langs": ["vi-VN"]}}
 
         def send(key, kind, **record):
-            value = {"schema_version": 1, "ingest": {"source": "jetstream", "mode": "realtime"},
+            value = {"schema_version": 1, "ingest": {"source": "jetstream", "mode": "realtime",
+                    "ingest_time": "2026-11-11T10:05:00.654321+07:00"},
                 "message": {"payload": {"did": "did:plc:author", "collection": "app.bsky.feed." + kind,
                     "rkey": key, "operation": "create", "record": {
                         "createdAt": "2026-11-10T10:00:00.123456+07:00", **record}}}}
@@ -112,6 +116,24 @@ def test_kafka_cache_hydration_and_separate_clickhouse_consumer(tmp_path, monkey
         assert all(r["event_time"] == "2026-11-10 03:00:00.123456" for r in interactions)
         assert sum(r["subject_created_at"].startswith("2020") for r in interactions) == 2
         assert int(client.execute("SELECT count() FROM post_watchlist_checks")) == 1
+        assert int(client.execute("SELECT length(matches) FROM post_watchlist_checks")) == 2
+        for table, count in (("post_changes", 1), ("post_watchlist_checks", 1), ("interaction_changes", 4)):
+            assert int(client.execute(f"SELECT count() FROM {table}_check_counter")) == (
+                count if counters_enabled else 0)
+            assert "ingest_time" in client.execute(f"DESCRIBE TABLE {table}")
+            if counters_enabled:
+                assert int(client.execute(f"SELECT count() FROM {table}_check_counter "
+                    "WHERE ingest_time >= '2026-11-11 03:05:00' AND ingest_time < '2026-11-11 03:06:00'")) == count
+                assert client.execute(f"SELECT DISTINCT toString(ingest_time) FROM {table}_check_counter").strip() == (
+                    "2026-11-11 03:05:00.654321")
+                assert int(client.execute(f"SELECT count() FROM {table}_check_counter "
+                    "WHERE ingest_time < '2026-11-11 00:00:00'")) == 0
+        counter_query = (Path(__file__).resolve().parents[2] / "clickhouse" / "queries" / "check_ingest_counts.sql").read_text()
+        counts = {row["dataset"]: (int(row["row_count"]), int(row["distinct_activity_count"]))
+                  for row in map(json.loads, client.execute(counter_query.rstrip().rstrip(";") + " FORMAT JSONEachRow",
+                      param_from="2026-11-11 03:05:00", param_to="2026-11-11 03:06:00").splitlines())}
+        assert counts == {table: (count, count) if counters_enabled else (0, 0)
+                          for table, count in (("post_changes", 1), ("post_watchlist_checks", 1), ("interaction_changes", 4))}
         # Normalized data independently agrees with the four BR3 activity counters.
         score = client.execute("SELECT sumMerge(interaction_count_state) FROM post_interaction_minute")
         assert int(score) == 4
@@ -121,6 +143,8 @@ def test_kafka_cache_hydration_and_separate_clickhouse_consumer(tmp_path, monkey
         assert query.awaitTermination(90)
         query = None
         assert int(client.execute("SELECT count() FROM interaction_changes")) == 4
+        assert int(client.execute("SELECT count() FROM interaction_changes_check_counter")) == (
+            4 if counters_enabled else 0)
         # Eviction makes the old target a miss and refreshes metadata through AppView.
         cache.map.evict(target)
         appview_server.posts[target] = {"uri": target, "author": {"did": "did:plc:author"},
@@ -148,6 +172,8 @@ def test_kafka_cache_hydration_and_separate_clickhouse_consumer(tmp_path, monkey
         assert query.awaitTermination(90)
         query = None
         assert int(client.execute("SELECT count() FROM interaction_changes")) == 5
+        assert int(client.execute("SELECT count() FROM interaction_changes_check_counter")) == (
+            5 if counters_enabled else 0)
     finally:
         if query is not None and query.isActive:
             query.stop()

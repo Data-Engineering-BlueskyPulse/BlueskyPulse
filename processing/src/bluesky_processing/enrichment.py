@@ -27,7 +27,7 @@ def seed_post_metadata(events, cache, topic_rules: list) -> dict:
 
 def enriched_interaction(row, post, labels):
     output = {name: row[name] for name in (
-        "source_record_uri", "operation", "interaction_type", "actor_did", "subject_uri", "event_time")}
+        "source_record_uri", "operation", "interaction_type", "actor_did", "subject_uri", "event_time", "ingest_time")}
     output.update(subject_author_did=post["author_did"], subject_created_at=post["post_created_at"],
                   subject_text=post["text_raw"], subject_lang=post["lang"],
                   subject_hashtags=filter_hashtags(post["hashtags"], labels),
@@ -149,12 +149,16 @@ class EnrichmentBuffer:
 def stage_interactions(events, buffer, labels, topic_rules) -> int:
     from pyspark.sql import functions as F
 
-    candidates = to_interaction_candidates(events).withColumn("event_time", F.unix_micros("event_time"))
+    candidates = to_interaction_candidates(events)
+    for name in ("event_time", "ingest_time"):
+        candidates = candidates.withColumn(name, F.unix_micros(name))
     epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
     rows = []
     for record in candidates.toLocalIterator():
         row = record.asDict()
-        row["event_time"] = (epoch + timedelta(microseconds=row["event_time"])).isoformat(timespec="microseconds")
+        for name in ("event_time", "ingest_time"):
+            value = row[name]
+            row[name] = (epoch + timedelta(microseconds=value)).isoformat(timespec="microseconds") if value is not None else None
         rows.append(row)
     buffer.add(rows, labels, topic_rules)
     return len(rows)

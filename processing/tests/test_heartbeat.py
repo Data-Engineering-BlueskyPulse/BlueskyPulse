@@ -41,6 +41,15 @@ def test_describe_error_hides_urls_and_secrets_and_is_bounded():
     assert len(describe_error(RuntimeError("x" * 5000))) == 500
 
 
+def test_start_clears_previous_error_and_batch_fields():
+    connect = Recorder()
+    beat = make(connect)
+    beat.start()
+    statement = connect.calls[0][0]
+    assert "last_error = NULL" in statement
+    assert "last_batch_id = NULL" in statement
+
+
 def test_lifecycle_records_start_batch_drops_and_failure():
     connect = Recorder()
     beat = make(connect)

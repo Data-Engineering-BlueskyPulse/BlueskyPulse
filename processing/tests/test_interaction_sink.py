@@ -12,7 +12,7 @@ from bluesky_processing.interaction_sink import decode_interaction, insert_inter
 def interaction():
     row = {key: [] if key in {"subject_hashtags", "subject_topic_ids"} else "value" for key in INTERACTION_COLUMNS}
     row.update(operation="create", interaction_type="like", event_time="2026-11-10T10:00:00+07:00",
-               subject_created_at="2020-01-01T00:00:00Z")
+               subject_created_at="2020-01-01T00:00:00Z", ingest_time="2026-11-10T10:05:00.654321+07:00")
     return row
 
 
@@ -29,6 +29,18 @@ def test_decoder_preserves_utc_and_rejects_missing_metadata():
         decode_interaction(encoded({**interaction(), "subject_hashtags": None}))
 
 
+def test_decoder_always_preserves_collector_ingest_time():
+    row = interaction()
+    assert decode_interaction(encoded(row))["ingest_time"] == (
+        "2026-11-10T03:05:00.654321+00:00")
+    row["ingest_time"] = "2026-11-10T10:05:00"
+    with pytest.raises(ValueError, match="timezone"):
+        decode_interaction(encoded(row))
+    del row["ingest_time"]
+    with pytest.raises(KeyError, match="ingest_time"):
+        decode_interaction(encoded(row))
+
+
 def test_1000_rows_per_request_and_failed_insert_does_not_raise(caplog):
     records = Mock()
     records.orderBy.return_value.select.return_value.toLocalIterator.return_value = iter(
@@ -40,3 +52,17 @@ def test_1000_rows_per_request_and_failed_insert_does_not_raise(caplog):
     assert [len(call.args[0]) for call in client.insert_interaction_rows.call_args_list] == [1000, 1000, 300]
     assert "dropped 1000" in caplog.text
     assert client.insert_interaction_rows.call_count == 3
+
+
+def test_insert_or_mv_failure_keeps_existing_sink_drop_policy(caplog):
+    records = Mock()
+    row = {**interaction(), "ingest_time": "2026-11-10T03:05:00Z"}
+    records.orderBy.return_value.select.return_value.toLocalIterator.return_value = iter(
+        [SimpleNamespace(value=encoded(row))])
+    client, heartbeat = Mock(), Mock()
+    client.insert_interaction_rows.side_effect = RuntimeError("materialized view unavailable")
+    insert_interaction_batch(records, 2, Settings(_env_file=None, clickhouse_check_counters_enabled=True),
+                             SimpleNamespace(run_id="run"), client=client, heartbeat=heartbeat)
+    heartbeat.batch_done.assert_called_once_with(2, 0)
+    heartbeat.dropped.assert_called_once_with(1)
+    assert "ClickHouse insert failed; dropped 1 interactions" in caplog.text

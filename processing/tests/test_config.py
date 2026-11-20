@@ -112,3 +112,11 @@ def test_enriched_stream_defaults_and_native_producer_environment(monkeypatch):
 def test_raw_and_enriched_topics_cannot_be_identical():
     with pytest.raises(ValidationError, match="must be different"):
         Settings(_env_file=None, kafka_interaction_topic="bsky.raw.jetstream.live")
+
+
+def test_check_counters_default_off_and_follow_environment(monkeypatch):
+    assert not Settings(_env_file=None).clickhouse_check_counters_enabled
+    monkeypatch.setenv("PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED", "true")
+    assert Settings(_env_file=None).clickhouse_check_counters_enabled
+    monkeypatch.setenv("PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED", "false")
+    assert not Settings(_env_file=None).clickhouse_check_counters_enabled

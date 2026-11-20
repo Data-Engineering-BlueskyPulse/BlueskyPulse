@@ -46,7 +46,11 @@ afterEach(() => {
   });
 });
 
-const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const tick = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
 
 it('polls on an interval and stays quiet about the first reading', async () => {
   getPipelineStatus.mockResolvedValue(pipelineStatus('stopped'));
@@ -89,6 +93,8 @@ it('toasts a change for the worse once, and the way back to healthy', async () =
     'Pipeline stopped: The stream stopped with an error.',
   );
   getPipelineStatus.mockResolvedValue(pipelineStatus('healthy'));
+  await tick(1000);
+  expect(toast.success).not.toHaveBeenCalled();
   await tick(1000);
   expect(toast.success).toHaveBeenCalledWith('The pipeline is healthy again.');
 });

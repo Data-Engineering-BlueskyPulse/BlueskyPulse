@@ -1,8 +1,8 @@
 # Tài Liệu Thiết Kế BlueskyPulse — Ghi chú triển khai Processing
 
-**Phiên bản:** 2.0.1
+**Phiên bản:** 2.2.0
 
-**Ngày cập nhật:** 2026-11-10
+**Ngày cập nhật:** 2026-11-16
 
 **Tác giả:** Nhóm BlueskyPulse
 
@@ -86,11 +86,14 @@ Tham khảo [thiết kế xử lý](../docs/03_processing_vi.md) và [thiết k�
 - [N. Hoạt động theo ngôn ngữ BR4](#n-hoạt-động-theo-ngôn-ngữ-br4)
 - [O. SQL dữ liệu hoạt động BR5](#o-sql-dữ-liệu-hoạt-động-br5)
 - [P. Tác giả và topic BR6](#p-tác-giả-và-topic-br6)
+- [Q. Counter đối soát theo thời gian thu thập](#q-counter-đối-soát-theo-thời-gian-thu-thập)
 
 ## Lịch sử thay đổi
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 2.2.0 | 2026-11-16 | Counter chuyển sang MV; thêm ingest_time vào normalized và lệnh ATTACH/DETACH runtime. |
+| 2.1.0 | 2026-11-16 | Nhóm BlueskyPulse | Khóa post/watchlist ưu tiên event_time; thêm counter ingestion bật/tắt qua env và review backend. |
 | 2.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Rà tài liệu theo code; sửa checklist, lệnh khởi tạo/hai stream, ngưỡng timer và giới hạn cache; tách nghiệm thu lịch sử. |
 | 2.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast LRU, nhóm miss RAM, topic enriched và sink riêng; hashtag enabled không interval; retry producer native. |
 | 1.26.0 | 2026-11-03 | Nhóm BlueskyPulse | Rollup tác giả–topic BR6 phút/giờ, loại self-engagement, distinct người tương tác và SQL xếp hạng/diễn biến giờ. |
@@ -834,7 +837,7 @@ Nhóm miss chỉ nằm trong Python driver RAM, tồn tại xuyên micro-batch; 
 
 ### L.3. Kafka kết quả và ClickHouse
 
-Topic mặc định `bsky.enriched.interactions`, một message/interaction, key subject_uri, value `schema_version=1` và `interaction` có đúng cột nghiệp vụ. Không archive response AppView. Post AppView không thành post-create/watchlist.
+Topic mặc định `bsky.enriched.interactions`, một message/interaction, key subject_uri, value `schema_version=1` và `interaction` có cột nghiệp vụ cùng ingest_time collector. Không archive response AppView. Post AppView không thành post-create/watchlist.
 
 Kafka producer dùng `kafka-python` và retry native qua `PROCESSING_KAFKA_PRODUCER_CONFIG` JSON, mặc định `{}` dùng cấu hình thư viện. Có thể đặt `retries`, `retry_backoff_ms`, `delivery_timeout_ms`; không vòng retry ứng dụng. Lỗi cuối cùng log và bỏ.
 
@@ -893,7 +896,7 @@ Các JSON tại `tests/fixtures/br1_br3/` là snapshot đọc thêm của lượ
 
 ### N.1. Rollup và ngữ nghĩa
 
-[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` hiện chạy 001–008, bao gồm BR4 tại 006; chạy khi cả hai stream dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
+[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` hiện chạy 001–010, bao gồm BR4 tại 006, counter tùy chọn tại 008–009 và index `post_changes` tại 010; chạy khi cả hai stream dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
 
 Post-create đóng góp bài mới, URI bài và DID tác giả. Tương tác đóng góp URI/DID của **bài đích**, số tương tác và URI có phản hồi nếu là reply/quote. Không coi bài chỉ biết qua L4 là bài mới. Self-engagement vẫn được tính; tác giả ở đây là tác giả bài có hoạt động, không phải người like/repost. Bucket dùng event_time nguồn, kể cả khi enrichment đến muộn.
 
@@ -948,7 +951,7 @@ Test `test_activity_queries.py` dùng ClickHouse/database riêng và dữ liệu
 
 ### P.1. Rollup và cách đếm
 
-[007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_rollups.sql) tạo `author_topic_minute/hour` cùng ba MV. `init-clickhouse` chạy 001–008 (008 chỉ thêm skip index cho `post_changes`, xem [clickhouse K](../clickhouse/README.md#k-index-cho-bài-làm-căn-cứ-br1)); tạo đủ bảng/MV khi cả hai stream dừng trước khi nạp dữ liệu mới. Không tự backfill dữ liệu normalized đã có.
+[007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_rollups.sql) tạo `author_topic_minute/hour` cùng ba MV. `init-clickhouse` chạy 001–010 (010 chỉ thêm skip index cho `post_changes`, xem [clickhouse L](../clickhouse/README.md#l-index-cho-bài-làm-căn-cứ-br1)); tạo đủ bảng/MV khi cả hai stream dừng trước khi nạp dữ liệu mới. Không tự backfill dữ liệu normalized đã có.
 
 Post-create đóng góp một bài mới cho mỗi topic của tác giả. Tương tác create đóng góp một lần cho **tác giả bài đích**, dùng `subject_author_did` và `subject_topic_ids`; không phải người like/repost. BR6 loại `actor_did = subject_author_did` ngay ở MV; normalized và BR3/BR4 vẫn giữ/tính self-engagement. Topic rỗng không sinh dòng.
 
@@ -966,3 +969,28 @@ Query xếp hạng nhận topic_id, date_from/date_to UTC `[from,to)` căn phút
 ### P.3. Kiểm chứng
 
 Test ClickHouse BR6 đối chiếu bằng bộ đếm/tập hợp Python độc lập: đủ bốn loại tương tác, self ở nhiều tác giả, người tương tác lặp qua phút/giờ, nhiều bài cùng tác giả, nhiều topic/topic rỗng, tác giả chỉ có bài mới hoặc chỉ có tương tác trong cửa sổ, late event, biên thời gian, ba cách xếp hạng, đồng điểm, Top N, init lặp, retry và merge state. Đồng thời kiểm tra BR3 vẫn giữ toàn bộ tương tác. Kịch bản Kafka ngày 2026-11-03 từng đối soát hai bảng BR6 trong flow cũ; luồng Kafka mới kiểm tra ở L.5, còn BR6 có test storage/query riêng trong suite mới. Storage BR6 chạy riêng đạt **1 passed**; full suite runtime ngày 2026-11-03 đạt **123 passed, 1 deselected, 0 skipped** trong **119.91 giây**. Loại audit script `invalid_spark_archive` ngoài runtime image như trước. Log `/tmp/blueskypulse-br6-suite.log`, báo cáo JUnit `/tmp/blueskypulse-br6-suite.xml`. Compose config hợp lệ; `processing/data/` vẫn trống. Chưa chạy collector live, backfill, API/UI hoặc benchmark.
+
+
+## Q. Counter đối soát theo thời gian thu thập
+
+Ba bảng normalized luôn lưu ingest_time UTC/microsecond từ collector. Writer chỉ insert normalized; ba MV ở migration 009 sao chép dòng sang counter, không WHERE hoặc backfill tự động. Rollup nghiệp vụ tiếp tục dùng event_time; interaction_changes có khóa (event_time, subject_uri, interaction_type), post/watchlist giữ (event_time, record_uri).
+
+```bash
+python -m bluesky_processing check-counters --enable
+python -m bluesky_processing check-counters --disable
+python -m bluesky_processing check-counters
+```
+
+Lệnh bật dùng ATTACH TABLE, tắt dùng DETACH TABLE ... PERMANENTLY SYNC cho riêng ba MV counter. Không cần restart stream/sink. Tắt giữ dữ liệu và metadata; restart CH vẫn tắt; bật lại không bù insert lúc tắt. Không có switch thì xem từng MV. Trạng thái chung cho database, không riêng process. Cần mốc chuyển đồng nhất thì dừng/drain writer; không đổi trạng thái giữa batch đang retry.
+
+`PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED` (xem `.env.example`) chỉ chọn attached/detached khi **tạo mới** MV trong init/migrate; runtime dùng CLI. Với database cũ: `migrate-clickhouse` rồi `check-counters --enable` (hoặc `infra/up.sh --with-pipeline` khi `.env` có `=true`). Dòng lịch sử thiếu giờ collector có `ingest_time` mặc định Unix epoch. Message enriched cũ thiếu `ingest_time` bị log/bỏ.
+
+SQL đối soát theo cửa sổ ingestion UTC: [check_ingest_counts.sql](../clickhouse/queries/check_ingest_counts.sql), [check_ingest_vs_normalized.sql](../clickhouse/queries/check_ingest_vs_normalized.sql) (delta = 0 khi MV attached suốt cửa sổ). Service `bluesky-counter` / `counter_counts` độc lập, bucket theo `createdAt` — không thay MV audit.
+
+Sink giữ chính sách lỗi insert/MV log/bỏ và tiến checkpoint; không thêm retry. MV đồng bộ không bảo đảm transaction chung khi lỗi. Chi tiết tại [ClickHouse/K](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập). Review query backend tại [processing_backend_review_vi.md](../docs/processing_backend_review_vi.md).
+
+**Kiểm chứng MV 2026-11-16:** suite processing Linux đạt **193 passed, 1 deselected**, không skip; loại hai test pipeline_live khỏi lượt chạy và deselect audit script không có trong runtime image. ClickHouse 26.8.36.3/PostgreSQL riêng, Spark thật; đã test projection từng dòng cả ba cặp bảng, retry, migration và init lặp. Kiểm tra riêng restart CH xác nhận ba MV vẫn detached, CLI bật/tắt/bật lại đúng và không backfill. Dùng source mount chỉ đọc; bổ sung kafka-python đúng phiên bản pin vào thư mục tạm container, không đổi dependency repo. Chưa chạy lại Kafka end-to-end, backend/API/UI hoặc benchmark khóa.
+
+Các kết quả dưới đây là nghiệm thu lịch sử trước thay đổi MV, không đại diện kết quả chạy lại phiên bản này.
+
+**Kiểm chứng 2026-11-16:** full suite processing chạy trong container Linux bằng image runtime sẵn có và source mới đạt **183 passed, 0 failed, 0 skipped** trong 130,74 giây. Sau khi bổ sung SQL counter và trường hợp một post khớp hai watchlist, chạy lại hai biến thể Kafka pipeline counter tắt/bật đạt **2 passed** trong 58,45 giây. Bao gồm schema/khóa mới, UTC microsecond qua cache hit/miss, counter theo giờ collector, retry token và bật/tắt khi resume; dữ liệu/topic/database riêng, AppView HTTP fixture. Chưa build lại image, chạy collector live, public AppView, Java backend/API/UI hoặc benchmark.

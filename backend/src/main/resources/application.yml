@@ -64,5 +64,9 @@ app:
     stream-stale: 90s
     batch-idle: 5m
     data-stale: 10m
+  collector:
+    jetstream-host: jetstream.us-west.bsky.network
+    kafka-topic-live: bsky.raw.jetstream.live
+    kafka-topic-backfill: bsky.raw.jetstream.backfill
   session:
     cookie-secure: ${APP_SESSION_COOKIE_SECURE:false}

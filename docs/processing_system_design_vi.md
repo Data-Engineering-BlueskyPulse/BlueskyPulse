@@ -1,7 +1,7 @@
 # Tài Liệu Thiết Kế Hệ Thống BlueskyPulse Processing
 
-**Phiên bản:** 2.0.1
-**Ngày cập nhật:** 2026-11-10
+**Phiên bản:** 2.1.0
+**Ngày cập nhật:** 2026-11-16
 **Tác giả:** Nhóm BlueskyPulse
 
 Tài liệu mô tả kiến trúc, luồng xử lý, dữ liệu và module của processing theo triển khai hiện tại. Stream nguồn lưu raw Kafka vào Bronze và ghi post/watchlist vào ClickHouse. Enrichment dùng Hazelcast/RAM để publish interaction đủ metadata lên Kafka kết quả; Spark sink riêng ghi interaction vào ClickHouse. Các phần dưới trình bày thiết kế hệ thống, không bao gồm hướng dẫn triển khai hoặc quy trình phát triển.
@@ -38,6 +38,7 @@ Tài liệu mô tả kiến trúc, luồng xử lý, dữ liệu và module củ
 
 | Phiên bản | Ngày | Tác giả | Nội dung |
 |---|---|---|---|
+| 2.1.0 | 2026-11-16 | Nhóm BlueskyPulse | Khóa post/watchlist ưu tiên event_time; counter tùy chọn theo giờ collector và bàn giao review backend. |
 | 2.0.1 | 2026-11-10 | Nhóm BlueskyPulse | Đối chiếu lại mã nguồn; khôi phục sơ đồ micro-batch, insert/MV và phụ thuộc module; làm rõ timer, cache và chính sách lỗi hai stream. |
 | 2.0.0 | 2026-11-10 | Nhóm BlueskyPulse | Hazelcast LRU, buffer RAM và Kafka enrichment; hashtag theo danh sách hiện tại; bỏ SQLite và raw AppView. |
 | 1.0.0 | 2026-11-03 | Nhóm BlueskyPulse | Thiết kế processing create-only, enrichment, trạng thái bền, normalized và rollup/query BR1–BR6 theo mã nguồn hiện tại. |
@@ -582,6 +583,7 @@ URI bài đích phải có dạng `at://did:.../app.bsky.feed.post/<rkey>` hợp
 | lang | Nullable(String) | Schema cho phép null; chuẩn hóa nội dung hợp lệ tạo mã ngôn ngữ hoặc unknown. |
 | hashtags | Array(String) | Hashtag đang bật trong snapshot batch nguồn. |
 | topic_ids | Array(String) | Topic đã phân loại. |
+| ingest_time | DateTime64(6, UTC) | Giờ collector ghi trong envelope Kafka (`ingest.ingest_time`), UTC microsecond; không thay `event_time`. |
 
 Với ví dụ D.2, giả sử chỉ spark đang bật trong snapshot batch, topic tech khớp keyword spark và topic full khớp hashtag other, kết quả minh họa là:
 
@@ -610,6 +612,7 @@ Post vẫn được ghi nếu hashtags/topic_ids rỗng. Giờ nghiệp vụ tro
 | operation | LowCardinality(String) | create. |
 | event_time | DateTime64(6, UTC) | Giờ tạo post nguồn. |
 | matches | Array(Tuple(watchlist_id String, matched_keywords Array(String))) | Các watchlist khớp, mỗi watchlist có một phần tử. |
+| ingest_time | DateTime64(6, UTC) | Cùng giá trị collector như dòng `post_changes` tương ứng. |
 
 Ví dụ watchlist brand có hai keyword học spark và spark thì post trên tạo một phần tử `matches=[{"watchlist_id":"brand","matched_keywords":["học spark","spark"]}]`. Bảng không ghi các post không có match; không dùng số dòng checks làm tổng số post toàn tập.
 
@@ -629,6 +632,7 @@ Ví dụ watchlist brand có hai keyword học spark và spark thì post trên t
 | subject_lang | LowCardinality(String) | Ngôn ngữ bài đích, có thể unknown sau khi đã lấy được metadata. |
 | subject_hashtags | Array(String) | Hashtag đầy đủ trong metadata, lọc theo tập nhãn enabled của snapshot batch nguồn. |
 | subject_topic_ids | Array(String) | Topic trong metadata chuẩn của bài đích. |
+| ingest_time | DateTime64(6, UTC) | Giờ collector trên activity nguồn; giữ qua enrichment và Kafka enriched. |
 
 Ví dụ A like lúc 12:00 một bài của B tạo lúc 08:00 thì event_time là 12:00, subject_created_at là 08:00, actor_did là A, subject_author_did là B. Nếu like tự thân thì hai DID bằng nhau; dòng vẫn được ghi normalized, BR6 loại ở MV của riêng BR6.
 
@@ -638,11 +642,25 @@ Ba bảng được định nghĩa tại [001_normalized_tables.sql](../clickhous
 
 | Bảng | ORDER BY |
 |---|---|
-| post_changes | `(record_uri,event_time)` |
-| post_watchlist_checks | `(record_uri,event_time)` |
-| interaction_changes | `(source_record_uri,interaction_type,event_time)` |
+| post_changes | `(event_time,record_uri)` |
+| post_watchlist_checks | `(event_time,record_uri)` |
+| interaction_changes | `(event_time,subject_uri,interaction_type)` |
 
-ORDER BY là khóa sắp xếp phục vụ lưu/đọc dữ liệu, không phải unique constraint theo URI. Các bảng normalized hiện không khai báo partition, TTL hoặc skip index phụ. Không lưu metadata Kafka/collector và giờ xử lý vào ba schema này; dữ liệu truy vết nằm ở Bronze và state nội bộ. Writer giữ tọa độ Kafka trong DataFrame nguồn hoặc DataFrame sink để ổn định thứ tự chunk; không có pending SQLite.
+ORDER BY là khóa sắp xếp phục vụ lưu/đọc dữ liệu, không phải unique constraint theo URI. Các bảng normalized hiện không khai báo partition, TTL hoặc skip index phụ. Metadata Kafka đầy đủ (offset, topic, …) và giờ xử lý micro-batch không lưu trong ClickHouse; chỉ `ingest_time` collector được persist trong ba bảng normalized. Bronze và state nội bộ giữ phần truy vết còn lại. Writer giữ tọa độ Kafka trong DataFrame nguồn hoặc DataFrame sink để ổn định thứ tự chunk; không có pending SQLite.
+
+#### D.4.6. Counter ingestion tùy chọn (MV + ingest_time)
+
+[Migrations 008](../clickhouse/migrations/008_check_counters.sql) và [009](../clickhouse/migrations/009_check_counter_views.sql) tạo ba bảng `*_check_counter` và ba materialized view projection 1–1 từ normalized. MV không WHERE, không POPULATE. Writer **chỉ** insert normalized (luôn kèm `ingest_time`); khi MV đang **attached**, ClickHouse sao chép dòng sang counter đồng bộ trên đường insert.
+
+| Bảng audit | Field | ORDER BY |
+|---|---|---|
+| post_changes_check_counter | record_uri, operation, ingest_time | (ingest_time, record_uri) |
+| interaction_changes_check_counter | source_record_uri, operation, interaction_type, ingest_time | (source_record_uri, interaction_type, ingest_time) |
+| post_watchlist_checks_check_counter | record_uri, ingest_time | (ingest_time, record_uri) |
+
+`PROCESSING_CLICKHOUSE_CHECK_COUNTERS_ENABLED` (mặc định false) chỉ chọn attached/detached khi **tạo mới** ba MV lần đầu trong `init-clickhouse` / `migrate-clickhouse`. Runtime đổi bằng `python -m bluesky_processing check-counters --enable|--disable` (ATTACH / DETACH PERMANENTLY SYNC), không restart Spark. Tắt giữ dữ liệu counter; bật lại không backfill cửa sổ đã tắt. Lỗi insert normalized vẫn theo chính sách sink hiện tại; MV không tạo transaction chung với bảng gốc.
+
+Đối soát theo cửa sổ ingestion UTC: [check_ingest_counts.sql](../clickhouse/queries/check_ingest_counts.sql), [check_ingest_vs_normalized.sql](../clickhouse/queries/check_ingest_vs_normalized.sql). Service `bluesky-counter` và bảng `counter_counts` (bucket theo `createdAt`) là luồng độc lập so raw Kafka với processing theo `event_time`, không thay MV audit. Chi tiết vận hành tại [ClickHouse/K](../clickhouse/README.md#k-counter-đối-soát-theo-giờ-thu-thập) và [review backend](processing_backend_review_vi.md).
 
 ### D.5. Dữ liệu trạng thái và checkpoint
 
