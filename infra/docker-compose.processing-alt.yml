@@ -1,0 +1,60 @@
+services:
+  processing-alt: &processing-alt
+    profiles: ["processing-alt"]
+    image: blueskypulse-processing-alt:local
+    build:
+      context: ..
+      dockerfile: processing_alt/Dockerfile
+    init: true
+    command: ["config"]
+    stop_grace_period: 60s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      hazelcast:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC_LIVE: ${KAFKA_TOPIC_LIVE:-bsky.raw.jetstream.live}
+      POSTGRES_DSN: ${PROCESSING_ALT_POSTGRES_DSN:-postgresql://bluesky:bluesky@postgres:5432/bluesky}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_ALT_DB: ${CLICKHOUSE_ALT_DB:-bluesky_alt}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-bluesky}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-bluesky}
+      PROCESSING_ALT_HAZELCAST_MEMBERS: '["hazelcast:5701"]'
+      PROCESSING_ALT_HAZELCAST_CLUSTER_NAME: ${PROCESSING_ALT_HAZELCAST_CLUSTER_NAME:-blueskypulse}
+      PROCESSING_ALT_HAZELCAST_MAP_NAME: ${PROCESSING_ALT_HAZELCAST_MAP_NAME:-post-metadata-flink}
+      PROCESSING_ALT_HAZELCAST_TIMEOUT_SECONDS: ${PROCESSING_ALT_HAZELCAST_TIMEOUT_SECONDS:-10}
+      PROCESSING_ALT_KAFKA_INTERACTION_TOPIC: ${PROCESSING_ALT_KAFKA_INTERACTION_TOPIC:-bsky.enriched.interactions.flink}
+      PROCESSING_ALT_KAFKA_PRODUCER_CONFIG: '${PROCESSING_ALT_KAFKA_PRODUCER_CONFIG:-{}}'
+      PROCESSING_ALT_CLICKHOUSE_BATCH_ROWS: ${PROCESSING_ALT_CLICKHOUSE_BATCH_ROWS:-1000}
+      PROCESSING_ALT_CLICKHOUSE_CHECK_COUNTERS_ENABLED: ${PROCESSING_ALT_CLICKHOUSE_CHECK_COUNTERS_ENABLED:-false}
+      PROCESSING_ALT_CLICKHOUSE_TIMEOUT_SECONDS: ${PROCESSING_ALT_CLICKHOUSE_TIMEOUT_SECONDS:-30}
+      PROCESSING_ALT_APPVIEW_URL: ${PROCESSING_ALT_APPVIEW_URL:-https://public.api.bsky.app}
+      PROCESSING_ALT_APPVIEW_TIMEOUT_SECONDS: ${PROCESSING_ALT_APPVIEW_TIMEOUT_SECONDS:-15}
+      PROCESSING_ALT_APPVIEW_MIN_REQUEST_INTERVAL_SECONDS: ${PROCESSING_ALT_APPVIEW_MIN_REQUEST_INTERVAL_SECONDS:-1}
+      PROCESSING_ALT_ENRICHMENT_INTERVAL_SECONDS: ${PROCESSING_ALT_ENRICHMENT_INTERVAL_SECONDS:-60}
+      PROCESSING_ALT_ENRICHMENT_MAX_URIS: ${PROCESSING_ALT_ENRICHMENT_MAX_URIS:-25}
+      PROCESSING_ALT_ENRICHMENT_MAX_ROWS: ${PROCESSING_ALT_ENRICHMENT_MAX_ROWS:-1000}
+      PROCESSING_ALT_FLINK_SOURCE_PARALLELISM: ${PROCESSING_ALT_FLINK_SOURCE_PARALLELISM:-2}
+      PROCESSING_ALT_FLINK_CHECKPOINT_INTERVAL_MS: ${PROCESSING_ALT_FLINK_CHECKPOINT_INTERVAL_MS:-5000}
+      PROCESSING_ALT_FLINK_FLUSH_INTERVAL_MS: ${PROCESSING_ALT_FLINK_FLUSH_INTERVAL_MS:-1000}
+    volumes:
+      - processing-alt-data:/app/processing_alt/data
+
+  processing-alt-stream:
+    <<: *processing-alt
+    restart: on-failure:5
+    command: ["stream", "--checkpoint"]
+
+  processing-alt-sink:
+    <<: *processing-alt
+    restart: on-failure:5
+    command: ["stream-interactions", "--checkpoint"]
+
+volumes:
+  processing-alt-data:
