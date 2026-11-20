@@ -1,0 +1,111 @@
+name: blueskypulse-benchmark
+
+x-engine-env: &engine-env
+  KAFKA_BOOTSTRAP: kafka:9092
+  KAFKA_TOPIC_LIVE: ${BENCH_RAW_TOPIC:-benchmark.unset}
+  POSTGRES_DSN: postgresql://bluesky:bluesky@postgres:5432/${BENCH_CONFIG_DB:-bluesky}
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: bluesky
+  CLICKHOUSE_PASSWORD: bluesky
+
+services:
+  postgres:
+    extends:
+      file: ../infra/docker-compose.yml
+      service: postgres
+    ports: !reset []
+  kafka:
+    extends:
+      file: ../infra/docker-compose.yml
+      service: kafka
+    ports: !reset []
+  clickhouse:
+    extends:
+      file: ../infra/docker-compose.yml
+      service: clickhouse
+    ports: !reset []
+    environment:
+      CLICKHOUSE_DB: bluesky
+      CLICKHOUSE_USER: bluesky
+      CLICKHOUSE_PASSWORD: bluesky
+  hazelcast:
+    extends:
+      file: ../infra/docker-compose.yml
+      service: hazelcast
+    ports: !reset []
+
+  collector:
+    image: blueskypulse-benchmark-collector:local
+    build: ../collector
+    profiles: [benchmark]
+    init: true
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      POSTGRES_DSN: postgresql://bluesky:bluesky@postgres:5432/${BENCH_CONFIG_DB:-bluesky}
+      KAFKA_TOPIC_LIVE: ${BENCH_RAW_TOPIC:-benchmark.unset}
+      KAFKA_TOPIC_DLQ: ${BENCH_RAW_TOPIC:-benchmark.unset}.dlq
+      JETSTREAM_HOST: ${BENCH_JETSTREAM_HOST:-jetstream.us-west.bsky.network}
+
+  spark:
+    image: blueskypulse-benchmark-spark:local
+    build:
+      context: ../processing
+      target: runtime
+    profiles: [benchmark]
+    init: true
+    cpus: 2
+    mem_limit: 4g
+    environment:
+      <<: *engine-env
+      CLICKHOUSE_DB: ${BENCH_RESULT_DB:-bluesky}
+      PROCESSING_HAZELCAST_MEMBERS: '["hazelcast:5701"]'
+      PROCESSING_HAZELCAST_MAP_NAME: ${BENCH_RESULT_DB:-bluesky}
+      PROCESSING_KAFKA_INTERACTION_TOPIC: ${BENCH_RAW_TOPIC:-benchmark.unset}.enriched
+      PROCESSING_CLICKHOUSE_BATCH_ROWS: 1000
+      PROCESSING_CHECKPOINT_DIR: /app/processing/data/checkpoints
+    volumes:
+      - spark-cache:/app/processing/.cache
+      - ../processing/src:/app/processing/src:ro
+      - ../clickhouse/migrations:/app/clickhouse/migrations:ro
+      - ../backend/db:/app/backend/db:ro
+
+  flink:
+    image: blueskypulse-benchmark-flink:local
+    build:
+      context: ..
+      dockerfile: processing_alt/Dockerfile
+    profiles: [benchmark]
+    init: true
+    cpus: 2
+    mem_limit: 4g
+    environment:
+      <<: *engine-env
+      CLICKHOUSE_ALT_DB: ${BENCH_RESULT_DB:-bluesky}
+      PROCESSING_ALT_HAZELCAST_MEMBERS: '["hazelcast:5701"]'
+      PROCESSING_ALT_HAZELCAST_MAP_NAME: ${BENCH_RESULT_DB:-bluesky}
+      PROCESSING_ALT_KAFKA_INTERACTION_TOPIC: ${BENCH_RAW_TOPIC:-benchmark.unset}.enriched
+      PROCESSING_ALT_CLICKHOUSE_BATCH_ROWS: 1000
+      PROCESSING_ALT_CHECKPOINT_DIR: /app/processing_alt/data/checkpoints
+
+  tools:
+    image: blueskypulse-benchmark-tools:local
+    build: .
+    profiles: [benchmark]
+    user: "${BENCH_UID:-1000}:${BENCH_GID:-1000}"
+    environment:
+      <<: *engine-env
+      BENCH_RESULT_DB: ${BENCH_RESULT_DB:-bluesky}
+      BENCH_JETSTREAM_HOST: ${BENCH_JETSTREAM_HOST:-jetstream.us-west.bsky.network}
+      PYTHONPATH: /app/processing/src
+      MPLCONFIGDIR: /tmp/matplotlib
+    volumes:
+      - ./data:/data
+      - ./bench.py:/app/bench.py:ro
+      - ./resources.py:/app/resources.py:ro
+      - ../processing/src:/app/processing/src:ro
+
+volumes:
+  postgres-data:
+  kafka-data:
+  clickhouse-data:
+  spark-cache:
