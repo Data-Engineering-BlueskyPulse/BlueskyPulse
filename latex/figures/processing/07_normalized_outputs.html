@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hai đường ghi vào ba bảng chuẩn hóa</title>
+    <link rel="stylesheet" href="diagram.css">
+</head>
+<body>
+<main class="diagram" aria-label="Hai đường ghi vào ba bảng chuẩn hóa">
+    <div class="panel">
+        <section class="write-row" aria-label="Đường ghi bài đăng và watchlist">
+            <div class="node engine">
+                <strong>Spark nguồn</strong>
+                <span>Ghi trực tiếp bài đăng và kết quả khớp watchlist</span>
+            </div>
+            <span class="connector" aria-hidden="true"></span>
+            <div class="tables">
+                <h2 class="section-label">ClickHouse · Silver</h2>
+                <div class="table-name"><code>post_changes</code></div>
+                <div class="table-name"><code>post_watchlist_checks</code></div>
+            </div>
+        </section>
+        <section class="write-row" aria-label="Đường ghi tương tác">
+            <div class="two-step">
+                <div class="node input">
+                    <strong>Kafka enriched</strong>
+                    <span>Tương tác đủ metadata</span>
+                </div>
+                <span class="connector" aria-hidden="true"></span>
+                <div class="node engine">
+                    <strong>Spark sink</strong>
+                    <span>Kiểm tra message</span>
+                </div>
+            </div>
+            <span class="connector" aria-hidden="true"></span>
+            <div class="tables">
+                <h2 class="section-label">ClickHouse · Silver</h2>
+                <div class="table-name"><code>interaction_changes</code></div>
+            </div>
+        </section>
+    </div>
+</main>
+</body>
+</html>

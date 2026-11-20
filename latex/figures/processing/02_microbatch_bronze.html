@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Từ micro-batch Kafka đến bản thô và nhánh xử lý</title>
+    <link rel="stylesheet" href="diagram.css">
+</head>
+<body>
+<main class="diagram" aria-label="Từ micro-batch Kafka đến bản thô và nhánh xử lý">
+    <div class="panel">
+        <div class="two-step centered batch-entry">
+            <div class="node input">
+                <strong>Kafka nguồn</strong>
+                <span>Lô record và Kafka metadata</span>
+            </div>
+            <span class="connector" aria-hidden="true"></span>
+            <div class="node engine">
+                <strong>Spark <code>foreachBatch</code></strong>
+                <span>Cùng lô dữ liệu trong bộ nhớ</span>
+            </div>
+        </div>
+        <div class="fork batch-fork" aria-hidden="true"><span class="split"></span></div>
+        <div class="two-branches">
+            <section class="lane">
+                <h2>1. Lưu bản thô</h2>
+                <div class="node output">
+                    <strong>Bronze Parquet</strong>
+                    <span>Raw bytes, topic, partition và offset</span>
+                </div>
+            </section>
+            <section class="lane">
+                <h2>2. Xử lý cùng lô trong bộ nhớ</h2>
+                <div class="node engine">
+                    <strong>Chuẩn hóa dữ liệu</strong>
+                    <span>Đọc envelope và nội dung record</span>
+                </div>
+            </section>
+        </div>
+    </div>
+</main>
+</body>
+</html>

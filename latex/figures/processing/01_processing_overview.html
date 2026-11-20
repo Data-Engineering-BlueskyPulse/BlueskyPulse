@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Luồng xử lý bài đăng và tương tác</title>
+    <link rel="stylesheet" href="diagram.css">
+</head>
+<body>
+<main class="diagram" aria-label="Luồng xử lý bài đăng và tương tác">
+    <div class="panel wide-branch">
+        <div class="node metadata centered">
+            <strong>PostgreSQL</strong>
+            <span>Rule hashtag, topic, watchlist</span>
+        </div>
+        <span class="connector down" aria-hidden="true"></span>
+        <div class="three-step">
+            <div class="node input">
+                <strong>Kafka nguồn</strong>
+                <span>Sự kiện từ collector</span>
+            </div>
+            <span class="connector" aria-hidden="true"></span>
+            <div class="node engine">
+                <strong>Spark nguồn</strong>
+                <span>Đọc theo micro-batch</span>
+            </div>
+            <span class="connector" aria-hidden="true"></span>
+            <div class="node output">
+                <strong>Bronze Parquet</strong>
+                <span>Lưu bản thô và Kafka offset</span>
+            </div>
+        </div>
+        <div class="fork" aria-hidden="true"><span class="split"></span></div>
+        <div class="two-branches">
+            <section class="lane">
+                <h2>Bài đăng và watchlist</h2>
+                <div class="node engine">
+                    <strong>Chuẩn hóa, đối chiếu</strong>
+                    <span>Bài đăng và kết quả khớp</span>
+                </div>
+            </section>
+            <section class="lane">
+                <h2>Tương tác</h2>
+                <div class="three-step">
+                    <div class="node metadata">
+                        <strong>Bổ sung metadata</strong>
+                        <span>Hazelcast, AppView</span>
+                    </div>
+                    <span class="connector" aria-hidden="true"></span>
+                    <div class="node input">
+                        <strong>Kafka kết quả</strong>
+                        <span>Tương tác đã bổ sung</span>
+                    </div>
+                    <span class="connector" aria-hidden="true"></span>
+                    <div class="node engine">
+                        <strong>Spark sink</strong>
+                        <span>Kiểm tra và ghi</span>
+                    </div>
+                </div>
+            </section>
+        </div>
+        <div class="join" aria-hidden="true"><span class="split"></span></div>
+        <div class="node output centered">
+            <strong>ClickHouse</strong>
+            <span>Dữ liệu chuẩn hóa và rollup</span>
+        </div>
+    </div>
+</main>
+</body>
+</html>

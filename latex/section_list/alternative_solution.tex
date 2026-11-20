@@ -1,0 +1,127 @@
+\subsection{Giải pháp thay thế và cơ sở so sánh}
+\label{subsec:alternative-solution}
+
+\subsubsection{Xử lý luồng liên tục bằng Apache Flink}
+
+Giải pháp thay thế dùng Apache Flink DataStream thay cho Spark Structured
+Streaming ở tầng xử lý. Cả hai phục vụ mục tiêu gần thời gian thực từ cùng
+nguồn Kafka, dùng chung quy tắc chuẩn hóa và đối chiếu cấu hình PostgreSQL,
+lưu dữ liệu thô ở Bronze Parquet và ghi vào cùng cấu trúc bảng, materialized
+view trong ClickHouse. Luồng Flink cũng có job riêng để đọc topic tương tác
+đã bổ sung metadata và ghi \texttt{interaction\_changes}.
+
+\begin{table}[H]
+    \centering
+    \caption{Khác biệt trong cách xử lý và ghi dữ liệu}
+    \label{tab:alternative-processing}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{@{}p{0.19\textwidth}XX@{}}
+        \toprule
+        \textbf{Bước} & \textbf{Spark Structured Streaming} & \textbf{Apache Flink DataStream} \\
+        \midrule
+        Đọc và xử lý & Spark gom sự kiện Kafka thành micro-batch.
+        Callback \texttt{foreachBatch} xử lý từng lô. &
+        Flink đọc Kafka liên tục và chuẩn hóa từng sự kiện khi sự kiện đến. \\
+        Ghi đầu ra & Spark lưu Bronze và ghi dữ liệu chuẩn hóa theo các
+        nhóm dòng trong phạm vi micro-batch. &
+        Flink đệm đầu ra để ghi. Mặc định bộ đệm được xả khi đủ 1.000 dòng
+        hoặc sau 1 giây kể từ dòng đầu tiên. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\subsubsection{Thiết lập và tiêu chí so sánh}
+
+\begin{itemize}
+    \item \textbf{Dữ liệu thử.} Collector thu 1.001 bài đăng thật từ Jetstream,
+    mỗi bài có URI riêng. Tập thử loại bản ghi không hợp lệ và bài reply hoặc
+    quote cần bổ sung metadata. Phép đo bao phủ luồng tạo bài đăng, ghi Bronze
+    và ClickHouse, đối soát hashtag/chủ đề của BR1 và lượt nhắc theo từ khóa
+    theo dõi của BR2.
+    \item \textbf{Điều kiện chạy.} Benchmark phát lại cùng dữ liệu cho
+    Spark 4.2.1 và PyFlink 2.2.1 ở mức 20 và 50 sự kiện/giây. Mỗi lượt
+    phát dữ liệu trong 20 giây, sau một bài khởi động. Mỗi cặp công cụ
+    và mức tải được lặp ba lần, tổng cộng 12 lượt. Trong mỗi cặp, Spark chạy
+    trước Flink. Hai công cụ dùng cùng bộ luật, Kafka sáu partition và giới
+    hạn 2 CPU, 4 GiB RAM cho mỗi container xử lý.
+    \item \textbf{Độ trễ dữ liệu.} Tính từ lúc đưa sự kiện vào Kafka producer
+    đến lần đầu truy vấn thấy URI bài trong \texttt{post\_changes}. Mỗi lượt
+    lấy 128 URI và truy vấn ClickHouse mỗi 250 ms. Báo cáo phân vị 50 (p50)
+    và phân vị 95 (p95). Thời gian xử lý hết tồn tính từ lúc Kafka xác nhận
+    toàn bộ lượt phát đến khi ClickHouse có đủ kết quả BR1--BR2.
+    \item \textbf{Tài nguyên.} Lấy mẫu CPU và RAM của container xử lý từ
+    cgroup v2 khoảng mỗi 250 ms, từ sự kiện đo đầu tiên đến khi kết quả đã đủ
+    trong ClickHouse. So sánh CPU-giây trên 1.000 sự kiện, RAM trung bình theo
+    thời gian và RAM đỉnh quan sát được.
+\end{itemize}
+
+\subsubsection{Kết quả benchmark}
+
+Cả 12 lượt hợp lệ đều khớp URI bài đăng, các lượt nhắc theo từ khóa theo dõi
+và số đếm BR1--BR2 theo từng phút UTC với kết quả tính từ dữ liệu đầu vào.
+Các bảng dưới đây dùng trung vị của ba lần lặp cho từng chỉ số.
+
+\begin{table}[H]
+    \centering
+    \caption{Độ trễ và thời gian xử lý hết tồn theo mức tải}
+    \label{tab:alternative-benchmark-latency}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{@{}lXrrr@{}}
+        \toprule
+        \textbf{Tải (sự kiện/giây)} & \textbf{Công cụ} &
+        \textbf{p50 (giây)} & \textbf{p95 (giây)} & \textbf{Hết tồn (giây)} \\
+        \midrule
+        20 & Spark & 8,70 & 12,58 & 9,78 \\
+        20 & Flink & 0,98 & 1,54 & 0,78 \\
+        50 & Spark & 8,81 & 12,90 & 10,29 \\
+        50 & Flink & 1,63 & 2,93 & 0,79 \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=0.36\textheight,keepaspectratio]{figures/benchmark/latency-p95.png}
+    \caption{Trung vị độ trễ p95 theo công cụ xử lý và mức tải}
+    \label{fig:alternative-benchmark-latency}
+\end{figure}
+
+\begin{table}[H]
+    \centering
+    \caption{Mức sử dụng CPU và RAM theo mức tải}
+    \label{tab:alternative-benchmark-resources}
+    \small
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\textwidth}{@{}lXrrr@{}}
+        \toprule
+        \textbf{Tải (sự kiện/giây)} & \textbf{Công cụ} &
+        \shortstack{\textbf{CPU-giây trên}\\\textbf{1.000 sự kiện}} &
+        \shortstack{\textbf{RAM trung bình}\\\textbf{(MiB)}} &
+        \shortstack{\textbf{RAM đỉnh}\\\textbf{(MiB)}} \\
+        \midrule
+        20 & Spark & 123,4 & 869 & 1.021 \\
+        20 & Flink & 45,0 & 796 & 802 \\
+        50 & Spark & 50,5 & 879 & 1.034 \\
+        50 & Flink & 29,2 & 792 & 799 \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=0.36\textheight,keepaspectratio]{figures/benchmark/resources.png}
+    \caption{Trung vị CPU-giây trên 1.000 sự kiện và RAM đỉnh theo mức tải}
+    \label{fig:alternative-benchmark-resources}
+\end{figure}
+
+Ở hai mức tải đã đo, Flink giảm độ trễ p95 khoảng 77--88\% so với Spark.
+Mức giảm này đi cùng mức sử dụng CPU-giây trên 1.000 sự kiện thấp hơn
+khoảng 42--64\% và RAM đỉnh thấp hơn khoảng 21--23\%.
+
+Kết luận giới hạn ở luồng tạo bài phục vụ BR1--BR2, hai mức tải đã thử và
+cửa sổ đo đến khi ClickHouse đủ kết quả. Phép đo chưa bao gồm tài nguyên của
+các dịch vụ phụ trợ, chi phí lúc khởi động hoặc khi rảnh, tải cao hơn, luồng
+bổ sung metadata tương tác hay phục hồi sau sự cố. Số liệu lấy từ lượt
+\path{20261120_070512_15238} của bộ benchmark trong dự án.

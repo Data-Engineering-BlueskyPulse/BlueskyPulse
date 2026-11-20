@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="vi">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tách các quan hệ tương tác</title>
+    <link rel="stylesheet" href="diagram.css">
+</head>
+<body>
+<main class="diagram" aria-label="Tách các quan hệ tương tác">
+    <div class="panel">
+        <div class="comparison">
+            <h2 class="section-label">Sự kiện nguồn</h2>
+            <span aria-hidden="true"></span>
+            <div class="result-pair result-labels">
+                <h2 class="section-label">Bản ghi bài đăng</h2>
+                <h2 class="section-label">Quan hệ tương tác</h2>
+            </div>
+
+            <div class="node input"><strong>Bài thường</strong></div>
+            <span class="connector" aria-hidden="true"></span>
+            <div class="result-pair outputs">
+                <div class="node engine"><strong>Bài đăng mới</strong></div>
+                <div class="absent" aria-label="Không có quan hệ tương tác">—</div>
+            </div>
+
+            <div class="node input"><strong>Reply / quote</strong></div>
+            <span class="connector" aria-hidden="true"></span>
+            <div class="result-pair outputs">
+                <div class="node engine"><strong>Bài đăng mới</strong></div>
+                <div class="node output"><strong>Quan hệ reply / quote</strong></div>
+            </div>
+
+            <div class="node input"><strong>Like / repost</strong></div>
+            <span class="connector" aria-hidden="true"></span>
+            <div class="result-pair outputs">
+                <div class="absent" aria-label="Không có bản ghi bài đăng">—</div>
+                <div class="node output"><strong>Quan hệ like / repost</strong></div>
+            </div>
+        </div>
+        <section class="lane relation">
+            <h2>Vai trò trong một quan hệ tương tác</h2>
+            <div class="three-step">
+                <div class="node engine"><strong>Người thực hiện</strong></div>
+                <span class="connector" aria-hidden="true"></span>
+                <div class="node output"><strong>URI bài đích</strong></div>
+                <span class="connector" aria-hidden="true"></span>
+                <div class="node metadata">
+                    <strong>Tác giả bài đích</strong>
+                    <span>Thông tin cần bổ sung</span>
+                </div>
+            </div>
+        </section>
+    </div>
+</main>
+</body>
+</html>
