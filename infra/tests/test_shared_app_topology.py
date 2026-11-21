@@ -40,10 +40,11 @@ class SharedAppTopologyTest(unittest.TestCase):
         self.assertEqual(config['services']['frontend']['environment']['API_UPSTREAM'], 'backend:8080')
         self.assertEqual(config['services']['backend']['environment']['APP_CLICKHOUSE_URL'], '')
 
-    def test_analytics_store_is_not_connected_unless_configured(self):
+    def test_analytics_store_defaults_to_infra_clickhouse_without_password(self):
         backend = compose_config('docker-compose.app.yml')['services']['backend']
-        self.assertEqual(backend['environment']['APP_CLICKHOUSE_URL'], '')
-        self.assertEqual(backend['environment']['APP_CLICKHOUSE_USER'], '')
+        self.assertEqual(backend['environment']['APP_CLICKHOUSE_URL'], 'http://clickhouse:8123')
+        self.assertEqual(backend['environment']['APP_CLICKHOUSE_USER'], 'bluesky_app')
+        self.assertEqual(backend['environment']['APP_CLICKHOUSE_PASSWORD'], '')
 
     def test_frontend_can_start_independently_of_docker_backend(self):
         config = compose_config('docker-compose.app.yml')
