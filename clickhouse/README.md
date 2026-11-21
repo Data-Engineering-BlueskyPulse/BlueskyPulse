@@ -20,6 +20,7 @@
 - [I. SQL dữ liệu hoạt động BR5](#i-sql-dữ-liệu-hoạt-động-br5)
 - [J. Tác giả và topic BR6](#j-tác-giả-và-topic-br6)
 - [K. Counter đối soát theo giờ thu thập](#k-counter-đối-soát-theo-giờ-thu-thập)
+- [L. Index cho bài làm căn cứ BR1](#l-index-cho-bài-làm-căn-cứ-br1)
 
 ## Lịch sử thay đổi
 
@@ -48,7 +49,7 @@ Spark nguồn chuẩn hóa raw micro-batch rồi insert post/watchlist; buffer P
 
 ## B. Khởi tạo
 
-Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized, rollup BR1–BR4/BR6 ở 001–007, ba bảng counter ở 008 và ba MV tùy chọn ở 009 sau khi ClickHouse healthy (BR5 dùng lại rollup, không thêm migration):
+Compose mount migration read-only vào container processing. Database lấy từ cấu hình Compose; khởi tạo ba bảng normalized, rollup BR1–BR4/BR6 ở 001–007, ba bảng counter ở 008, ba MV tùy chọn ở 009 và index phụ của `post_changes` ở 010 sau khi ClickHouse healthy (BR5 dùng lại rollup, không thêm migration):
 
 ```powershell
 docker compose --env-file .env -f infra/docker-compose.yml up -d clickhouse processing
@@ -89,7 +90,7 @@ ORDER BY tag, bucket_time;
 
 [003_topic_rollups.sql](migrations/003_topic_rollups.sql) tạo topic_minute/hour bằng AggregatingMergeTree theo `(topic_id,bucket_time)`, partition ngày UTC, chưa có TTL/index phụ. mv_topic_minute mở topic_ids của post-create; mv_topic_hour gộp state phút lên giờ. Cả hai bảng giữ cửa sổ dedup 10000 để hỗ trợ retry cùng token của writer, không phải dedup nghiệp vụ cross-run.
 
-Topic được processing gắn từ dictionary/text/hashtag đầy đủ trước khi lọc hashtag Silver; MV không đọc PostgreSQL hoặc tự khớp lại nội dung. Một post thuộc nhiều topic đóng góp cho từng topic; không cộng các topic để suy tổng toàn tập. Mảng topic rỗng không tạo dòng rollup và không làm mất post Silver. init-clickhouse chạy 001–009 theo thứ tự, không tự tính lại lịch sử hoặc sửa bảng cũ có schema khác.
+Topic được processing gắn từ dictionary/text/hashtag đầy đủ trước khi lọc hashtag Silver; MV không đọc PostgreSQL hoặc tự khớp lại nội dung. Một post thuộc nhiều topic đóng góp cho từng topic; không cộng các topic để suy tổng toàn tập. Mảng topic rỗng không tạo dòng rollup và không làm mất post Silver. init-clickhouse chạy 001–010 theo thứ tự, không tự tính lại lịch sử hoặc sửa bảng cũ có schema khác.
 
 ```sql
 SELECT topic_id, bucket_time, sumMerge(post_count_state) AS new_posts
@@ -256,3 +257,16 @@ Khóa interaction_changes là (event_time, subject_uri, interaction_type); sourc
 **Kiểm chứng MV 2026-11-16:** suite processing Linux đạt **193 passed, 1 deselected**, không skip; loại hai test pipeline_live khỏi lượt chạy và deselect audit script không có trong runtime image. ClickHouse 26.8.36.3/PostgreSQL riêng, Spark thật; đã test projection từng dòng cả ba cặp bảng, retry, migration và init lặp. Kiểm tra riêng restart CH xác nhận ba MV vẫn detached, CLI bật/tắt/bật lại đúng và không backfill. Dùng source mount chỉ đọc; bổ sung kafka-python đúng phiên bản pin vào thư mục tạm container, không đổi dependency repo. Chưa chạy lại Kafka end-to-end, backend/API/UI hoặc benchmark khóa.
 
 **Kiểm chứng khóa interaction 2026-11-16:** 4 test schema, rollup tương tác và counter MV đạt **4 passed** trên ClickHouse 26.8.36.3 với database riêng. Xác nhận sorting_key mới, retry và counter projection. Chưa áp dụng vào database dự án; bảng đã tồn tại không tự đổi khóa qua CREATE IF NOT EXISTS.
+
+## L. Index cho bài làm căn cứ BR1
+
+Hai drawer "xem bài" (BR1 và watchlist) cần danh sách bài cụ thể nên đọc `post_changes` / `post_watchlist_checks`; tổng số trong drawer lấy từ rollup `tag_minute`/`topic_minute`/`watchlist_minute`, cùng con số với biểu đồ. [010_post_change_indexes.sql](migrations/010_post_change_indexes.sql) thêm hai skip index `bloom_filter` cho `post_changes.hashtags` và `post_changes.topic_ids`, để câu `has(hashtags, nhãn)` bỏ qua các khối không chứa nhãn. Migration chỉ thêm index, không đổi dữ liệu hay luồng ghi, và chạy lại được (`IF NOT EXISTS`). Kết quả query giống nhau khi có hoặc không có index.
+
+Index chỉ áp dụng cho part ghi sau migration. Với dữ liệu đã có, chạy một lần (nền, tốn IO/CPU nên chọn giờ thấp điểm):
+
+```sql
+ALTER TABLE post_changes MATERIALIZE INDEX idx_hashtags;
+ALTER TABLE post_changes MATERIALIZE INDEX idx_topic_ids;
+```
+
+Đo trên dữ liệu giả lập (3 triệu bài trong 7 ngày, ClickHouse 26.8 dùng một lần, cửa sổ một giờ, trang 20 bài): nhãn hiếm giảm từ 3,0 triệu dòng đọc xuống 0 đến 33 nghìn; nhãn chiếm 2–25% bài giảm khoảng một nửa; `count()` của nhãn phổ biến không giảm, vì vậy tổng được lấy từ rollup. Đây không phải benchmark trên dữ liệu thật; thứ tự `ORDER BY (record_uri, event_time)` khiến `event_time` không được tách theo khối, nên không có index theo thời gian.

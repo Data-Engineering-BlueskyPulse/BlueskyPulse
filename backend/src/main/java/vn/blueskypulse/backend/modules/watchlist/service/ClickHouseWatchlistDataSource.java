@@ -83,56 +83,65 @@ public class ClickHouseWatchlistDataSource implements WatchlistDataSource {
   @Override
   public Evidence evidence(WatchlistQuery query) {
     require(query.watchlistId());
-    String matching =
+    var parameters = parameters(query);
+    // The total is the number the chart shows, so it comes from the rollup, not a scan of checks.
+    String totalSql =
         """
+        SELECT sumMerge(mention_count_state) AS mentions
+        FROM watchlist_minute
+        WHERE watchlist_id = {watchlist_id:String}
+          AND bucket_time >= {date_from:DateTime('UTC')}
+          AND bucket_time < {date_to:DateTime('UTC')}
+        """;
+    long total = number(live.clickHouse().query(totalSql, parameters).get(0), "mentions");
+    // One row more than the page tells whether another page exists, whatever the rollup total says.
+    parameters.put("offset", String.valueOf(query.offset()));
+    parameters.put("limit", String.valueOf(query.limit() + 1));
+    String pageSql =
+        """
+        SELECT record_uri, event_time, matched.matched_keywords AS keywords
         FROM post_watchlist_checks ARRAY JOIN matches AS matched
         WHERE operation = 'create'
           AND matched.watchlist_id = {watchlist_id:String}
           AND event_time >= {date_from:DateTime('UTC')}
           AND event_time < {date_to:DateTime('UTC')}
+        ORDER BY event_time DESC, record_uri ASC
+        LIMIT {limit:UInt32} OFFSET {offset:UInt32}
         """;
-    var parameters = parameters(query);
-    long total =
-        number(
-            live.clickHouse().query("SELECT count() AS mentions " + matching, parameters).get(0),
-            "mentions");
-    parameters.put("offset", String.valueOf(query.offset()));
-    parameters.put("limit", String.valueOf(query.limit()));
+    var rows = live.clickHouse().query(pageSql, parameters);
+    var mentions = rows.stream().limit(query.limit()).toList();
+    var posts = posts(mentions.stream().map(row -> text(row, "record_uri")).toList());
+    var items =
+        mentions.stream()
+            .map(
+                row -> {
+                  JsonNode post = posts.get(text(row, "record_uri"));
+                  return new EvidencePost(
+                      text(row, "record_uri"),
+                      post == null ? null : text(post, "author_did"),
+                      instant(row, "event_time"),
+                      post == null ? null : text(post, "text_raw"),
+                      post == null ? null : text(post, "lang"),
+                      texts(row, "keywords"));
+                })
+            .toList();
+    return new Evidence(items, total, query.offset(), query.limit(), rows.size() > query.limit());
+  }
+
+  /** Author, text and language of the listed posts, found by their primary key. */
+  private Map<String, JsonNode> posts(List<String> recordUris) {
+    var posts = new HashMap<String, JsonNode>();
+    if (recordUris.isEmpty()) return posts;
     String sql =
         """
-        SELECT mention.record_uri AS record_uri, mention.event_time AS event_time,
-               mention.keywords AS keywords, post.author_did AS author_did,
-               post.text_raw AS text_raw, post.lang AS lang
-        FROM (
-          SELECT record_uri, event_time, matched.matched_keywords AS keywords
-          %s
-          ORDER BY event_time DESC, record_uri ASC
-          LIMIT {limit:UInt32} OFFSET {offset:UInt32}
-        ) AS mention
-        LEFT ANY JOIN (
-          SELECT record_uri, author_did, text_raw, lang
-          FROM post_changes
-          WHERE operation = 'create'
-            AND event_time >= {date_from:DateTime('UTC')}
-            AND event_time < {date_to:DateTime('UTC')}
-        ) AS post USING (record_uri)
-        ORDER BY event_time DESC, record_uri ASC
-        """
-            .formatted(matching);
-    var items =
-        live.clickHouse().query(sql, parameters).stream()
-            .map(
-                row ->
-                    new EvidencePost(
-                        text(row, "record_uri"),
-                        text(row, "author_did"),
-                        instant(row, "event_time"),
-                        text(row, "text_raw"),
-                        text(row, "lang"),
-                        texts(row, "keywords")))
-            .toList();
-    return new Evidence(
-        items, total, query.offset(), query.limit(), query.offset() + items.size() < total);
+        SELECT record_uri, author_did, text_raw, lang
+        FROM post_changes
+        WHERE record_uri IN {record_uris:Array(String)}
+          AND operation = 'create'
+        """;
+    for (JsonNode row : live.clickHouse().query(sql, Map.of("record_uris", array(recordUris))))
+      posts.putIfAbsent(text(row, "record_uri"), row);
+    return posts;
   }
 
   private Map<String, String> names() {

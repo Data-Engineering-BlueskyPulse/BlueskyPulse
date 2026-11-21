@@ -341,7 +341,7 @@ Collector hiện đưa raw Jetstream vào Kafka, chưa cung cấp record chuẩn
 | **Ba bảng ClickHouse cùng tên Silver** | Nạp record chuẩn hóa theo batch làm nguồn cho MV/SQL ở phần serving; processing không chỉ ghi số tổng cuối cùng. |
 | **Buffer và tiến độ** | Interaction miss chỉ chờ trong RAM; hai checkpoint giữ offset riêng. Chưa có bảng/API số pending hoặc độ phủ bền. Phân biệt thiếu ngôn ngữ với chưa lấy được bài đích. |
 
-`operation` trong cả ba output nghiệp vụ luôn là `create` ở phạm vi này. Giữ tên bảng/field theo [schema chuẩn hóa](../docs/04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa); không triển khai nhánh tăng/giảm mention còn có trong thiết kế cũ. URI nhận diện bài/quan hệ, không được coi là unique constraint chống replay. DDL thực thi đã có ở `clickhouse/migrations/001–007`: normalized dùng MergeTree với ORDER BY nghiệp vụ, rollup dùng AggregatingMergeTree và partition ngày UTC; chưa thêm TTL/index phụ.
+`operation` trong cả ba output nghiệp vụ luôn là `create` ở phạm vi này. Giữ tên bảng/field theo [schema chuẩn hóa](../docs/04_serving_vi.md#a-các-bảng-thấp-nhất--mỗi-bảng-một-loại-record-chuẩn-hóa); không triển khai nhánh tăng/giảm mention còn có trong thiết kế cũ. URI nhận diện bài/quan hệ, không được coi là unique constraint chống replay. DDL thực thi đã có ở `clickhouse/migrations/001–008`: normalized dùng MergeTree với ORDER BY nghiệp vụ, rollup dùng AggregatingMergeTree và partition ngày UTC; chưa có TTL, chỉ có hai skip index `bloom_filter` của `post_changes` ở 008.
 
 Thời gian lưu UTC, giữ độ chính xác microsecond nếu nguồn cung cấp. `event_time` lấy từ `record.createdAt` của hoạt động nguồn theo [quy ước thời gian ở thiết kế 03](../docs/03_processing_vi.md); `subject_created_at` là giờ tạo bài đích riêng biệt. Giờ collector nhận, timestamp Kafka và giờ xử lý chỉ dùng truy vết; runtime không lưu `fetched_at` AppView; chờ enrichment/retry không làm đổi `event_time`. Không tự bù `createdAt` thiếu/sai bằng giờ nhận hoặc giờ hiện tại. Post thiếu ngôn ngữ được gán `unknown`; hashtag được chuẩn hóa NFC/chữ thường và loại trùng trong một bài. Tương tác chỉ đi vào bảng phục vụ khi có URI, tác giả, text và giờ tạo hợp lệ của bài đích; text rỗng hoặc hashtag/topic rỗng vẫn có thể hợp lệ. Metadata bài đích giữ giá trị đầu tiên trong thời gian entry còn ở Hazelcast. Sau eviction hoặc mất cache, lần lấy lại có thể dùng nội dung/rule mới; output CH cũ không được sửa. Hashtag đầu ra vẫn lọc theo labels snapshot của từng batch nguồn.
 
@@ -896,7 +896,7 @@ Các JSON tại `tests/fixtures/br1_br3/` là snapshot đọc thêm của lượ
 
 ### N.1. Rollup và ngữ nghĩa
 
-[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` hiện chạy 001–009, bao gồm BR4 tại 006 và counter tùy chọn tại 008; chạy khi cả hai stream dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
+[006_language_rollups.sql](../clickhouse/migrations/006_language_rollups.sql) tạo sáu bảng và chín MV: `language_minute/hour` cho toàn tập, `language_topic_minute/hour` cho một topic, `language_hashtag_minute/hour` cho Top hashtag của một ngôn ngữ. `init-clickhouse` hiện chạy 001–010, bao gồm BR4 tại 006, counter tùy chọn tại 008–009 và index `post_changes` tại 010; chạy khi cả hai stream dừng, trước dữ liệu mới. Chưa tự backfill dữ liệu normalized cũ.
 
 Post-create đóng góp bài mới, URI bài và DID tác giả. Tương tác đóng góp URI/DID của **bài đích**, số tương tác và URI có phản hồi nếu là reply/quote. Không coi bài chỉ biết qua L4 là bài mới. Self-engagement vẫn được tính; tác giả ở đây là tác giả bài có hoạt động, không phải người like/repost. Bucket dùng event_time nguồn, kể cả khi enrichment đến muộn.
 
@@ -951,7 +951,7 @@ Test `test_activity_queries.py` dùng ClickHouse/database riêng và dữ liệu
 
 ### P.1. Rollup và cách đếm
 
-[007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_rollups.sql) tạo `author_topic_minute/hour` cùng ba MV. `init-clickhouse` chạy 001–009; tạo đủ bảng/MV khi cả hai stream dừng trước khi nạp dữ liệu mới. Không tự backfill dữ liệu normalized đã có.
+[007_author_topic_rollups.sql](../clickhouse/migrations/007_author_topic_rollups.sql) tạo `author_topic_minute/hour` cùng ba MV. `init-clickhouse` chạy 001–010 (010 chỉ thêm skip index cho `post_changes`, xem [clickhouse L](../clickhouse/README.md#l-index-cho-bài-làm-căn-cứ-br1)); tạo đủ bảng/MV khi cả hai stream dừng trước khi nạp dữ liệu mới. Không tự backfill dữ liệu normalized đã có.
 
 Post-create đóng góp một bài mới cho mỗi topic của tác giả. Tương tác create đóng góp một lần cho **tác giả bài đích**, dùng `subject_author_did` và `subject_topic_ids`; không phải người like/repost. BR6 loại `actor_did = subject_author_did` ngay ở MV; normalized và BR3/BR4 vẫn giữ/tính self-engagement. Topic rỗng không sinh dòng.
 

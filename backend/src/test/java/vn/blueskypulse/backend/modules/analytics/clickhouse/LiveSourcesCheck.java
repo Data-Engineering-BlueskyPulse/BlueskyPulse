@@ -21,6 +21,7 @@ import vn.blueskypulse.backend.modules.br1.service.ClickHouseBr1DataSource;
 import vn.blueskypulse.backend.modules.catalogue.repository.CatalogueRepository;
 import vn.blueskypulse.backend.modules.languages.service.ClickHouseLanguageDataSource;
 import vn.blueskypulse.backend.modules.languages.service.LanguageQuery;
+import vn.blueskypulse.backend.modules.posts.service.AppViewPostPreviews;
 import vn.blueskypulse.backend.modules.posts.service.ClickHouseTopPostsDataSource;
 import vn.blueskypulse.backend.modules.posts.service.TopPostsQuery;
 import vn.blueskypulse.backend.modules.watchlist.service.ClickHouseWatchlistDataSource;
@@ -164,7 +165,15 @@ class LiveSourcesCheck {
 
   @Test
   void topPosts() {
-    var source = new ClickHouseTopPostsDataSource(live);
+    var source =
+        new ClickHouseTopPostsDataSource(
+            live,
+            new AppViewPostPreviews(
+                "https://public.api.bsky.app",
+                Duration.ofSeconds(4),
+                Duration.ofMinutes(10),
+                new ObjectMapper(),
+                Clock.systemUTC()));
     var described = source.describe();
     assertThat(described.available()).isTrue();
     var range = new SourceBounds.Range(described.from(), described.to());

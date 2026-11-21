@@ -141,7 +141,8 @@ def main() -> None:
         directory = MODULE_ROOT.parent / "clickhouse" / "migrations"
         names = ("001_normalized_tables.sql", "002_tag_rollups.sql", "003_topic_rollups.sql",
                  "004_watchlist_rollups.sql", "005_interaction_rollups.sql", "006_language_rollups.sql",
-                 "007_author_topic_rollups.sql", "008_check_counters.sql", "upgrades/002_add_ingest_time.sql")
+                 "007_author_topic_rollups.sql", "008_check_counters.sql", "010_post_change_indexes.sql",
+                 "upgrades/002_add_ingest_time.sql")
         if args.command == "migrate-clickhouse":
             names = ("upgrades/001_remove_ingestion_metadata.sql", "upgrades/002_add_ingest_time.sql",
                      "008_check_counters.sql")

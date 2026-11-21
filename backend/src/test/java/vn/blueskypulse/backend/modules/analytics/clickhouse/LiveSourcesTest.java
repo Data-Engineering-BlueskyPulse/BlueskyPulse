@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -16,6 +17,7 @@ import vn.blueskypulse.backend.modules.br1.service.Br1Query;
 import vn.blueskypulse.backend.modules.br1.service.ClickHouseBr1DataSource;
 import vn.blueskypulse.backend.modules.languages.service.ClickHouseLanguageDataSource;
 import vn.blueskypulse.backend.modules.languages.service.LanguageQuery;
+import vn.blueskypulse.backend.modules.posts.dto.TopPostsDtos.Preview;
 import vn.blueskypulse.backend.modules.posts.service.ClickHouseTopPostsDataSource;
 import vn.blueskypulse.backend.modules.posts.service.TopPostsQuery;
 import vn.blueskypulse.backend.modules.watchlist.service.ClickHouseWatchlistDataSource;
@@ -167,7 +169,7 @@ class LiveSourcesTest {
   @Test
   void topicEvidencePagesCreatePostsNewestFirst() {
     clickHouse
-        .answer("SELECT count() AS posts", "{'posts':'41'}")
+        .answer("sumMerge(post_count_state)", "{'posts':'41'}")
         .answer(
             "SELECT record_uri, author_did",
             "{'record_uri':'at://a/app.bsky.feed.post/1','author_did':'did:plc:a',"
@@ -196,7 +198,8 @@ class LiveSourcesTest {
     var evidence = source.evidence(query, "ai", 20, 20);
 
     assertThat(evidence.total()).isEqualTo(41);
-    assertThat(evidence.has_more()).isTrue();
+    // One row came back for a page of 20, so there is no further page whatever the total says.
+    assertThat(evidence.has_more()).isFalse();
     var post = evidence.items().get(0);
     assertThat(post.event_time()).isEqualTo("2026-11-10T10:00:01.250Z");
     assertThat(post.text()).isNull();
@@ -205,18 +208,25 @@ class LiveSourcesTest {
     assertThat(asked.sql())
         .contains("has(topic_ids, {label:String})")
         .contains("operation = 'create'");
-    assertThat(asked.parameters()).containsEntry("offset", "20").containsEntry("limit", "20");
+    assertThat(asked.parameters()).containsEntry("offset", "20").containsEntry("limit", "21");
+    // The total is read from the rollup, never counted over the normalized posts.
+    assertThat(clickHouse.lastAsked("sumMerge(post_count_state)").sql())
+        .contains("FROM topic_minute")
+        .doesNotContain("post_changes");
   }
 
   @Test
   void watchlistSeriesAndEvidenceAreScopedToOneWatchlist() {
     clickHouse
         .answer("sumMerge(mention_count_state)", "{'bucket':'2026-11-10 10:00:00','mentions':'4'}")
-        .answer("SELECT count() AS mentions", "{'mentions':'4'}")
         .answer(
-            "LEFT ANY JOIN",
+            "FROM post_watchlist_checks",
             "{'record_uri':'at://a/app.bsky.feed.post/1','event_time':'2026-11-10 10:05:00.000000',"
-                + "'keywords':['pulse'],'author_did':'did:plc:a','text_raw':'pulse!','lang':'en'}");
+                + "'keywords':['pulse']}")
+        .answer(
+            "FROM post_changes",
+            "{'record_uri':'at://a/app.bsky.feed.post/1','author_did':'did:plc:a',"
+                + "'text_raw':'pulse!','lang':'en'}");
     var source = new ClickHouseWatchlistDataSource(clickHouse.live(NOW));
     var window =
         parameters("from", "2026-11-10T10:00:00Z", "to", "2026-11-10T12:00:00Z", "bucket", "hour");
@@ -229,27 +239,45 @@ class LiveSourcesTest {
     assertThat(series.status()).isEqualTo("complete");
     assertThat(evidence.total()).isEqualTo(4);
     assertThat(evidence.items().get(0).matched_keywords()).containsExactly("pulse");
-    assertThat(clickHouse.lastAsked("LEFT ANY JOIN").parameters())
-        .containsEntry("watchlist_id", "brand");
+    assertThat(evidence.items().get(0).text()).isEqualTo("pulse!");
+    assertThat(evidence.items().get(0).author_did()).isEqualTo("did:plc:a");
+    assertThat(evidence.has_more()).isFalse();
+    assertThat(clickHouse.lastAsked("FROM post_watchlist_checks").parameters())
+        .containsEntry("watchlist_id", "brand")
+        .containsEntry("limit", "21");
+    // Details of the listed posts are found by primary key, with no join over the whole window.
+    var lookup = clickHouse.lastAsked("FROM post_changes");
+    assertThat(lookup.sql()).contains("record_uri IN {record_uris:Array(String)}");
+    assertThat(lookup.parameters()).containsEntry("record_uris", "['at://a/app.bsky.feed.post/1']");
+    assertThat(clickHouse.lastAsked("FROM watchlist_minute").sql())
+        .doesNotContain("post_watchlist_checks");
     assertNotFound(
         () -> source.series(WatchlistQuery.series("other", window)), "WATCHLIST_NOT_FOUND");
   }
 
   @Test
-  void topPostsApplyWeightsInTheStatementAndKeepPreviewsWithoutProfiles() {
+  void topPostsApplyWeightsInTheStatementAndTakePreviewsFromTheLookup() {
     String uri = "at://did:plc:a/app.bsky.feed.post/1";
-    clickHouse
-        .answer(
-            "sumMergeIf(interaction_count_state",
-            "{'subject_uri':'"
-                + uri
-                + "','likes':'5','reposts':2,'replies':1,'quotes':0,'score':'12'}")
-        .answer(
-            "FROM interaction_changes",
-            "{'subject_uri':'"
-                + uri
-                + "','author_did':'did:plc:a','text':'','created_at':'2026-11-09 08:00:00.000000'}");
-    var source = new ClickHouseTopPostsDataSource(clickHouse.live(NOW));
+    clickHouse.answer(
+        "sumMergeIf(interaction_count_state",
+        "{'subject_uri':'"
+            + uri
+            + "','likes':'5','reposts':2,'replies':1,'quotes':0,'score':'12'}");
+    var looked = new java.util.ArrayList<List<String>>();
+    var source =
+        new ClickHouseTopPostsDataSource(
+            clickHouse.live(NOW),
+            uris -> {
+              looked.add(uris);
+              return Map.of(
+                  uri,
+                  new Preview(
+                      "did:plc:a",
+                      "Ann",
+                      "ann.test",
+                      "hello",
+                      Instant.parse("2026-11-09T08:00:00Z")));
+            });
     var query =
         TopPostsQuery.ranking(
             parameters(
@@ -270,10 +298,17 @@ class LiveSourcesTest {
 
     var post = ranking.items().get(0);
     assertThat(post.score()).isEqualTo(5 + 2 + 5);
-    assertThat(post.preview_status()).isEqualTo("partial");
+    assertThat(post.preview_status()).isEqualTo("available");
     assertThat(post.preview().author_did()).isEqualTo("did:plc:a");
-    assertThat(post.preview().handle()).isNull();
-    assertThat(post.preview().text()).isNull();
+    assertThat(post.preview().handle()).isEqualTo("ann.test");
+    assertThat(post.preview().text()).isEqualTo("hello");
+    assertThat(looked).containsExactly(List.of(uri));
+    // The normalized interaction table is not read for previews.
+    assertThat(clickHouse.asked).noneMatch(asked -> asked.sql().contains("interaction_changes"));
+    var unresolved =
+        new ClickHouseTopPostsDataSource(clickHouse.live(NOW), uris -> Map.of()).ranking(query);
+    assertThat(unresolved.items().get(0).preview_status()).isEqualTo("missing");
+    assertThat(unresolved.items().get(0).preview()).isNull();
     var asked = clickHouse.lastAsked("sumMergeIf(interaction_count_state");
     assertThat(asked.sql())
         .contains("FROM post_interaction_by_topic_hour")
@@ -301,7 +336,7 @@ class LiveSourcesTest {
 
   @Test
   void aPostWithoutInteractionsInTheWindowIsNotFound() {
-    var source = new ClickHouseTopPostsDataSource(clickHouse.live(NOW));
+    var source = new ClickHouseTopPostsDataSource(clickHouse.live(NOW), uris -> Map.of());
     String uri = "at://did:plc:a/app.bsky.feed.post/1";
     assertNotFound(
         () ->

@@ -25,27 +25,28 @@ class CollectorJobApiTest extends CollaborationTestSupport {
         admin.call(
             "POST",
             "/collector/jobs/realtime",
-            """
-            {
-              "name": "ui-realtime",
-              "collections": ["app.bsky.feed.post", "app.bsky.feed.like"],
-              "operations": ["create"],
-              "kinds": ["commit"]
-            }
-            """,
-            false);
+            mapper.readTree(
+                """
+                {
+                  "name": "ui-realtime",
+                  "collections": ["app.bsky.feed.post", "app.bsky.feed.like"],
+                  "operations": ["create"],
+                  "kinds": ["commit"]
+                }
+                """),
+            true);
     assertThat(created.statusCode()).as(created.body()).isEqualTo(201);
     long id = admin.json(created).get("id").asLong();
     var listed = admin.json(admin.call("GET", "/collector/jobs", null, false));
     assertThat(listed.get("jobs")).hasSize(1);
     assertThat(listed.get("jobs").get(0).get("name").asText()).isEqualTo("ui-realtime");
 
-    assertThat(admin.call("POST", "/collector/jobs/" + id + "/pause", null, false).statusCode())
+    assertThat(admin.call("POST", "/collector/jobs/" + id + "/pause", null, true).statusCode())
         .isEqualTo(204);
     var paused = admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
     assertThat(paused.get("desired_state").asText()).isEqualTo("paused");
 
-    assertThat(admin.call("POST", "/collector/jobs/" + id + "/resume", null, false).statusCode())
+    assertThat(admin.call("POST", "/collector/jobs/" + id + "/resume", null, true).statusCode())
         .isEqualTo(204);
     var resumed = admin.json(admin.call("GET", "/collector/jobs/" + id, null, false)).get("job");
     assertThat(resumed.get("desired_state").asText()).isEqualTo("running");
@@ -57,15 +58,14 @@ class CollectorJobApiTest extends CollaborationTestSupport {
     var workspace = java.util.UUID.fromString(me(admin).at("/workspace/id").asText());
     makeUser(membershipOfWorkspace(workspace));
 
-    assertThat(
-            admin
-                .call(
-                    "POST",
-                    "/collector/jobs/realtime",
-                    "{\"name\":\"x\",\"kinds\":[\"commit\"]}",
-                    false)
-                .statusCode())
-        .isEqualTo(403);
+    var response =
+        admin.call(
+            "POST",
+            "/collector/jobs/realtime",
+            mapper.readTree("{\"name\":\"x\",\"kinds\":[\"commit\"]}"),
+            true);
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(403);
+    assertThat(admin.json(response).get("code").asText()).isEqualTo("FORBIDDEN");
   }
 
   @Test
@@ -75,11 +75,12 @@ class CollectorJobApiTest extends CollaborationTestSupport {
         admin.call(
             "POST",
             "/collector/jobs/realtime",
-            """
-            {"name":"bad","kinds":["sync"],"operations":["create"]}
-            """,
-            false);
-    assertThat(response.statusCode()).isEqualTo(400);
+            mapper.readTree(
+                """
+                {"name":"bad","kinds":["sync"],"operations":["create"]}
+                """),
+            true);
+    assertThat(response.statusCode()).as(response.body()).isEqualTo(400);
     assertThat(admin.json(response).get("code").asText()).isEqualTo("INVALID_JOB_PARAMS");
   }
 }
