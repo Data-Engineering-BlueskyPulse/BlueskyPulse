@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BlueskyPulse — Khai thác dữ liệu và phân quyền</title>
+  <link rel="stylesheet" href="../report-diagrams.css">
+</head>
+<body><main>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760" role="img" aria-labelledby="title description">
+  <title id="title">Luồng khai thác dữ liệu và phạm vi quyền truy cập</title>
+  <desc id="description">Đăng nhập và workspace xác định tập quyền hiệu lực để xem API phân tích. Người dùng đi từ Overview sang các trang BR và chi tiết phù hợp: bài làm căn cứ, preview, bảng ngôn ngữ, coverage hoặc diễn biến tác giả. Quyền quản lý danh mục tách khỏi quyền xem và quyền quản trị thành viên. Danh mục được dùng chung giữa workspace.</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#254f87"/></marker></defs>
+  <text x="35" y="48" class="heading">Tổng quan → khám phá → kiểm chứng</text>
+  <text x="35" y="80" class="subtitle">Stakeholder mô tả mục đích sử dụng; quyền API do vai trò của thành viên workspace quyết định.</text>
+
+  <path d="M285 165H380" class="arrow"/>
+  <path d="M700 165H805" class="arrow"/>
+  <path d="M945 210V255H145V300" class="arrow"/>
+  <path d="M255 345H315" class="arrow"/>
+  <path d="M610 345H700" class="arrow"/>
+  <path d="M462 390V420H200V440" class="arrow"/>
+  <path d="M462 420H560V440" class="arrow"/>
+  <path d="M560 420H920V440" class="arrow"/>
+  <rect x="35" y="120" width="250" height="90" class="blue"/>
+  <text x="55" y="155" class="title">Đăng nhập</text>
+  <text x="55" y="189" class="small">Phiên / workspace</text>
+  <rect x="380" y="120" width="320" height="90" class="purple"/>
+  <text x="400" y="155" class="title">Tập quyền hiệu lực</text>
+  <text x="400" y="189" class="small">Admin / User / vai trò tùy chỉnh</text>
+  <rect x="805" y="120" width="280" height="90" class="blue"/>
+  <text x="825" y="155" class="title">API kiểm tra quyền</text>
+  <text x="825" y="189" class="code">analytics.read</text>
+
+  <rect x="35" y="300" width="220" height="90" class="blue"/>
+  <text x="55" y="335" class="title">Overview</text>
+  <text x="55" y="369" class="small">Bốn panel phân tích</text>
+  <rect x="315" y="300" width="295" height="90" class="green"/>
+  <text x="335" y="335" class="title">Khám phá theo BR1–BR6</text>
+  <text x="335" y="369" class="small">Phạm vi · thời gian · bảng số liệu</text>
+  <rect x="700" y="285" width="385" height="120" class="blue"/>
+  <text x="720" y="320" class="title">BR1/BR2: drawer bài</text>
+  <text x="720" y="352" class="code">evidence.read</text>
+  <text x="720" y="385" class="small">BR3: điểm + preview + liên kết Bluesky</text>
+
+  <rect x="35" y="440" width="330" height="90" class="plain"/>
+  <text x="55" y="476" class="title">BR4: ngôn ngữ</text>
+  <text x="55" y="508" class="small">Bảng so sánh · tỷ trọng unknown</text>
+  <rect x="395" y="440" width="330" height="90" class="plain"/>
+  <text x="415" y="476" class="title">BR5: khung giờ</text>
+  <text x="415" y="508" class="small">Lần xuất hiện · coverage</text>
+  <rect x="755" y="440" width="330" height="90" class="plain"/>
+  <text x="775" y="476" class="title">BR6: tác giả theo chủ đề</text>
+  <text x="775" y="508" class="small">DID · ranking · diễn biến tác giả</text>
+
+  <rect x="35" y="575" width="1050" height="128" class="purple"/>
+  <text x="55" y="610" class="title">Quản lý cấu hình và quyền là các chức năng riêng</text>
+  <text x="55" y="644" class="small">/manage: *.read / *.manage → danh mục chung → snapshot batch mới, không backfill.</text>
+  <text x="55" y="677" class="small">Workspace settings / Roles: quyền quản trị thành viên và phân quyền chỉ dành cho Admin dựng sẵn.</text>
+  <text x="35" y="741" class="footnote">Độ tươi dữ liệu không chứng minh coverage. Không phải mọi biểu đồ đều có drawer bài đăng.</text>
+</svg>
+</main></body>
+</html>

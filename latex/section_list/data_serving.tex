@@ -1,0 +1,320 @@
+% Source review 2026-11-21: migrations 001--010; backend modules br1,
+% watchlist, posts, languages, activityhours, authors, pipeline; processing/bronze.py.
+% data-flow.html is a design reference; current keys and migration numbers follow source.
+\subsection{Lưu trữ, tổng hợp và truy vấn dữ liệu}
+\label{subsec:data-serving}
+
+Đầu ra chuẩn hóa tại Mục~\ref{subsec:data-processing} được tổ chức theo
+hai nhu cầu: giữ dữ liệu chi tiết để kiểm chứng và chuẩn bị số liệu tổng
+hợp để trả lời BR1--BR6. Backend cung cấp các kết quả qua
+\path{/api/v1}; dashboard không kết nối trực tiếp tới cơ sở dữ liệu.
+Phần này tập trung vào quan hệ giữa các tầng, cách gộp số liệu và lựa
+chọn nguồn truy vấn; thiết kế field của các bảng đã trình bày ở mục trước.
+
+\begingroup
+\setlength{\LTcapwidth}{\textwidth}
+\newcommand{\bspServingFigure}[3]{%
+    \begin{figure}[H]
+        \centering
+        \IfFileExists{figures/serving/#1.pdf}{%
+            \includegraphics[width=\linewidth,height=0.48\textheight,keepaspectratio]{figures/serving/#1.pdf}%
+        }{%
+            \fbox{\parbox{0.92\linewidth}{\centering
+                Sơ đồ: #2\\[0.5em]
+                Bản HTML: \path{figures/serving/#1.html}}}%
+        }
+        \caption{#2}
+        \label{#3}
+    \end{figure}
+}
+
+\subsubsection{Kiến trúc lưu trữ phân tầng}
+
+\bspServingFigure{01_storage_layers}
+{Các tầng lưu trữ và đường cung cấp dữ liệu cho ứng dụng}
+{fig:serving-storage-layers}
+
+\textbf{Tầng Bronze -- giữ bản thô.}
+Mỗi micro-batch Kafka được lưu thành Parquet trước bước phân tích
+nghiệp vụ. Nội dung envelope \path{raw_jetstream_event} được giữ trong
+\path{raw_value} và bản chuỗi \path{raw_json}; các field
+\path{kafka_topic}, \path{kafka_partition}, \path{kafka_offset},
+\path{kafka_timestamp} xác định vị trí và thông tin tiếp nhận tại Kafka.
+Field \path{ingested_at} là giờ Spark lưu bản thô, khác với
+\path{ingest.ingest_time} do collector ghi và \path{event_time} nghiệp vụ.
+Đường dẫn lưu phân biệt \path{run_id}, \path{batch_id} và phân vùng
+\path{ingest_date} để truy vết một lô cụ thể.
+
+Bronze phục vụ tra cứu và chuẩn bị tái xử lý khi cần; đây không phải
+nguồn đọc trực tiếp của dashboard. Trong đường chạy thông thường, nhánh
+chuẩn hóa sử dụng micro-batch đang có trong bộ nhớ, không đọc lại Parquet.
+Việc còn bản thô cũng không đồng nghĩa hệ thống đã tự động tái xử lý
+hoặc bảo đảm không đếm trùng khi chạy lại bằng một run khác.
+
+\textbf{Tầng Silver -- lưu dữ liệu nghiệp vụ chi tiết.}
+ClickHouse 26.8 lưu ba bảng \path{post_changes},
+\path{post_watchlist_checks} và \path{interaction_changes} bằng
+\texttt{MergeTree}. Hai bảng đầu có khóa sắp xếp
+\path{(event_time, record_uri)}; bảng tương tác dùng
+\path{(event_time, subject_uri, interaction_type)}. Thời gian đứng đầu
+khóa giúp thu hẹp các granule cần đọc khi lọc theo khoảng sự kiện.
+URI tiếp tục cung cấp định danh bài hoặc bài đích trong cùng miền thời gian.
+
+Ba bảng không khai báo \texttt{PARTITION BY}; vì vậy lọc thời gian
+không có bước loại phân vùng ngày như ở rollup, nhưng vẫn có thể sử dụng
+khóa sắp xếp để giảm đọc dữ liệu. Ngược lại, tra cứu chỉ bằng URI mà
+không ràng buộc \path{event_time} không được bảo đảm có chi phí thấp
+vì URI không phải thành phần đầu khóa. Thiết kế này khác khóa URI đứng
+đầu còn được mô tả trong một số tài liệu tối ưu hóa trước đây.
+
+Cấu hình \path{non_replicated_deduplication_window = 10000} hỗ trợ nhận
+diện các lần insert lặp trong cửa sổ hữu hạn của ClickHouse. Writer sử
+dụng token theo run, batch và chunk; \texttt{ORDER BY} không phải ràng
+buộc duy nhất của bản ghi. Cơ chế này không thay thế khử trùng nghiệp
+vụ xuyên run và không tạo bảo đảm \textit{exactly-once} cho toàn chuỗi.
+
+\textbf{Tầng Rollup -- lưu trạng thái tổng hợp.}
+Các bảng \texttt{AggregatingMergeTree} giữ số liệu theo bucket phút/giờ
+và chiều phân tích như hashtag, chủ đề, ngôn ngữ, bài đích hoặc tác giả.
+\path{PARTITION BY toYYYYMMDD(bucket_time)} phân vùng theo ngày UTC,
+giúp truy vấn có điều kiện thời gian loại các phân vùng không liên quan.
+Rollup không lưu đầy đủ văn bản hay một danh sách bài có thể dùng thay
+Silver; một số rollup vẫn giữ URI/DID làm khóa hoặc trạng thái distinct.
+
+\textbf{Cơ sở dữ liệu điều phối và ứng dụng.}
+PostgreSQL 16 sử dụng hai schema với trách nhiệm riêng, như
+Bảng~\ref{tab:serving-postgres-scopes}. Tách schema làm rõ chủ sở hữu
+lược đồ và loại dữ liệu, không có nghĩa cấu hình pipeline được phân
+vùng theo từng workspace.
+
+\begin{table}[H]
+    \centering
+    \caption{Phạm vi dữ liệu trên PostgreSQL}
+    \label{tab:serving-postgres-scopes}
+    \small
+    \renewcommand{\arraystretch}{1.18}
+    \begin{tabularx}{\textwidth}{@{}p{0.12\textwidth}XX@{}}
+        \toprule
+        \textbf{Schema} & \textbf{Nhóm bảng} & \textbf{Vai trò} \\
+        \midrule
+        \texttt{public} &
+        \path{job}, \path{task}, \path{job_log}, \path{worker},
+        \path{rate_limit}, \path{_migration}, \path{pipeline_heartbeat}. &
+        Điều phối collector, lưu lease/vị trí tiến độ và ghi nhận nhịp tim
+        hai luồng xử lý. \\
+        \texttt{public} &
+        \path{tracked_hashtags},
+        \path{topic_dictionary}, \path{watchlist_dictionary}. &
+        Danh mục chung với cờ enabled để phân loại dữ liệu theo snapshot batch. \\
+        \texttt{app} &
+        \path{user_account}, \path{spring_session},
+        \path{spring_session_attributes}, \path{workspace},
+        \path{workspace_membership}, \path{workspace_invitation}. &
+        Tài khoản, phiên đăng nhập và tổ chức thành viên; lược đồ do Flyway quản lý. \\
+        \texttt{app} &
+        \path{workspace_role}, \path{workspace_role_permission},
+        \path{permission_audit}, \path{catalogue_change}. &
+        Vai trò/quyền, lịch sử quản trị và nguồn gốc thao tác sửa danh mục chung. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\subsubsection{Chuỗi tổng hợp từ phút lên giờ}
+
+Khi Silver nhận một khối insert, Materialized View (MV) tạo trạng thái
+tổng hợp cho bảng \path{*_minute}. MV tiếp theo nhận phần dữ liệu mới
+ở bảng phút, chuyển \path{bucket_time} về đầu giờ và ghi trạng thái đã
+gộp sang \path{*_hour}. Do đó, MV giờ được khởi tạo trước MV nguồn để
+chuỗi sẵn sàng trước khi tiếp nhận dữ liệu. MV xử lý khối mới được
+insert; việc merge nền của bảng không phải một lượt tính lại toàn bộ
+lịch sử và \texttt{CREATE IF NOT EXISTS} không tự backfill dữ liệu cũ.
+
+\begin{itemize}
+    \item \textbf{Chỉ số cộng được:} \path{sumState} tạo trạng thái đếm;
+    \path{sumMergeState} gộp lên giờ và \path{sumMerge} trả về tổng khi
+    đọc. Ví dụ: số bài mới, lượt nhắc đến và số tương tác.
+    \item \textbf{Chỉ số distinct:} \path{uniqExactState} giữ trạng thái
+    tập định danh; \path{uniqExactMergeState} kết hợp các tập ở tầng
+    giờ và \path{uniqExactMerge} đếm trên toàn cửa sổ. Ví dụ: bài có
+    hoạt động, tác giả và người tương tác khác nhau.
+\end{itemize}
+
+Nếu một tác giả xuất hiện ở hai phút, cộng hai kết quả distinct theo
+phút sẽ đếm tác giả đó hai lần. Gộp hai trạng thái distinct chỉ tính
+một định danh. Vì vậy truy vấn không cộng các distinct đã hoàn tất
+theo từng bucket. \texttt{uniqExact} bảo toàn phép đếm chính xác, đồng
+thời cần bộ nhớ theo số định danh của nhóm; không phải mọi chỉ số đều
+có chi phí tương đương phép cộng đơn giản.
+
+\begin{longtable}{@{}p{0.22\textwidth}p{0.47\textwidth}p{\dimexpr0.31\textwidth-4\tabcolsep\relax}@{}}
+    \caption{Ánh xạ nguồn Silver, các cặp rollup và nghiệp vụ}
+    \label{tab:serving-rollup-map}\\
+    \toprule
+    \textbf{Nguồn Silver} & \textbf{Họ bảng phút/giờ} & \textbf{Phục vụ} \\
+    \midrule
+    \endfirsthead
+    \toprule
+    \textbf{Nguồn Silver} & \textbf{Họ bảng phút/giờ} & \textbf{Phục vụ} \\
+    \midrule
+    \endhead
+    \bottomrule
+    \endfoot
+    \path{post_changes} &
+    \path{tag_minute/hour}, \path{topic_minute/hour}. &
+    BR1; nhánh bài mới theo nhãn của BR5. \\
+    \path{post_watchlist_checks} & \path{watchlist_minute/hour}. &
+    BR2: một bài mới khớp được tính một mention cho mỗi watchlist. \\
+    \path{interaction_changes} &
+    \path{post_interaction_minute/hour},
+    \path{post_interaction_by_topic_minute/hour},
+    \path{post_interaction_by_hashtag_minute/hour}. &
+    BR3; nhánh tương tác theo nhãn của BR5. \\
+    \path{post_changes} và \path{interaction_changes} &
+    \path{language_minute/hour}, \path{language_topic_minute/hour},
+    \path{language_hashtag_minute/hour}. &
+    BR4; \path{language_hour} cung cấp BR5 toàn tập/theo ngôn ngữ. \\
+    \path{post_changes} và \path{interaction_changes} &
+    \path{author_topic_minute/hour}. &
+    BR6: bài mới và tương tác nhận được của tác giả theo chủ đề. \\
+\end{longtable}
+
+Trong Bảng~\ref{tab:serving-rollup-map}, ký hiệu \texttt{minute/hour}
+chỉ hai bảng riêng có hậu tố tương ứng. Các nhãn có thể chồng lấn;
+cộng số liệu của nhiều chủ đề/hashtag không tạo ra tổng distinct của
+toàn tập. Các MV nghiệp vụ hiện chỉ tính \texttt{operation = create},
+không trừ lại số liệu khi bài bị xóa ở nguồn.
+
+\subsubsection{Lựa chọn độ phân giải và bảo toàn ngữ nghĩa số liệu}
+
+Backend truy vấn cửa sổ nửa mở $[from,to)$ bằng UTC. Với phần lớn API
+phân tích, hai biên phải thẳng phút; việc hiển thị múi giờ không đổi
+\path{event_time} đã lưu. Các quy tắc chọn bảng được tổng hợp trong
+Bảng~\ref{tab:serving-time-resolution}.
+
+\begin{table}[H]
+    \centering
+    \caption{Lựa chọn bảng phút/giờ tại backend}
+    \label{tab:serving-time-resolution}
+    \small
+    \renewcommand{\arraystretch}{1.18}
+    \begin{tabularx}{\textwidth}{@{}p{0.31\textwidth}XX@{}}
+        \toprule
+        \textbf{Loại truy vấn} & \textbf{Điều kiện đọc bảng giờ} &
+        \textbf{Trường hợp còn lại} \\
+        \midrule
+        Chuỗi thời gian BR1/BR2 &
+        Chọn bucket giờ và cả hai biên tròn giờ. &
+        Đọc bảng phút; có thể gộp các phút để hiển thị bucket giờ bị cắt. \\
+        Top posts BR3; so sánh BR4; tác giả BR6 &
+        Cả hai biên tròn giờ. & Đọc bảng phút để giữ đúng biên cửa sổ. \\
+        Top N BR1; tổng bài của hai drawer &
+        Không dùng bảng giờ cho các truy vấn này. &
+        Luôn đọc \path{tag_minute}, \path{topic_minute} hoặc \path{watchlist_minute}. \\
+        Khung giờ BR5 & Luôn dùng bảng giờ, cửa sổ từ 7 đến 56 ngày. &
+        Giữ từng giờ UTC trước khi quy đổi sang thứ/giờ địa phương. \\
+        Độ tươi dữ liệu & Đọc bucket mới nhất từ
+        \path{topic_minute}, \path{tag_minute}. &
+        Khi hai rollup rỗng, kiểm tra \path{post_changes.event_time} làm tín hiệu dự phòng. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\textbf{Bucket trống và độ bao phủ.}
+BR1/BR2 điền 0 cho bucket không có dòng trong nguồn đã đọc; bucket bị
+cắt bởi cửa sổ hoặc chưa kết thúc mang trạng thái \texttt{partial}.
+Giá trị 0 này là số quan sát được trong dữ liệu đã lưu, không chứng
+minh collector thu thập đủ mọi sự kiện. BR5 cần biết giờ nào được quan
+sát đầy đủ để tính trung bình: một giờ có coverage đầy đủ và số đếm 0
+khác với một giờ không có bằng chứng coverage.
+
+Nguồn live hiện chưa phát hành bản ghi coverage. Vì vậy BR5 trả
+\texttt{unknown}/\texttt{COVERAGE\_UNKNOWN}, không dùng dòng rollup
+hay heartbeat để tự suy độ bao phủ. Các giá trị trung bình là
+\texttt{null} và chưa có xếp hạng khung giờ. Bộ tính BR5 chỉ xét các
+lần xuất hiện \texttt{complete}; cần ít nhất 168 giờ đầy đủ để cho phép
+xếp hạng. Các giờ UTC được giữ riêng trước khi quy đổi múi giờ để
+không gộp mất hai lần xuất hiện của một giờ khi chuyển giờ mùa hè.
+
+\textbf{Tương tác của chính tác giả.}
+BR3 và BR4 giữ self-engagement. Riêng MV tương tác của BR6 áp dụng
+\path{actor_did != subject_author_did} trước khi tạo trạng thái,
+nên cả tổng tương tác nhận được và số người tương tác distinct của
+BR6 đều không có self-engagement. Khác biệt này thuộc định nghĩa chỉ
+số, không phải một bộ lọc tùy chọn ở giao diện.
+
+\textbf{Tính tỷ lệ sau khi gộp.}
+BR4 lấy số bài có hoạt động và số bài có reply/quote bằng
+\texttt{uniqExactMerge} trên toàn cửa sổ rồi mới chia. Ví dụ,
+tỷ lệ nhận phản hồi bằng số bài có phản hồi chia cho số bài có hoạt
+động; mẫu số bằng 0 thì trả \texttt{null}. Tỷ lệ ngôn ngữ
+\texttt{unknown} dùng tổng bài có hoạt động của mọi ngôn ngữ trong
+phạm vi đang xét, kể cả ngôn ngữ không được chọn hiển thị. Không lấy
+trung bình các tỷ lệ theo phút hoặc thay tỷ lệ không xác định bằng 0.
+
+\subsubsection{Truy vấn chi tiết và tối ưu đường đọc}
+
+Các biểu đồ và bảng xếp hạng sử dụng rollup để giảm lượng dữ liệu
+phải tổng hợp ở mỗi request. Khi người dùng cần văn bản hoặc từ khóa
+làm căn cứ, hệ thống phải đọc thêm Silver hoặc API ngoài theo đường
+riêng, như Hình~\ref{fig:serving-evidence-paths}.
+
+\bspServingFigure{02_evidence_queries}
+{Ba đường lấy bài làm căn cứ và preview sau bước tổng hợp}
+{fig:serving-evidence-paths}
+
+\textbf{BR1 -- bài làm căn cứ.}
+Tổng số bài lấy từ \path{tag_minute}/\path{topic_minute}, cùng nguồn
+với số liệu tổng hợp. Danh sách bài đọc \path{post_changes}, lọc
+\path{event_time} và \texttt{has} trên \path{hashtags}/\path{topic_ids},
+sắp xếp theo thời gian giảm dần và URI để thứ tự ổn định.
+Backend lấy \texttt{LIMIT + 1} dòng để xác định \path{has_more},
+vẫn sử dụng \texttt{OFFSET}; không chạy thêm \texttt{count()} trên
+Silver cho mỗi trang.
+
+Migration \path{010_post_change_indexes.sql} bổ sung hai skip index
+\texttt{bloom\_filter(0.01)} trên \path{hashtags} và \path{topic_ids},
+\texttt{GRANULARITY 1}. Index giúp bỏ qua các khối chắc chắn không chứa
+nhãn, không thay thế điều kiện lọc và không bảo đảm giảm đọc đối với
+nhãn phổ biến. Các part cũ cần materialize index riêng nếu muốn có
+index; thêm index không tự tính lại số liệu hoặc thay khóa sắp xếp.
+
+\textbf{BR2 -- Matching posts.}
+Tổng mention lấy từ \path{watchlist_minute}. Truy vấn thứ nhất mở
+\path{matches} của \path{post_watchlist_checks}, lọc watchlist/thời
+gian và lấy một trang URI cùng \path{matched_keywords}. Truy vấn thứ
+hai chỉ lấy nội dung, tác giả và ngôn ngữ trong \path{post_changes}
+với \texttt{record\_uri IN (...)} của trang đó. Cách này tránh
+\texttt{LEFT ANY JOIN} toàn cửa sổ trước khi phân trang. Một bài khớp
+nhiều từ khóa vẫn đóng góp một mention cho cùng watchlist.
+
+Tra cứu URI của trang giới hạn tập kết quả cần trả, nhưng không thể
+khẳng định luôn tra cứu trực tiếp theo thành phần đầu primary key:
+khóa hiện tại bắt đầu bằng \path{event_time}, trong khi truy vấn bổ
+sung nội dung chỉ có điều kiện URI. Nếu thiếu dòng bài trong Silver,
+kết quả vẫn giữ URI và từ khóa khớp, các trường nội dung có thể null.
+
+\textbf{BR3 -- preview Top posts.}
+Rollup tương tác đã cung cấp \path{subject_uri}, bốn số đếm và điểm
+xếp hạng. Backend không quét lịch sử \path{interaction_changes} để
+lấy nội dung, mà gọi \path{app.bsky.feed.getPosts} qua AppView công
+khai cho các URI đã xếp hạng, tối đa 25 URI mỗi request.
+Cache trong backend giữ tối đa 2.000 URI theo LRU, TTL mặc định 10
+phút; kết quả không còn bài cũng được cache. Khi request lỗi, các
+lượt gọi mới tạm ngưng 30 giây; lỗi không được cache như một kết quả
+khẳng định bài đã xóa.
+
+Trạng thái preview là \texttt{available}, \texttt{partial} hoặc
+\texttt{missing}. Khi AppView không trả bài, bị lỗi hoặc được tắt,
+URI và điểm từ rollup vẫn được giữ. Vì vậy \texttt{missing} không đủ
+để kết luận bài đã bị xóa. Preview phản ánh nội dung AppView tại lúc
+tra cứu, còn điểm là tương tác hệ thống đã ghi trong cửa sổ; các bộ
+đếm hiện tại của AppView không được dùng thay số liệu rollup. Cache
+preview này độc lập với Hazelcast phục vụ enrichment của processing.
+
+Các giải pháp trên giảm phép đếm/JOIN và tách phần trình bày khỏi
+phần tổng hợp, nhưng không loại mọi chi phí đọc Silver. Không suy ra
+mức tăng tốc trên dữ liệu triển khai từ các phép đo giả lập trước
+đây; hiệu quả còn phụ thuộc khóa thực tế, cửa sổ truy vấn, độ phổ
+biến của nhãn và độ lớn tập bài.
+
+\endgroup

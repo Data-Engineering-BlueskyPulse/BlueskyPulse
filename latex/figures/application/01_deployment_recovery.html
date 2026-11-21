@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BlueskyPulse — Triển khai và khôi phục</title>
+  <link rel="stylesheet" href="../report-diagrams.css">
+</head>
+<body><main>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760" role="img" aria-labelledby="title description">
+  <title id="title">Thứ tự triển khai và khôi phục hai Spark query</title>
+  <desc id="description">Khởi tạo hạ tầng và schema, xác nhận hai Spark query hoạt động, sau đó chạy collector và ứng dụng. Khi khôi phục, hai query dùng checkpoint root riêng với latest-run.json; checkpoint hợp lệ quyết định offset đọc. Tools không tự chạy stream và worker realtime không tự nhận backfill.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#254f87"/></marker>
+    <marker id="control" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#665083"/></marker>
+  </defs>
+  <text x="35" y="48" class="heading">Khởi động mới và khôi phục tiến độ</text>
+  <text x="35" y="80" class="subtitle">Thứ tự đề nghị cho khởi tạo mới; cần xác nhận query sẵn sàng trước khi mở job realtime.</text>
+  <path d="M335 220H395" class="arrow"/>
+  <path d="M695 220H755" class="arrow"/>
+  <path d="M905 310V385" class="arrow"/>
+  <path d="M545 385V310" class="arrow control"/>
+
+  <rect x="35" y="130" width="300" height="180" class="blue"/>
+  <text x="55" y="169" class="title">1. Hạ tầng và schema</text>
+  <text x="55" y="205">PostgreSQL · Kafka</text>
+  <text x="55" y="237">ClickHouse · Hazelcast</text>
+  <text x="55" y="271" class="small">Healthcheck → topic → migration</text>
+  <text x="55" y="297" class="code">init / tools</text>
+
+  <rect x="395" y="130" width="300" height="180" class="green"/>
+  <text x="415" y="169" class="title">2. Hai Spark query</text>
+  <text x="415" y="205" class="code">processing-stream</text>
+  <text x="415" y="237" class="code">processing-sink</text>
+  <text x="415" y="271" class="small">Run mới: latest / earliest</text>
+  <text x="415" y="297" class="code">profile pipeline</text>
+
+  <rect x="755" y="130" width="330" height="180" class="blue"/>
+  <text x="775" y="169" class="title">3. Collector worker và job</text>
+  <text x="775" y="205" class="code">collector-worker: realtime</text>
+  <text x="775" y="237">Backfill: dùng worker riêng</text>
+  <text x="775" y="271" class="small">Kiểm tra topic Spark đang subscribe</text>
+  <text x="775" y="297" class="code">profile pipeline / CLI</text>
+
+  <rect x="35" y="385" width="660" height="175" class="purple"/>
+  <text x="55" y="422" class="title">Khôi phục với --checkpoint</text>
+  <text x="55" y="457" class="code">processing-live/latest-run.json</text>
+  <text x="55" y="489" class="code">interaction-sink/latest-run.json</text>
+  <text x="55" y="525">Manifest hợp lệ → tiếp tục run và offset đã lưu</text>
+  <text x="55" y="551" class="small">Hai root riêng; một query/root; Bronze không chồng checkpoint.</text>
+
+  <rect x="755" y="385" width="330" height="175" class="blue"/>
+  <text x="775" y="422" class="title">4. Backend và frontend</text>
+  <text x="775" y="457">Backend → Flyway schema app</text>
+  <text x="775" y="489">Nginx → file tĩnh / proxy API</text>
+  <text x="775" y="525" class="code">GET /api/v1/pipeline/status</text>
+  <text x="775" y="551" class="small">Trạng thái nguồn + heartbeat + job</text>
+
+  <text x="558" y="350" class="edge-label">resume</text>
+  <rect x="35" y="608" width="1050" height="100" class="panel"/>
+  <text x="55" y="644" class="small">Profile tools cung cấp CLI; container chạy không đồng nghĩa Spark query đã chạy.</text>
+  <text x="55" y="675" class="small">Giữ named volume, Bronze và checkpoint; resume không tự phát lại các interaction đã bị sink bỏ.</text>
+  <text x="35" y="741" class="footnote">up.sh gọi nhóm xử lý trước collector nhưng không có cổng chờ query sẵn sàng riêng.</text>
+</svg>
+</main></body>
+</html>
