@@ -8,7 +8,8 @@
 Giao diện chuyển sáu bài toán tại Mục~\ref{sec:business-data-requirements}
 thành các bước chọn phạm vi, xem số liệu và kiểm tra căn cứ. Năm
 nhóm stakeholder thể hiện mục đích khai thác khác nhau; chúng không
-được đồng nhất với năm vai trò phân quyền. Quyền thao tác thực tế
+tương ứng với vai trò phân quyền. Hệ thống chỉ có hai vai trò dựng sẵn
+Admin, User và tối đa 20 vai trò tùy chỉnh. Quyền thao tác thực tế
 được xác định bởi vai trò và tập quyền của thành viên trong workspace.
 Ứng dụng sử dụng nội dung giao diện tiếng Anh, nền navy--black và các
 thành phần biểu đồ, bảng, bộ lọc, hộp thoại thống nhất giữa các trang.
@@ -131,7 +132,8 @@ phụ trợ riêng. Các trang phân tích sử dụng API backend và các ngu�
     \path{author_topic_*}; loại self-engagement tại MV.
     Trọng tâm: quản lý hợp tác. \\
     8. Management và quản trị workspace\newline\path{/manage} &
-    Tạo/sửa/bật/tắt topic, hashtag, watchlist theo quyền.
+    Tạo/sửa/bật/tắt topic và watchlist; với hashtag theo dõi chỉ
+    thêm mới và bật/tắt, theo quyền.
     Thành viên, lời mời và vai trò nằm trong các trang workspace,
     không phải tab danh mục. &
     Danh mục \texttt{public}, lịch sử \path{app.catalogue_change};
@@ -188,11 +190,13 @@ giải thích đóng góp từng loại; preview AppView bổ sung tác giả,
 handle và văn bản khi có. Liên kết gốc giúp người dùng đối chiếu
 ngữ cảnh trước khi khai thác. Trạng thái \texttt{missing} hoặc
 \texttt{partial} mô tả khả năng hiển thị preview, không phủ định
-điểm và URI đã đọc từ rollup.
+điểm và URI đã đọc từ rollup. Thiếu quyền \path{evidence.read}, ranking
+vẫn trả điểm nhưng preview ở trạng thái \texttt{restricted}.
 
 \textbf{Nhà phân tích thị trường -- BR4.}
 Languages phân biệt bài mới với bài có hoạt động, số tác giả với
-số tương tác, và số bài có reply/quote với tổng lượt phản hồi.
+tổng số tương tác, và số bài có reply/quote (đếm distinct); tỷ lệ
+phản hồi bằng số bài có reply/quote chia cho số bài có hoạt động.
 Các tỷ lệ được tính từ trạng thái đã gộp của cùng phạm vi. Tỷ trọng
 \texttt{unknown} giúp đánh giá lượng bài chưa xác định ngôn ngữ;
 mẫu số bằng 0 được hiển thị là không áp dụng. Người dùng có thể
@@ -215,7 +219,8 @@ nên chưa bao phủ toàn bộ nhu cầu đối chiếu bài của stakeholder 
 \textbf{Danh mục chung.}
 Management đọc/ghi \path{tracked_hashtags},
 \path{topic_dictionary}, \path{watchlist_dictionary} trong
-\texttt{public}. Thao tác tạo, sửa hoặc bật/tắt được ghi cùng
+\texttt{public}; topic và watchlist được tạo, sửa, bật/tắt, còn
+hashtag theo dõi chỉ được thêm mới và bật/tắt. Mỗi thao tác được ghi cùng
 \path{app.catalogue_change}, gồm người sửa, workspace thực hiện và
 giá trị sau thay đổi. Processing đọc cấu hình cho batch mới và giữ
 snapshot khi retry batch cũ; cập nhật danh mục không tự phân loại
@@ -244,8 +249,11 @@ Pipeline status kết hợp lease/trạng thái job collector, heartbeat
 của processing source/sink và mốc dữ liệu ClickHouse để biểu diễn
 \texttt{healthy}, \texttt{delayed}, \texttt{stopped},
 \texttt{paused}, \texttt{unknown}. CollectorJobsPanel cho phép xem
-job và, khi có \path{workspace.update}, tạo realtime/backfill,
-tạm dừng, tiếp tục, hủy hoặc retry theo trạng thái hợp lệ.
+job và, khi có \path{workspace.update}, tạo job realtime, tạm dừng,
+tiếp tục, hủy hoặc retry; giao diện chỉ hiện nút phù hợp với trạng thái
+job, còn backend chỉ ghi \path{desired_state} mà không kiểm tra chuyển
+trạng thái. Tạo job backfill hiện chỉ có qua API
+\texttt{POST} \path{/api/v1/collector/jobs/backfill}, chưa có trên giao diện.
 Việc tạo job không tự đổi loại job mà service worker nhận; cấu hình
 worker backfill vẫn phải được chuẩn bị như tại
 Mục~\ref{subsec:system-deployment}.
@@ -315,8 +323,9 @@ tùy chỉnh; do đó phạm vi cuối cùng phụ thuộc tập quyền hiệu 
 
 Tập quyền User mặc định gồm \path{analytics.read},
 \path{evidence.read}, \path{workspace.read}, \path{topics.read},
-\path{hashtags.read}, \path{watchlists.read}. Xem drawer cần
-\path{evidence.read}; trang Watchlist cần thêm
+\path{hashtags.read}, \path{watchlists.read}. Drawer bài căn cứ
+BR1/BR2 và chi tiết BR3 cần \path{evidence.read}; hộp thoại BR5/BR6
+chỉ cần \path{analytics.read}; trang Watchlist cần thêm
 \path{watchlists.read}. Quyền sửa danh mục dùng
 \path{topics.manage}, \path{hashtags.manage},
 \path{watchlists.manage}, chỉ hiệu lực khi còn quyền đọc tương ứng.

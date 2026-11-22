@@ -55,8 +55,8 @@ hoặc bảo đảm không đếm trùng khi chạy lại bằng một run khác
 ClickHouse 26.8 lưu ba bảng \path{post_changes},
 \path{post_watchlist_checks} và \path{interaction_changes} bằng
 \texttt{MergeTree}. Hai bảng đầu có khóa sắp xếp
-\path{(event_time, record_uri)}; bảng tương tác dùng
-\path{(event_time, subject_uri, interaction_type)}. Thời gian đứng đầu
+\texttt{(event\_time, record\_uri)}; bảng tương tác dùng
+\texttt{(event\_time, subject\_uri, interaction\_type)}. Thời gian đứng đầu
 khóa giúp thu hẹp các granule cần đọc khi lọc theo khoảng sự kiện.
 URI tiếp tục cung cấp định danh bài hoặc bài đích trong cùng miền thời gian.
 
@@ -67,16 +67,25 @@ không ràng buộc \path{event_time} không được bảo đảm có chi phí 
 vì URI không phải thành phần đầu khóa. Thiết kế này khác khóa URI đứng
 đầu còn được mô tả trong một số tài liệu tối ưu hóa trước đây.
 
-Cấu hình \path{non_replicated_deduplication_window = 10000} hỗ trợ nhận
+Cấu hình \texttt{non\_replicated\_deduplication\_window = 10000} hỗ trợ nhận
 diện các lần insert lặp trong cửa sổ hữu hạn của ClickHouse. Writer sử
 dụng token theo run, batch và chunk; \texttt{ORDER BY} không phải ràng
 buộc duy nhất của bản ghi. Cơ chế này không thay thế khử trùng nghiệp
 vụ xuyên run và không tạo bảo đảm \textit{exactly-once} cho toàn chuỗi.
+Writer bật thêm \texttt{deduplicate\_blocks\_in\_dependent\_materialized\_views = 1}
+để một lần retry cùng token cũng không bị cộng lặp ở các rollup phụ thuộc.
+
+Ngoài ba bảng nghiệp vụ, migration 008 tạo ba bảng audit
+\path{post_changes_check_counter}, \path{interaction_changes_check_counter}
+và \path{post_watchlist_checks_check_counter}; migration 009 tạo MV
+chiếu 1--1 từ bảng chuẩn hóa tương ứng theo \path{ingest_time}. Các MV
+này mặc định ở trạng thái detach và chỉ phục vụ đối soát số lượng tiếp
+nhận, không nằm trên đường đọc của dashboard.
 
 \textbf{Tầng Rollup -- lưu trạng thái tổng hợp.}
 Các bảng \texttt{AggregatingMergeTree} giữ số liệu theo bucket phút/giờ
 và chiều phân tích như hashtag, chủ đề, ngôn ngữ, bài đích hoặc tác giả.
-\path{PARTITION BY toYYYYMMDD(bucket_time)} phân vùng theo ngày UTC,
+\texttt{PARTITION BY toYYYYMMDD(bucket\_time)} phân vùng theo ngày UTC,
 giúp truy vấn có điều kiện thời gian loại các phân vùng không liên quan.
 Rollup không lưu đầy đủ văn bản hay một danh sách bài có thể dùng thay
 Silver; một số rollup vẫn giữ URI/DID làm khóa hoặc trạng thái distinct.
@@ -85,7 +94,8 @@ Silver; một số rollup vẫn giữ URI/DID làm khóa hoặc trạng thái di
 PostgreSQL 16 sử dụng hai schema với trách nhiệm riêng, như
 Bảng~\ref{tab:serving-postgres-scopes}. Tách schema làm rõ chủ sở hữu
 lược đồ và loại dữ liệu, không có nghĩa cấu hình pipeline được phân
-vùng theo từng workspace.
+vùng theo từng workspace: \path{pipeline_binding} hiện chỉ nhận trạng
+thái \texttt{pending}, nên chưa có cấu hình pipeline riêng theo workspace.
 
 \begin{table}[H]
     \centering
@@ -109,11 +119,13 @@ vùng theo từng workspace.
         \texttt{app} &
         \path{user_account}, \path{spring_session},
         \path{spring_session_attributes}, \path{workspace},
-        \path{workspace_membership}, \path{workspace_invitation}. &
+        \path{workspace_membership}, \path{workspace_invitation},
+        \path{pipeline_binding}. &
         Tài khoản, phiên đăng nhập và tổ chức thành viên; lược đồ do Flyway quản lý. \\
         \texttt{app} &
         \path{workspace_role}, \path{workspace_role_permission},
-        \path{permission_audit}, \path{catalogue_change}. &
+        \path{permission_override}, \path{permission_audit},
+        \path{catalogue_change}. &
         Vai trò/quyền, lịch sử quản trị và nguồn gốc thao tác sửa danh mục chung. \\
         \bottomrule
     \end{tabularx}
@@ -227,17 +239,19 @@ minh collector thu thập đủ mọi sự kiện. BR5 cần biết giờ nào �
 sát đầy đủ để tính trung bình: một giờ có coverage đầy đủ và số đếm 0
 khác với một giờ không có bằng chứng coverage.
 
-Nguồn live hiện chưa phát hành bản ghi coverage. Vì vậy BR5 trả
-\texttt{unknown}/\texttt{COVERAGE\_UNKNOWN}, không dùng dòng rollup
-hay heartbeat để tự suy độ bao phủ. Các giá trị trung bình là
-\texttt{null} và chưa có xếp hạng khung giờ. Bộ tính BR5 chỉ xét các
+Nguồn live hiện chưa phát hành bản ghi coverage, nên mọi giờ trong BR5
+mang trạng thái \texttt{unknown}; backend không dùng dòng rollup hay
+heartbeat để tự suy độ bao phủ. Số đếm theo ô, số đếm từng lần xuất hiện
+và giá trị trung bình đều là \texttt{null}; \path{ranking_available}
+là false với lý do \texttt{COVERAGE\_UNKNOWN} (khi chỉ một phần giờ
+thiếu coverage, lý do là \texttt{INSUFFICIENT\_COVERAGE}). Bộ tính BR5 chỉ xét các
 lần xuất hiện \texttt{complete}; cần ít nhất 168 giờ đầy đủ để cho phép
 xếp hạng. Các giờ UTC được giữ riêng trước khi quy đổi múi giờ để
 không gộp mất hai lần xuất hiện của một giờ khi chuyển giờ mùa hè.
 
 \textbf{Tương tác của chính tác giả.}
 BR3 và BR4 giữ self-engagement. Riêng MV tương tác của BR6 áp dụng
-\path{actor_did != subject_author_did} trước khi tạo trạng thái,
+\texttt{actor\_did != subject\_author\_did} trước khi tạo trạng thái,
 nên cả tổng tương tác nhận được và số người tương tác distinct của
 BR6 đều không có self-engagement. Khác biệt này thuộc định nghĩa chỉ
 số, không phải một bộ lọc tùy chọn ở giao diện.
@@ -275,8 +289,11 @@ Migration \path{010_post_change_indexes.sql} bổ sung hai skip index
 \texttt{bloom\_filter(0.01)} trên \path{hashtags} và \path{topic_ids},
 \texttt{GRANULARITY 1}. Index giúp bỏ qua các khối chắc chắn không chứa
 nhãn, không thay thế điều kiện lọc và không bảo đảm giảm đọc đối với
-nhãn phổ biến. Các part cũ cần materialize index riêng nếu muốn có
-index; thêm index không tự tính lại số liệu hoặc thay khóa sắp xếp.
+nhãn phổ biến. Index được thêm khi chạy \texttt{init-clickhouse}
+(idempotent, \texttt{ADD INDEX IF NOT EXISTS}); lệnh
+\texttt{migrate-clickhouse} không áp dụng 010. Các part cũ cần chạy
+\texttt{MATERIALIZE INDEX} thủ công nếu muốn có index; thêm index
+không tự tính lại số liệu hoặc thay khóa sắp xếp.
 
 \textbf{BR2 -- Matching posts.}
 Tổng mention lấy từ \path{watchlist_minute}. Truy vấn thứ nhất mở
@@ -294,8 +311,10 @@ sung nội dung chỉ có điều kiện URI. Nếu thiếu dòng bài trong Sil
 kết quả vẫn giữ URI và từ khóa khớp, các trường nội dung có thể null.
 
 \textbf{BR3 -- preview Top posts.}
-Rollup tương tác đã cung cấp \path{subject_uri}, bốn số đếm và điểm
-xếp hạng. Backend không quét lịch sử \path{interaction_changes} để
+Rollup tương tác cung cấp \path{subject_uri} và trạng thái đếm theo
+loại tương tác; backend tách bốn số đếm bằng \texttt{sumMergeIf} và
+tính điểm ngay trong truy vấn theo trọng số của request (mặc định 1,
+mỗi trọng số là số nguyên 0--100, không được đồng thời bằng 0). Backend không quét lịch sử \path{interaction_changes} để
 lấy nội dung, mà gọi \path{app.bsky.feed.getPosts} qua AppView công
 khai cho các URI đã xếp hạng, tối đa 25 URI mỗi request.
 Cache trong backend giữ tối đa 2.000 URI theo LRU, TTL mặc định 10
