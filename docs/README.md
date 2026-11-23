@@ -26,6 +26,7 @@
 - [01 — Tổng thể data plane](01_overview_vi.md)
 - [02 — Thu thập và tiếp nhận dữ liệu](02_ingestion_vi.md)
 - [02a - Thiết kế Data Collector](02a_collector_design_vi.md)
+- [Thiết kế Counter](counter_design_vi.md)
 - [03 — Xử lý và biến đổi dữ liệu](03_processing_vi.md)
 - [04 — Tạo kết quả và phục vụ nghiệp vụ](04_serving_vi.md)
 
