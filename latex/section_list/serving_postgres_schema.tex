@@ -1,0 +1,223 @@
+% Đối chiếu backend/db/004 và Flyway V1--V4.
+
+\small
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{public.pipeline\_heartbeat}}\label{tab:serving-pg-pipeline-heartbeat}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{component} & \texttt{text} (PK) & Định danh thành phần. \\ \hline
+    \path{run_id} & \texttt{text} (NOT NULL) & Run hiện hành. \\ \hline
+    \path{state} & \texttt{text} (NOT NULL) & Trạng thái tiến trình. \\ \hline
+    \path{started_at} & \texttt{timestamptz} (NOT NULL) & Giờ bắt đầu. \\ \hline
+    \path{heartbeat_at} & \texttt{timestamptz} (NOT NULL) & Nhịp tim mới nhất. \\ \hline
+    \path{last_batch_id} & \texttt{bigint} & ID batch mới nhất. \\ \hline
+    \path{last_batch_at} & \texttt{timestamptz} & Giờ ghi nhận batch mới nhất. \\ \hline
+    \path{last_batch_rows} & \texttt{bigint} & Số dòng batch mới nhất. \\ \hline
+    \path{last_error} & \texttt{text} & Lỗi gần nhất. \\ \hline
+    \path{last_error_at} & \texttt{timestamptz} & Thời điểm lỗi gần nhất. \\ \hline
+    \path{dropped_since_start} & \texttt{bigint} (NOT NULL) & Tổng số dòng bị bỏ từ đầu run. \\ \hline
+\end{longtable}
+Mỗi thành phần có một dòng. Schema giới hạn \path{component} ở \path{processing-source} và \path{processing-sink}, còn \path{state} nhận \texttt{running}, \texttt{stopped} hoặc \texttt{failed}.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.user\_account}}\label{tab:serving-pg-user-account}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{id} & \texttt{uuid} (PK) & Định danh tài khoản. \\ \hline
+    \path{email} & \texttt{varchar(254)} (NOT NULL, UNIQUE) & Email đăng nhập. \\ \hline
+    \path{password_hash} & \texttt{text} (NOT NULL) & Giá trị băm mật khẩu. \\ \hline
+    \path{display_name} & \texttt{varchar(80)} (NOT NULL) & Tên hiển thị. \\ \hline
+    \path{created_at} & \texttt{timestamptz} (NOT NULL) & Giờ tạo tài khoản. \\ \hline
+\end{longtable}
+Email duy nhất cho mỗi tài khoản.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.workspace}}\label{tab:serving-pg-workspace}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{id} & \texttt{uuid} (PK) & Định danh workspace. \\ \hline
+    \path{name} & \texttt{varchar(100)} (NOT NULL) & Tên workspace. \\ \hline
+    \path{description} & \texttt{varchar(500)} (NOT NULL) & Mô tả. \\ \hline
+    \path{created_by} & \texttt{uuid} (FK, NOT NULL) & Tài khoản tạo workspace. \\ \hline
+    \path{created_at} & \texttt{timestamptz} (NOT NULL) & Giờ tạo. \\ \hline
+\end{longtable}
+Người tạo tham chiếu tài khoản đã đăng ký.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.workspace\_membership}}\label{tab:serving-pg-workspace-membership}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{id} & \texttt{uuid} (PK) & Định danh membership. \\ \hline
+    \path{user_id} & \texttt{uuid} (FK, NOT NULL, UNIQUE) & Tài khoản thành viên. \\ \hline
+    \path{workspace_id} & \texttt{uuid} (FK, NOT NULL) & Workspace của thành viên. \\ \hline
+    \path{role_id} & \texttt{uuid} (FK, NOT NULL) & Vai trò được gán. \\ \hline
+\end{longtable}
+Ràng buộc duy nhất trên \path{user_id} giới hạn mỗi tài khoản có một membership. Backend kiểm tra vai trò thuộc workspace tương ứng.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.workspace\_invitation}}\label{tab:serving-pg-workspace-invitation}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{id} & \texttt{uuid} (PK) & Định danh lời mời. \\ \hline
+    \path{workspace_id} & \texttt{uuid} (FK, NOT NULL) & Workspace mời. \\ \hline
+    \path{email} & \texttt{varchar(254)} (NOT NULL) & Email người nhận. \\ \hline
+    \path{code_hash} & \texttt{text} (NOT NULL) & Giá trị băm mã mời. \\ \hline
+    \path{status} & \texttt{varchar(10)} (NOT NULL) & Trạng thái lời mời. \\ \hline
+    \path{failed_attempts} & \texttt{int} (NOT NULL) & Số lần nhập mã sai. \\ \hline
+    \path{invited_by} & \texttt{uuid} (FK, NOT NULL) & Tài khoản gửi lời mời. \\ \hline
+    \path{created_at} & \texttt{timestamptz} (NOT NULL) & Giờ tạo. \\ \hline
+    \path{expires_at} & \texttt{timestamptz} (NOT NULL) & Hạn sử dụng. \\ \hline
+    \path{responded_at} & \texttt{timestamptz} & Giờ phản hồi, có thể trống. \\ \hline
+    \path{role_id} & \texttt{uuid} (FK, NOT NULL) & Vai trò khi gia nhập. \\ \hline
+\end{longtable}
+Trạng thái nhận \texttt{PENDING}, \texttt{ACCEPTED}, \texttt{REJECTED} hoặc \texttt{REVOKED}. Chỉ mục ghép workspace hoặc email với trạng thái hỗ trợ tra cứu lời mời.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.workspace\_role}}\label{tab:serving-pg-workspace-role}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{id} & \texttt{uuid} (PK) & Định danh vai trò. \\ \hline
+    \path{workspace_id} & \texttt{uuid} (FK, NOT NULL) & Workspace sở hữu. \\ \hline
+    \path{builtin_code} & \texttt{varchar(10)} & Mã ADMIN hoặc USER, trống nếu tùy chỉnh. \\ \hline
+    \path{name} & \texttt{varchar(40)} (NOT NULL) & Tên vai trò. \\ \hline
+    \path{description} & \texttt{varchar(300)} (NOT NULL) & Mô tả. \\ \hline
+    \path{created_at} & \texttt{timestamptz} (NOT NULL) & Giờ tạo. \\ \hline
+\end{longtable}
+Tên và mã vai trò dựng sẵn được ràng buộc duy nhất trong workspace.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.workspace\_role\_permission}}\label{tab:serving-pg-workspace-role-permission}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{role_id} & \texttt{uuid} (FK, NOT NULL) & Vai trò được cấp quyền. \\ \hline
+    \path{permission_code} & \texttt{text} (NOT NULL) & Mã thao tác được cấp. \\ \hline
+\end{longtable}
+Khóa chính ghép cặp vai trò và mã quyền. Xóa vai trò kéo theo xóa các dòng quyền.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.permission\_override}}\label{tab:serving-pg-permission-override}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{membership_id} & \texttt{uuid} (FK, NOT NULL) & Membership nhận ghi đè. \\ \hline
+    \path{permission_code} & \texttt{text} (NOT NULL) & Mã quyền trong danh sách DDL. \\ \hline
+    \path{effect} & \texttt{text} (NOT NULL) & Hiệu lực ALLOW hoặc DENY. \\ \hline
+\end{longtable}
+Bảng từ migration V1 giữ khóa ghép membership và mã quyền. Tập quyền hiện hành được xác định theo vai trò.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.permission\_audit}}\label{tab:serving-pg-permission-audit}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{id} & \texttt{uuid} (PK) & Định danh nhật ký. \\ \hline
+    \path{workspace_id} & \texttt{uuid} (FK, NOT NULL) & Workspace thao tác. \\ \hline
+    \path{actor_id} & \texttt{uuid} (FK, NOT NULL) & Tài khoản thực hiện. \\ \hline
+    \path{subject_membership_id} & \texttt{uuid} (FK) & Membership liên quan, có thể trống. \\ \hline
+    \path{action} & \texttt{text} (NOT NULL) & Loại thao tác. \\ \hline
+    \path{before_value} & \texttt{jsonb} & Giá trị trước. \\ \hline
+    \path{after_value} & \texttt{jsonb} & Giá trị sau. \\ \hline
+    \path{created_at} & \texttt{timestamptz} (NOT NULL) & Giờ ghi nhật ký. \\ \hline
+\end{longtable}
+Lưu lịch sử thao tác phân quyền để đối chiếu.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.pipeline\_binding}}\label{tab:serving-pg-pipeline-binding}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{id} & \texttt{uuid} (PK) & Định danh binding. \\ \hline
+    \path{workspace_id} & \texttt{uuid} (FK, NOT NULL, UNIQUE) & Workspace liên quan. \\ \hline
+    \path{source_key} & \texttt{text} (UNIQUE) & Khóa nguồn tùy chọn, duy nhất. \\ \hline
+    \path{status} & \texttt{text} (NOT NULL) & Trạng thái kết nối. \\ \hline
+\end{longtable}
+Mỗi workspace có tối đa một binding. DDL hiện chỉ cho phép trạng thái pending.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.spring\_session}}\label{tab:serving-pg-spring-session}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{primary_id} & \texttt{char(36)} (PK) & Khóa nội bộ của phiên. \\ \hline
+    \path{session_id} & \texttt{char(36)} (NOT NULL) & Mã phiên duy nhất. \\ \hline
+    \path{creation_time} & \texttt{bigint} (NOT NULL) & Giờ tạo, epoch theo mili giây. \\ \hline
+    \path{last_access_time} & \texttt{bigint} (NOT NULL) & Lần truy cập cuối, epoch theo mili giây. \\ \hline
+    \path{max_inactive_interval} & \texttt{int} (NOT NULL) & Thời gian bất hoạt tối đa, giây. \\ \hline
+    \path{expiry_time} & \texttt{bigint} (NOT NULL) & Giờ hết hạn, epoch theo mili giây. \\ \hline
+    \path{principal_name} & \texttt{varchar(100)} & Tên principal nếu có. \\ \hline
+\end{longtable}
+Spring Session JDBC tra cứu theo \path{session_id} và lập chỉ mục thời hạn hết hiệu lực.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.spring\_session\_attributes}}\label{tab:serving-pg-spring-session-attributes}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{session_primary_id} & \texttt{char(36)} (FK, NOT NULL) & Khóa nội bộ của phiên. \\ \hline
+    \path{attribute_name} & \texttt{varchar(200)} (NOT NULL) & Tên thuộc tính. \\ \hline
+    \path{attribute_bytes} & \texttt{bytea} (NOT NULL) & Giá trị tuần tự hóa. \\ \hline
+\end{longtable}
+Khóa chính ghép mã phiên nội bộ và tên thuộc tính. Thuộc tính bị xóa cùng phiên.
+
+\begin{longtable}{|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{0.25\textwidth}|>{\raggedright\arraybackslash}p{\dimexpr0.50\textwidth-6\tabcolsep-4\arrayrulewidth\relax}|}
+    \caption{Thiết kế bảng \texttt{app.catalogue\_change}}\label{tab:serving-pg-catalogue-change}\\
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endfirsthead
+    \hline
+    \textbf{Tên trường} & \textbf{Kiểu và ràng buộc} & \textbf{Ý nghĩa} \\ \hline
+    \endhead
+    \path{id} & \texttt{uuid} (PK) & Định danh thay đổi. \\ \hline
+    \path{workspace_id} & \texttt{uuid} (FK, NOT NULL) & Workspace thực hiện. \\ \hline
+    \path{actor_id} & \texttt{uuid} (FK, NOT NULL) & Tài khoản thực hiện. \\ \hline
+    \path{kind} & \texttt{varchar(20)} (NOT NULL) & Loại mục danh mục. \\ \hline
+    \path{item_id} & \texttt{varchar(256)} (NOT NULL) & Định danh mục. \\ \hline
+    \path{action} & \texttt{varchar(20)} (NOT NULL) & Thao tác thay đổi. \\ \hline
+    \path{after_value} & \texttt{text} (NOT NULL) & Giá trị sau thay đổi được tuần tự hóa. \\ \hline
+    \path{created_at} & \texttt{timestamp with time zone} (NOT NULL) & Giờ ghi nhận. \\ \hline
+\end{longtable}
+Chỉ mục theo loại, ID mục và giờ tạo hỗ trợ tra cứu lịch sử. Workspace ghi nhận nơi phát sinh thao tác trên danh mục chung.
+\normalsize

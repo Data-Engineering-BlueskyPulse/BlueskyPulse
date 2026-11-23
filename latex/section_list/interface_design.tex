@@ -1,341 +1,91 @@
-% Source review 2026-11-21: dashboard/src/app/{App.tsx,layouts/AppContent.tsx,
-% layouts/navigation.ts}; features/{overview,topics,watchlists,posts,languages,
-% activity-hours,authors,catalogue,pipeline,workspace,auth}; backend PermissionPolicy,
-% CatalogueService, analytics DTOs/data sources and PostgreSQL Flyway V1--V4.
 \subsection{Thiết kế giao diện và chức năng theo nhóm người dùng}
 \label{subsec:interface-design}
 
-Giao diện chuyển sáu bài toán tại Mục~\ref{sec:business-data-requirements}
-thành các bước chọn phạm vi, xem số liệu và kiểm tra căn cứ. Năm
-nhóm stakeholder thể hiện mục đích khai thác khác nhau; chúng không
-tương ứng với vai trò phân quyền. Hệ thống chỉ có hai vai trò dựng sẵn
-Admin, User và tối đa 20 vai trò tùy chỉnh. Quyền thao tác thực tế
-được xác định bởi vai trò và tập quyền của thành viên trong workspace.
-Ứng dụng sử dụng nội dung giao diện tiếng Anh, nền navy--black và các
-thành phần biểu đồ, bảng, bộ lọc, hộp thoại thống nhất giữa các trang.
+Các hình dưới đây chụp giao diện BlueskyPulse trong môi trường kiểm thử
+với dữ liệu mẫu. Nhóm người dùng được xác định theo nhu cầu tại
+Mục~\ref{subsec:business-stakeholders}. Thao tác hiển thị tùy theo quyền
+của thành viên trong workspace.
 
 \begingroup
-\setlength{\LTcapwidth}{\textwidth}
+\newcommand{\bspUIScreen}[2]{%
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=\linewidth,height=0.43\textheight,keepaspectratio]{figures/ui/#1.png}
+        \caption{#2}
+    \end{figure}%
+}
 
-\subsubsection{Nguyên tắc tổ chức tương tác và minh bạch dữ liệu}
+\subsubsection{Tổng quan và các màn hình phân tích}
 
-\textbf{Từ tổng quan đến kiểm chứng.}
-Trang Overview đặt các panel chủ đề, bài đăng, ngôn ngữ và tác giả
-trong cùng bối cảnh thời gian. Người dùng chuyển sang trang nghiệp
-vụ để đổi chiều phân tích, chọn nhãn và xem bảng kết quả. Với BR1/BR2,
-drawer cung cấp bài làm căn cứ; với BR3, chi tiết điểm và preview đi
-kèm liên kết mở bài gốc Bluesky. Đây là hướng tiếp cận
-\textit{evidence-first}: số liệu được gắn với điều kiện tạo ra nó
-và phương tiện đối chiếu phù hợp.
+\textbf{Overview.} Dành cho cả năm nhóm người dùng. Chọn chủ đề và
+khoảng thời gian để xem nhanh bài đăng, ngôn ngữ, tác giả và hoạt động
+theo chủ đề. Mở trang phân tích tương ứng để xem chi tiết.
 
-Không phải mọi biểu đồ đều có drawer bài đăng. BR4 cung cấp bảng
-so sánh/chỉ số theo ngôn ngữ; BR5 cho xem từng lần xuất hiện của ô
-khung giờ và coverage; BR6 mở diễn biến của tác giả. Việc tách các
-loại chi tiết tránh trình bày một khả năng truy xuất bài gốc mà nguồn
-dữ liệu của màn hình chưa hỗ trợ.
+\bspUIScreen{overview}{Màn hình tổng quan Overview}
 
-\begin{figure}[H]
-    \centering
-    \IfFileExists{figures/application/02_exploration_permissions.pdf}{%
-        \includegraphics[width=\linewidth,height=0.48\textheight,keepaspectratio]{figures/application/02_exploration_permissions.pdf}%
-    }{%
-        \fbox{\parbox{0.92\linewidth}{\centering
-            Tổng quan $\rightarrow$ phân tích theo BR $\rightarrow$
-            căn cứ phù hợp với nguồn\\[0.5em]
-            \path{figures/application/02_exploration_permissions.html}}}%
-    }
-    \caption{Luồng khai thác dữ liệu và ranh giới quyền truy cập}
-    \label{fig:interface-exploration-permissions}
-\end{figure}
+\textbf{Topics \& hashtags (BR1).} Đội chiến lược nội dung chọn chủ đề
+hoặc hashtag, đổi cửa sổ thời gian, xem biểu đồ và Top N theo số bài.
+Chọn nhãn hoặc bucket để mở danh sách bài làm căn cứ khi có quyền.
 
-\textbf{Bộ lọc và kết quả có cùng ngữ cảnh.}
-Các trang phân biệt giá trị đang chỉnh với bộ lọc đã áp dụng, hiển
-thị cửa sổ $[from,to)$ UTC và múi giờ hiển thị. Khi áp dụng phạm vi
-mới, kết quả/chi tiết cũ không được dùng như thể thuộc phạm vi mới.
-Bảng số liệu cho phép đọc giá trị chính xác bên cạnh biểu đồ; trạng
-thái đang tải, không có dữ liệu, không có quyền và lỗi nguồn được
-trình bày riêng. Các drawer chứa dữ liệu chi tiết chỉ khả dụng khi
-người dùng có quyền tương ứng.
+\bspUIScreen{topics}{Màn hình phân tích chủ đề và hashtag}
 
-\textbf{Độ tươi khác độ đầy đủ.}
-Ứng dụng theo dõi \path{data_through} từ API trạng thái pipeline để
-biết mốc dữ liệu mới nhất đã lưu và làm mới các cửa sổ live đang theo
-dữ liệu. Mốc này không xác nhận đã thu thập đủ dữ liệu của mọi topic,
-ngôn ngữ hoặc khoảng thời gian. Metadata nguồn cũng cho biết
-\texttt{live}/\texttt{fixture} và thời điểm tính kết quả; dữ liệu
-mẫu có nhãn nhận diện riêng.
+\textbf{Watchlist (BR2).} Quản lý thương hiệu và quan hệ công chúng
+chọn watchlist, xem số lượt nhắc đến theo thời gian, chuyển giữa biểu
+đồ và bảng, rồi mở \textit{Matching posts} để xem bài và từ khóa khớp.
 
-BR1/BR2 hiển thị 0 quan sát được cho bucket rỗng và
-\texttt{partial} cho bucket bị cắt/chưa kết thúc. BR5 giữ dấu thiếu
-giá trị khi coverage không xác định; một ô 0 đã quan sát đầy đủ không
-được trình bày như ô thiếu dữ liệu. BR4 công khai tỷ trọng
-\texttt{unknown}, không loại phần này khỏi mẫu số để tạo cảm giác dữ
-liệu đầy đủ hơn. Với preview BR3, thiếu nội dung không làm mất URI
-và số liệu tương tác đã có.
+\bspUIScreen{watchlist}{Màn hình theo dõi lượt nhắc đến}
 
-\subsubsection{Các nhóm màn hình và nguồn dữ liệu}
+\textbf{Top posts (BR3).} Biên tập viên và nhà báo chọn phạm vi,
+điều chỉnh trọng số like, repost, reply, quote và mở chi tiết điểm.
+Thẻ preview cung cấp nội dung khi có dữ liệu và liên kết tới bài gốc.
 
-Bảng~\ref{tab:interface-screen-map} tổ chức ứng dụng thành mười
-nhóm chức năng để đối chiếu với nghiệp vụ. Số nhóm này không phải
-tổng số URL: workspace, vai trò và tùy chọn cá nhân còn có các route
-phụ trợ riêng. Các trang phân tích sử dụng API backend và các nguồn
-đã nêu tại Mục~\ref{subsec:data-serving}.
+\bspUIScreen{posts}{Màn hình xếp hạng bài đăng theo tương tác}
 
-\begin{longtable}{@{}p{0.23\textwidth}p{0.47\textwidth}p{\dimexpr0.30\textwidth-4\tabcolsep\relax}@{}}
-    \caption{Mười nhóm chức năng của dashboard và nguồn phục vụ}
-    \label{tab:interface-screen-map}\\
-    \toprule
-    \textbf{Nhóm/route} & \textbf{Tương tác và đầu ra chính} &
-    \textbf{Nguồn và đối tượng sử dụng} \\
-    \midrule
-    \endfirsthead
-    \toprule
-    \textbf{Nhóm/route} & \textbf{Tương tác và đầu ra chính} &
-    \textbf{Nguồn và đối tượng sử dụng} \\
-    \midrule
-    \endhead
-    \bottomrule
-    \endfoot
-    1. Overview\newline\path{/} &
-    Tổng hợp panel Topics, Top posts, Languages, Authors; liên kết
-    sang trang chuyên biệt và cập nhật theo mốc dữ liệu live mới. &
-    Dùng lại API các nghiệp vụ, không có bảng tổng hợp riêng cho
-    Overview; phục vụ mọi stakeholder có quyền xem. \\
-    2. Topics \& hashtags\newline\path{/topics} -- BR1 &
-    Chọn topic/hashtag, cửa sổ, bucket và Top N; xem diễn biến,
-    bảng xếp hạng số bài và drawer bài làm căn cứ. &
-    \path{topic_*}, \path{tag_*}; drawer đọc
-    \path{post_changes}. Trọng tâm: đội chiến lược nội dung. \\
-    3. Watchlist\newline\path{/watchlist} -- BR2 &
-    Chọn watchlist, xem mention theo thời gian và bảng số liệu;
-    mở Matching posts theo bucket với từ khóa đã khớp. &
-    \path{watchlist_*}; hai bảng Silver cho drawer.
-    Trọng tâm: quản lý thương hiệu và quan hệ công chúng. \\
-    4. Top posts\newline\path{/posts} -- BR3 &
-    Chọn toàn tập/topic/hashtag; chỉnh trọng số like, repost, reply,
-    quote; xem ranking, đóng góp vào điểm, preview và liên kết gốc. &
-    \path{post_interaction_*} và AppView. Trọng tâm:
-    biên tập viên, nhà báo. \\
-    5. Languages\newline\path{/languages} -- BR4 &
-    So sánh bài mới, bài có hoạt động, tác giả, tương tác, tỷ lệ
-    reply/quote; xem diễn biến giờ, tỷ trọng unknown và Top hashtag. &
-    \path{language_*}, \path{language_topic_*},
-    \path{language_hashtag_*}. Trọng tâm: nhà phân tích thị trường. \\
-    6. Activity hours\newline\path{/hours} -- BR5 &
-    Heatmap $7\times24$, chọn số bài mới hoặc tương tác trung bình;
-    xem các lần xuất hiện và khoảng thiếu coverage. &
-    Các rollup giờ; nguồn live chưa có coverage nên trung bình và
-    ranking chưa khả dụng. Trọng tâm: đội chiến lược nội dung. \\
-    7. Authors by topic\newline\path{/authors} -- BR6 &
-    Chọn topic và tiêu chí xếp hạng; xem DID, bài mới, tương tác
-    nhận được, người tương tác distinct và diễn biến một tác giả. &
-    \path{author_topic_*}; loại self-engagement tại MV.
-    Trọng tâm: quản lý hợp tác. \\
-    8. Management và quản trị workspace\newline\path{/manage} &
-    Tạo/sửa/bật/tắt topic và watchlist; với hashtag theo dõi chỉ
-    thêm mới và bật/tắt, theo quyền.
-    Thành viên, lời mời và vai trò nằm trong các trang workspace,
-    không phải tab danh mục. &
-    Danh mục \texttt{public}, lịch sử \path{app.catalogue_change};
-    quyền/thành viên trong \texttt{app}. \\
-    9. Pipeline status\newline\path{/status} &
-    Xem collector, hai Spark query, heartbeat và độ tươi;
-    quản lý job khi có quyền cấu hình workspace. &
-    \path{public.job}, \path{public.pipeline_heartbeat} và
-    ClickHouse. Phục vụ người vận hành và người kiểm tra chất lượng nguồn. \\
-    10. Xác thực và workspace\newline\path{/login}, \path{/register} &
-    Đăng ký/đăng nhập, tạo hoặc gia nhập workspace; duy trì phiên
-    và kiểm tra quyền trước khi truy cập chức năng. &
-    \path{app.user_account}, \path{app.spring_session*},
-    \path{app.workspace*}; phục vụ mọi người dùng. \\
-\end{longtable}
+\textbf{Languages (BR4).} Nhà phân tích thị trường chọn ngôn ngữ hoặc
+chủ đề, xem bảng so sánh, tỷ trọng \texttt{unknown} và diễn biến theo
+thời gian. Chọn ngôn ngữ ở phạm vi toàn tập để xem Top hashtag.
 
-\subsubsection{Chức năng phục vụ từng nhóm stakeholder}
+\bspUIScreen{languages}{Màn hình so sánh hoạt động theo ngôn ngữ}
 
-\textbf{Đội chiến lược nội dung -- BR1 và BR5.}
-Trang Topics \& hashtags trả lời chủ đề nào có nhiều bài trong cửa
-sổ, sau đó cho chọn một nhãn hoặc bucket để xem nội dung làm căn cứ.
-Việc thay đổi danh mục theo dõi được thực hiện tại Management nếu
-thành viên có quyền quản lý. Ranking BR1 hiện sắp theo số bài quan
-sát được; chưa tính baseline hoặc hệ số tăng. Vì vậy không diễn
-giải thứ hạng cao là đã phát hiện tăng trưởng bất thường.
+\textbf{Activity hours (BR5).} Đội chiến lược nội dung chọn múi giờ,
+phạm vi và chỉ số bài mới hoặc tương tác. Mở một ô heatmap để xem
+các lần xuất hiện và độ bao phủ. Hình dùng dữ liệu mẫu có coverage.
+Bản live hiện hiển thị thiếu giá trị trung bình khi coverage chưa xác định.
 
-Activity hours bổ sung góc nhìn theo thứ và giờ trong múi giờ được
-chọn. Phiên bản hiện tại hỗ trợ \texttt{UTC},
-\texttt{Asia/Ho\_Chi\_Minh}, \texttt{America/New\_York}, với cửa sổ
-7--56 ngày tròn giờ. Số bài mới và tương tác là hai chỉ số riêng;
-người dùng mở ô heatmap để xem các giờ UTC cấu thành và trạng thái
-coverage. Dữ liệu fixture minh họa được ô 0/ô thiếu và trung bình;
-nguồn live hiện báo \texttt{COVERAGE\_UNKNOWN}, chưa đưa ra khuyến
-nghị hay xếp hạng giờ đăng từ coverage suy đoán.
+\bspUIScreen{hours}{Màn hình phân tích khung giờ hoạt động}
 
-\textbf{Quản lý thương hiệu và quan hệ công chúng -- BR2.}
-Watchlist hiển thị số mention mới, không phải số dư bài còn tồn
-tại trên Bluesky. Drawer Matching posts cho biết bài nào khớp và
-từ khóa nào tạo căn cứ; nhiều từ khóa trong một bài không làm tăng
-số mention của cùng watchlist. Danh mục có ID ổn định, hỗ trợ chỉnh
-từ khóa và bật/tắt, không xóa dữ liệu tham chiếu lịch sử.
-Theo dõi biến động đã có đường số liệu và căn cứ; cơ chế đặt ngưỡng,
-đánh giá và gửi cảnh báo tự động của yêu cầu BR2 chưa được triển
-khai trong API/giao diện hiện tại.
+\textbf{Authors by topic (BR6).} Quản lý hợp tác chọn chủ đề và tiêu
+chí xếp hạng theo bài mới, tương tác nhận được hoặc người tương tác
+độc nhất. Chọn một DID để xem diễn biến của tác giả.
 
-\textbf{Biên tập viên, nhà báo -- BR3.}
-Top posts cho phép thay trọng số để điều chỉnh mục tiêu lựa chọn bài:
-\[
-    score = w_l\,likes + w_r\,reposts + w_p\,replies + w_q\,quotes.
-\]
-Bốn số đếm là các hoạt động nhận được trong cửa sổ đã chọn, có
-self-engagement, không phải bộ đếm lifetime của bài. Chi tiết điểm
-giải thích đóng góp từng loại; preview AppView bổ sung tác giả,
-handle và văn bản khi có. Liên kết gốc giúp người dùng đối chiếu
-ngữ cảnh trước khi khai thác. Trạng thái \texttt{missing} hoặc
-\texttt{partial} mô tả khả năng hiển thị preview, không phủ định
-điểm và URI đã đọc từ rollup. Thiếu quyền \path{evidence.read}, ranking
-vẫn trả điểm nhưng preview ở trạng thái \texttt{restricted}.
+\bspUIScreen{authors}{Màn hình xếp hạng tác giả theo chủ đề}
 
-\textbf{Nhà phân tích thị trường -- BR4.}
-Languages phân biệt bài mới với bài có hoạt động, số tác giả với
-tổng số tương tác, và số bài có reply/quote (đếm distinct); tỷ lệ
-phản hồi bằng số bài có reply/quote chia cho số bài có hoạt động.
-Các tỷ lệ được tính từ trạng thái đã gộp của cùng phạm vi. Tỷ trọng
-\texttt{unknown} giúp đánh giá lượng bài chưa xác định ngôn ngữ;
-mẫu số bằng 0 được hiển thị là không áp dụng. Người dùng có thể
-so sánh toàn tập hoặc một topic; Top hashtag theo ngôn ngữ chỉ hỗ
-trợ phạm vi toàn tập, còn phạm vi topic trả trạng thái không hỗ trợ.
-Giao diện không lặng lẽ thay bằng Top hashtag không lọc topic.
+\subsubsection{Xác thực, quản trị và giám sát}
 
-\textbf{Quản lý hợp tác -- BR6.}
-Authors by topic cho phép xếp hạng theo bài mới, tương tác nhận
-được hoặc \path{distinct_engagers}. Chỉ số cuối lấy từ
-\path{engager_count_state}; một người có nhiều hoạt động vẫn chỉ
-được tính một lần trong cửa sổ. Tương tác của chính tác giả đã bị
-loại tại MV. Tác giả hiển thị bằng DID vì nguồn này không lưu hồ
-sơ hiển thị; mở một tác giả cho biết diễn biến bài mới và tương tác.
-Phiên bản hiện tại chưa có danh sách bài làm căn cứ riêng cho BR6,
-nên chưa bao phủ toàn bộ nhu cầu đối chiếu bài của stakeholder này.
+\textbf{Đăng nhập và đăng ký.} Dành cho mọi nhóm người dùng. Người dùng
+đăng nhập bằng email và mật khẩu hoặc chọn đăng ký tài khoản. Sau
+đăng nhập, người dùng có thể tạo hoặc gia nhập workspace theo luồng
+thiết lập của ứng dụng.
 
-\subsubsection{Quản trị danh mục, vận hành và không gian làm việc}
+\bspUIScreen{login}{Màn hình đăng nhập}
+\bspUIScreen{register}{Màn hình đăng ký tài khoản}
 
-\textbf{Danh mục chung.}
-Management đọc/ghi \path{tracked_hashtags},
-\path{topic_dictionary}, \path{watchlist_dictionary} trong
-\texttt{public}; topic và watchlist được tạo, sửa, bật/tắt, còn
-hashtag theo dõi chỉ được thêm mới và bật/tắt. Mỗi thao tác được ghi cùng
-\path{app.catalogue_change}, gồm người sửa, workspace thực hiện và
-giá trị sau thay đổi. Processing đọc cấu hình cho batch mới và giữ
-snapshot khi retry batch cũ; cập nhật danh mục không tự phân loại
-lại lịch sử.
+\textbf{Management.} Quản trị viên và thành viên được cấp quyền chọn
+tab chủ đề, hashtag hoặc watchlist để xem danh mục. Quyền quản lý cho
+phép thêm mục, sửa quy tắc được hỗ trợ và bật hoặc tắt mục theo dõi.
 
-Trạng thái lưu thành công chỉ xác nhận transaction PostgreSQL;
-\path{catalogue_change} không phải hàng đợi sự kiện mà Spark tiêu
-thụ để xác nhận đã áp dụng. Runtime hiện dùng cờ \texttt{enabled}
-theo snapshot batch cho hashtag, chưa có bảng lịch khoảng hiệu lực
-theo \path{event_time}. Vì vậy không suy lịch sử coverage của BR5
-từ lịch sửa danh mục. Danh mục và dữ liệu ClickHouse dùng chung
-giữa các workspace; workspace trong bản triển khai này tách thành
-viên/quyền và tùy chọn, chưa tạo kho phân tích hay catalogue riêng.
+\bspUIScreen{management}{Màn hình quản lý danh mục dùng chung}
 
-\textbf{Thành viên và vai trò.}
-Các route \path{/workspace/settings} và \path{/workspace/roles}
-cung cấp quản trị workspace, thành viên, lời mời và tập quyền;
-\path{/preferences} phục vụ tùy chọn xem của cá nhân;
-\path{/workspace/new} phục vụ bước thiết lập ban đầu. Hệ thống dùng
-vai trò dựng sẵn Admin, User và vai trò tùy chỉnh. Backend kiểm tra
-quyền ở từng thao tác; ẩn menu hoặc nút ở frontend chỉ giúp định
-hướng giao diện, không thay kiểm soát truy cập phía API.
+\textbf{Workspace settings và Roles \& permissions.} Admin xem thành
+viên, gửi lời mời, gán vai trò và chỉnh quyền cho vai trò có thể chỉnh sửa.
 
-\textbf{Giám sát và job.}
-Pipeline status kết hợp lease/trạng thái job collector, heartbeat
-của processing source/sink và mốc dữ liệu ClickHouse để biểu diễn
-\texttt{healthy}, \texttt{delayed}, \texttt{stopped},
-\texttt{paused}, \texttt{unknown}. CollectorJobsPanel cho phép xem
-job và, khi có \path{workspace.update}, tạo job realtime, tạm dừng,
-tiếp tục, hủy hoặc retry; giao diện chỉ hiện nút phù hợp với trạng thái
-job, còn backend chỉ ghi \path{desired_state} mà không kiểm tra chuyển
-trạng thái. Tạo job backfill hiện chỉ có qua API
-\texttt{POST} \path{/api/v1/collector/jobs/backfill}, chưa có trên giao diện.
-Việc tạo job không tự đổi loại job mà service worker nhận; cấu hình
-worker backfill vẫn phải được chuẩn bị như tại
-Mục~\ref{subsec:system-deployment}.
+\bspUIScreen{members}{Màn hình quản lý thành viên workspace}
+\bspUIScreen{roles}{Màn hình quản lý vai trò và quyền}
 
-\textbf{Xác thực.}
-Đăng ký/đăng nhập tạo danh tính và phiên Spring Session lưu trên
-PostgreSQL. Người dùng chưa có workspace được dẫn qua bước thiết
-lập hoặc gia nhập. Các trang và request sau đó sử dụng tập quyền
-hiệu lực của thành viên; không xem việc đăng nhập thành công là
-đủ quyền quản lý danh mục hay thành viên.
+\textbf{Pipeline status.} Người vận hành xem tình trạng collector,
+hai luồng Spark và dữ liệu đã lưu. Bảng trạng thái cho biết thời điểm
+cập nhật cuối cùng, chi tiết batch và lỗi gần nhất khi có.
 
-\subsubsection{Ma trận sử dụng chức năng và phân quyền}
-
-Bảng~\ref{tab:interface-stakeholder-matrix} ánh xạ mục tiêu sử dụng
-của năm nhóm với quyền thực tế. Các dòng stakeholder giả định có
-tập quyền User mặc định, không phải vai trò mang tên nghề nghiệp
-được cài sẵn. Admin có thể điều chỉnh vai trò User hoặc cấp vai trò
-tùy chỉnh; do đó phạm vi cuối cùng phụ thuộc tập quyền hiệu lực.
-
-\begin{longtable}{@{}p{0.19\textwidth}p{0.26\textwidth}p{0.28\textwidth}p{\dimexpr0.27\textwidth-6\tabcolsep\relax}@{}}
-    \caption{Ma trận stakeholder, thao tác và đầu ra khai thác}
-    \label{tab:interface-stakeholder-matrix}\\
-    \toprule
-    \textbf{Nhóm sử dụng} & \textbf{Màn hình trọng tâm} &
-    \textbf{Thao tác theo quyền} & \textbf{Đầu ra chính} \\
-    \midrule
-    \endfirsthead
-    \toprule
-    \textbf{Nhóm sử dụng} & \textbf{Màn hình trọng tâm} &
-    \textbf{Thao tác theo quyền} & \textbf{Đầu ra chính} \\
-    \midrule
-    \endhead
-    \bottomrule
-    \endfoot
-    Đội chiến lược nội dung &
-    Overview, Topics, Activity hours; được xem các trang phân tích khác. &
-    Xem phân tích/căn cứ. Cấu hình topic/hashtag khi được cấp quyền
-    manage tương ứng; không quản trị thành viên. &
-    Chủ đề có nhiều bài, nội dung đối chiếu và khung giờ đủ điều kiện coverage. \\
-    Quản lý thương hiệu và quan hệ công chúng &
-    Overview, Watchlist; Management ở chế độ đọc mặc định. &
-    Xem mention/bài khớp; cấu hình watchlist khi có
-    \path{watchlists.manage}; không quản trị thành viên. &
-    Diễn biến lượt nhắc đến, từ khóa và bài liên quan. \\
-    Biên tập viên, nhà báo &
-    Overview, Top posts, Topics; được xem các trang phân tích khác. &
-    Xem, đổi trọng số xếp hạng trong request, mở chi tiết/liên kết;
-    không mặc định được sửa danh mục hay thành viên. &
-    Danh sách bài theo điểm, đóng góp tương tác và ngữ cảnh bài gốc. \\
-    Nhà phân tích thị trường &
-    Overview, Languages; được xem các trang phân tích khác. &
-    Xem, chọn ngôn ngữ/topic và so sánh chỉ số; cấu hình danh mục
-    cần được cấp quyền riêng. &
-    So sánh hoạt động, tỷ lệ phản hồi và phần ngôn ngữ unknown. \\
-    Quản lý hợp tác &
-    Overview, Authors by topic; được xem các trang phân tích khác. &
-    Xem ranking/diễn biến tác giả theo topic; không mặc định được
-    sửa danh mục hay thành viên. &
-    Danh sách DID và số người tương tác độc nhất đã loại self-engagement. \\
-    Quản trị viên hệ thống\newline(vai trò Admin của workspace) &
-    Các trang phân tích, Management, Pipeline status,
-    Workspace settings, Roles \& permissions. &
-    Xem; quản lý danh mục; quản trị thành viên, lời mời, vai trò;
-    cấu hình workspace và quản lý job. &
-    Cấu hình pipeline chung, tổ chức người dùng và thông tin vận hành. \\
-\end{longtable}
-
-Tập quyền User mặc định gồm \path{analytics.read},
-\path{evidence.read}, \path{workspace.read}, \path{topics.read},
-\path{hashtags.read}, \path{watchlists.read}. Drawer bài căn cứ
-BR1/BR2 và chi tiết BR3 cần \path{evidence.read}; hộp thoại BR5/BR6
-chỉ cần \path{analytics.read}; trang Watchlist cần thêm
-\path{watchlists.read}. Quyền sửa danh mục dùng
-\path{topics.manage}, \path{hashtags.manage},
-\path{watchlists.manage}, chỉ hiệu lực khi còn quyền đọc tương ứng.
-
-Các quyền \path{permissions.read/manage}, \path{members.read},
-\path{members.invite/remove/assign_role} chỉ dành cho vai trò
-Admin dựng sẵn; không thể cấp cho vai trò tùy chỉnh. Admin ở đây
-là quyền trong workspace, không phải một vai trò quản trị toàn
-hệ thống tách biệt đã được triển khai. Tuy nhiên quyền sửa danh
-mục tác động đến catalogue chung, nên phạm vi dữ liệu thay đổi
-cần được giải thích rõ cho người quản trị.
+\bspUIScreen{status}{Màn hình giám sát đường ống}
 
 \endgroup

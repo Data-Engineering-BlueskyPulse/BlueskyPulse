@@ -24,13 +24,11 @@ factor 1 và Hazelcast một member; đây chưa phải cấu hình chịu lỗi
 
 \textbf{Nhóm CLI và pipeline.}
 Profile \texttt{tools} cung cấp container collector, processing và
-counter để chạy lệnh quản trị, cùng Kafka UI. Ba container này chạy
-\texttt{sleep infinity}; khởi động chúng chưa làm Spark tự tiêu thụ
-dữ liệu. Profile \texttt{pipeline} gồm các tiến trình nền
-\path{collector-worker}, \path{processing-stream},
-\path{processing-sink} và \path{counter-worker}.
-Profile \texttt{init} tạo topic; \texttt{observability} cung cấp
-Grafana tùy chọn, không phải thành phần bắt buộc để API phân tích hoạt động.
+Kafka UI. Collector và processing ở profile này chạy
+\texttt{sleep infinity} để phục vụ thao tác CLI. Profile
+\texttt{pipeline} chạy \path{collector-worker},
+\path{processing-stream} và \path{processing-sink}.
+Profile \texttt{init} tạo các topic Kafka.
 
 \textbf{Nhóm ứng dụng.}
 Compose ứng dụng đóng gói backend Spring Boot và frontend Nginx.
@@ -97,111 +95,7 @@ Bronze và checkpoint được lưu bền trên filesystem máy triển khai,
 không đặt chung đường dẫn. Dữ liệu này cần được giữ khi khởi động lại;
 thay container không phải thao tác xóa lịch sử hay tạo run mới.
 
-\subsubsection{Quản trị cấu hình và khởi tạo lược đồ}
-
-\textbf{Tách cấu hình theo môi trường.}
-File \path{.env.example} liệt kê tên biến và giá trị mẫu; cấu hình
-riêng được đặt trong \path{.env}. Các lệnh Compose chạy từ root với
-\texttt{-{}-env-file .env}. Compose chỉ đưa vào container các biến
-được khai báo hoặc truyền tường minh, không tự mount toàn bộ
-\path{.env}. Do đó, một biến có trên host chưa chắc đã được worker nhận.
-
-\begin{table}[H]
-    \centering
-    \caption{Các nhóm biến môi trường ảnh hưởng đường phục vụ dữ liệu}
-    \label{tab:deployment-configuration}
-    \small
-    \renewcommand{\arraystretch}{1.18}
-    \begin{tabularx}{\textwidth}{@{}p{0.39\textwidth}X@{}}
-        \toprule
-        \textbf{Biến/nhóm biến} & \textbf{Ý nghĩa vận hành} \\
-        \midrule
-        \path{APP_ANALYTICS_MODE} &
-        \texttt{live} đọc ClickHouse; \texttt{fixture} dùng JSON mẫu
-        của các nguồn phân tích để kiểm thử giao diện độc lập với pipeline. \\
-        \path{APP_CLICKHOUSE_URL}, \path{APP_CLICKHOUSE_DOCKER_URL},
-        \path{APP_CLICKHOUSE_DB}, \path{APP_CLICKHOUSE_USER} &
-        Endpoint, database và tài khoản đọc của backend. Backend chạy
-        native đọc \path{APP_CLICKHOUSE_URL}; container backend chỉ nhận
-        \path{APP_CLICKHOUSE_DOCKER_URL}, để trống thì dùng mặc định
-        \path{http://clickhouse:8123} với user \path{bluesky_app}.
-        HTTP 409 \texttt{SOURCE\_NOT\_CONNECTED} chỉ xảy ra khi URL thực
-        sự rỗng (backend native hoặc Compose kiểm thử). Tài khoản đọc
-        \path{bluesky_app} được tạo thủ công bằng
-        \path{clickhouse/access/001_app_readonly_user.sql}; chưa tạo thì
-        request trả 503 \texttt{SOURCE\_UNAVAILABLE}. \\
-        \path{APP_DB_URL}, \path{APP_DB_DOCKER_URL} &
-        JDBC PostgreSQL, schema mặc định \texttt{app}; dữ liệu điều phối
-        và danh mục được repository tham chiếu tường minh qua \texttt{public}.
-        \path{APP_DB_URL} dùng cho backend native; container dùng
-        \path{APP_DB_DOCKER_URL}. \\
-        \path{APP_APPVIEW_URL} &
-        AppView công khai cung cấp preview Top posts; để trống thì
-        tắt tra cứu. Không phải cấu hình AppView enrichment của processing. \\
-        \path{KAFKA_BOOTSTRAP}, \path{KAFKA_TOPIC_LIVE},
-        \path{PROCESSING_KAFKA_INTERACTION_TOPIC} &
-        Broker, topic nguồn Spark và topic tương tác đã bổ sung metadata.
-        \path{KAFKA_BOOTSTRAP} chỉ áp dụng cho tiến trình chạy trên host;
-        trong Compose broker được cố định là \path{kafka:9092}. \\
-        \path{PROCESSING_DATA_DIR}, \path{PROCESSING_CHECKPOINT_DIR} &
-        Nơi lưu Bronze và tiến độ; mỗi query có checkpoint root riêng. \\
-        \path{JETSTREAM_API_KEY} và các biến mật khẩu &
-        Bí mật môi trường, không lưu API key trong \path{job.params}
-        và không ghi giá trị thật vào tài liệu hoặc commit. Compose hiện
-        chưa truyền \path{JETSTREAM_API_KEY} vào container collector,
-        nên backfill chạy trong Docker cần bổ sung biến này. \\
-        \bottomrule
-    \end{tabularx}
-\end{table}
-
-Chế độ \texttt{fixture} không thay collector hay mô phỏng hoạt động
-pipeline; đăng nhập, workspace và quản lý danh mục vẫn cần PostgreSQL.
-Khi ClickHouse đã cấu hình nhưng lỗi kết nối/truy vấn, backend báo
-HTTP 503 \texttt{SOURCE\_UNAVAILABLE}, khác với chưa cấu hình nguồn.
-Nhãn dữ liệu mẫu giúp tránh hiểu kết quả fixture là số liệu thu thập thật.
-
-\textbf{Ba đường khởi tạo schema.}
-\begin{enumerate}
-    \item Collector chạy \texttt{bluesky-collector db migrate}; các
-    migration của module tạo bảng job/task và được ghi nhận trong
-    \path{public._migration}.
-    \item Processing chạy \texttt{python -m bluesky\_processing init-postgres}
-    để tạo danh mục chung và \path{pipeline_heartbeat}; chạy
-    \texttt{init-clickhouse} để cài bảng Silver, rollup/MV ở
-    001--007, bảng audit counter 008, index \path{post_changes} 010,
-    bổ sung \path{ingest_time} nếu cần, rồi tạo MV counter 009.
-    Mặc định MV counter bị detach và chỉ được gắn lại bằng
-    \texttt{check-counters -{}-enable}.
-    Các số migration không biểu thị một vòng lặp sắp xếp file tự động;
-    CLI có danh sách và thứ tự thực thi riêng.
-    \item Backend chạy Flyway khi khởi động để quản lý schema
-    \texttt{app}, bao gồm các bảng Spring Session. Flyway không thay
-    thế migration của collector và processing trong \texttt{public}.
-\end{enumerate}
-
-Với cơ sở dữ liệu đã có, \texttt{migrate-clickhouse} xử lý các bước
-nâng cấp được CLI khai báo, không tạo lại đầy đủ mọi rollup và hiện
-không chạy migration index 010. Vì vậy cần phân biệt khởi tạo mới,
-nâng cấp cột và bổ sung index cho dữ liệu cũ. \texttt{CREATE TABLE IF
-NOT EXISTS} không sửa khóa sắp xếp của một bảng đã tồn tại, không
-tự backfill rollup; materialize index hay tái xử lý là thao tác riêng
-cần xác định phạm vi dữ liệu trước khi thực hiện.
-
-\subsubsection{Thứ tự khởi động và khôi phục tiến độ}
-
-\begin{figure}[H]
-    \centering
-    \IfFileExists{figures/application/01_deployment_recovery.pdf}{%
-        \includegraphics[width=\linewidth,height=0.48\textheight,keepaspectratio]{figures/application/01_deployment_recovery.pdf}%
-    }{%
-        \fbox{\parbox{0.92\linewidth}{\centering
-            Hạ tầng và migration $\rightarrow$ Spark $\rightarrow$
-            collector $\rightarrow$ API/dashboard\\[0.5em]
-            \path{figures/application/01_deployment_recovery.html}}}%
-    }
-    \caption{Phụ thuộc khởi động và nhánh khôi phục hai Spark query}
-    \label{fig:deployment-recovery}
-\end{figure}
+\textbf{Thứ tự khởi động.}
 
 Quy trình khởi tạo mới được tổ chức theo các bước sau:
 \begin{enumerate}
@@ -227,32 +121,8 @@ Quy trình khởi tạo mới được tổ chức theo các bước sau:
     thái pipeline và nguồn phân tích thay vì chỉ kiểm tra container còn chạy.
 \end{enumerate}
 
-\textbf{Khôi phục sau gián đoạn.}
-Hai service Spark nền dùng cờ \texttt{-{}-checkpoint}. Cờ này tìm
-\path{latest-run.json} ở checkpoint root của query tương ứng,
-kiểm tra manifest rồi tiếp tục run đã lưu; khi có checkpoint hợp lệ,
-offset lưu trong đó quyết định vị trí đọc, không áp dụng lại
-\texttt{latest}/\texttt{earliest} như một run mới. Không có tham
-chiếu run thì tạo run mới; manifest không tương thích hoặc bị thiếu
-sẽ báo lỗi thay vì âm thầm chuyển nguồn/đích.
-
-Mỗi checkpoint root chỉ dùng cho một query; không chạy thêm
-\texttt{stream} thủ công cùng root với service nền. Dữ liệu Bronze,
-snapshot batch và checkpoint cần được giữ cùng run. Chính sách retry
-cùng token của ClickHouse có giới hạn; sink tương tác hiện ghi log,
-ghi nhận số dòng bỏ và tiến checkpoint khi insert thất bại. Do đó
-resume giúp tiếp tục tiến độ nhưng không tự bảo đảm phục hồi mọi
-dòng đã bỏ hoặc exactly-once toàn hệ thống.
-
-Script \path{infra/up.sh} \texttt{-{}-with-pipeline} chạy
-\texttt{migrate-clickhouse} rồi bật \path{processing-stream},
-\path{processing-sink} và \path{collector-worker} trong cùng một lệnh
-\texttt{up -d}; Compose không khai báo phụ thuộc giữa ba service này,
-nên thứ tự chỉ mang tính ý định. \texttt{-{}-full} bổ sung counter/Grafana.
-Script không chạy \texttt{db migrate}, \texttt{init-postgres} hay
-\texttt{init-clickhouse}, nên không thay quy trình bootstrap database
-trống và không bảo đảm Spark query đã sẵn sàng trước collector. Thứ tự lệnh
-Compose và healthcheck hạ tầng vì vậy cần được kết hợp với kiểm tra
-nhịp tim/trạng thái query, không xem là bằng chứng không mất dữ liệu.
+Script \path{infra/up.sh} \texttt{-{}-with-pipeline} gọi lệnh khởi
+động hai service Spark trước lệnh khởi động collector. Cần khởi tạo
+schema trước và kiểm tra query nguồn đã sẵn sàng khi bắt đầu job.
 
 \endgroup
