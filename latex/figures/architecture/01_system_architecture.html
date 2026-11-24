@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BlueskyPulse — Kiến trúc tổng thể</title>
+  <link rel="stylesheet" href="../report-diagrams.css">
+  <style>
+    main { width: min(1120px, 100%); overflow-x: auto; }
+    svg { width: 100%; min-width: 820px; height: auto; }
+    .api { marker-start: url(#arrow); }
+    .shared { marker-start: url(#control); }
+    .title.compact { font-size: 19px; }
+    .section-label { font-size: 17px; font-weight: 700; fill: var(--muted); }
+    @media print { main { width: 1120px; overflow: visible; } }
+  </style>
+</head>
+<body>
+<main>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760" role="img" aria-labelledby="title description">
+  <title id="title">Kiến trúc tổng thể của BlueskyPulse</title>
+  <desc id="description">Collector nhận sự kiện Jetstream và đưa vào Kafka raw live. Spark nguồn lưu Bronze Parquet, ghi bài đăng và kết quả đối chiếu watchlist vào ClickHouse, đồng thời bổ sung metadata tương tác với Hazelcast và AppView. Spark đích đọc Kafka enriched và ghi tương tác vào ClickHouse. Backend đọc ClickHouse, dùng PostgreSQL và trả kết quả cho dashboard. PostgreSQL cũng lưu cấu hình và trạng thái của pipeline.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#254f87"/></marker>
+    <marker id="control" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#665083"/></marker>
+  </defs>
+
+  <text x="40" y="49" class="heading">Kiến trúc tổng thể của BlueskyPulse</text>
+
+  <path d="M300 127H430" class="arrow"/>
+  <path d="M690 127H820" class="arrow"/>
+  <path d="M950 166V194H610V224" class="arrow"/>
+  <path d="M170 224V194H470V166" class="arrow control shared"/>
+  <path d="M300 270H415" class="arrow control"/>
+  <path d="M705 253H820" class="arrow control shared"/>
+  <path d="M470 322V350H170V373" class="arrow"/>
+  <path d="M560 322V373" class="arrow"/>
+  <path d="M705 301H776V516H820" class="arrow"/>
+  <path d="M560 451V493" class="arrow"/>
+  <path d="M705 550H820" class="arrow"/>
+  <path d="M950 591V616H560V640" class="arrow"/>
+  <path d="M40 303H22V680H415" class="arrow control shared"/>
+  <path d="M705 680H820" class="arrow api"/>
+
+  <g data-node>
+    <rect x="40" y="88" width="260" height="78" class="plain"/>
+    <text x="57" y="119" class="title">Bluesky Jetstream</text>
+    <text x="57" y="145" class="small">Luồng sự kiện công khai</text>
+  </g>
+  <g data-node>
+    <rect x="430" y="88" width="260" height="78" class="blue"/>
+    <text x="447" y="119" class="title">Collector · Python</text>
+    <text x="447" y="145" class="small">Lọc và đóng gói sự kiện</text>
+  </g>
+  <g data-node>
+    <rect x="820" y="88" width="260" height="78" class="blue"/>
+    <text x="837" y="119" class="title">Kafka · raw live</text>
+    <text x="837" y="145" class="small">Topic nguồn của pipeline</text>
+  </g>
+
+  <g data-node>
+    <rect x="40" y="224" width="260" height="98" class="purple"/>
+    <text x="57" y="255" class="title">PostgreSQL</text>
+    <text x="57" y="281" class="small">Job, danh mục, heartbeat</text>
+    <text x="57" y="305" class="small">Tài khoản, phiên, workspace</text>
+  </g>
+  <g data-node>
+    <rect x="415" y="224" width="290" height="98" class="blue"/>
+    <text x="432" y="255" class="title compact">Spark Structured Streaming</text>
+    <text x="432" y="281" class="small">Luồng nguồn · chuẩn hóa</text>
+    <text x="432" y="305" class="small">Đối chiếu danh mục</text>
+  </g>
+
+  <rect x="820" y="224" width="260" height="182" class="panel"/>
+  <text x="837" y="249" class="section-label">Metadata bài đích</text>
+  <g data-node>
+    <rect x="837" y="261" width="226" height="60" class="purple"/>
+    <text x="852" y="285" class="title">Hazelcast</text>
+    <text x="852" y="309" class="small">Cache theo URI bài đăng</text>
+  </g>
+  <g data-node>
+    <rect x="837" y="332" width="226" height="60" class="plain"/>
+    <text x="852" y="356" class="title">Bluesky AppView</text>
+    <text x="852" y="380" class="small">getPosts khi thiếu cache</text>
+  </g>
+
+  <g data-node>
+    <rect x="40" y="373" width="260" height="78" class="green"/>
+    <text x="57" y="404" class="title">Bronze · Parquet</text>
+    <text x="57" y="430" class="small">Bản thô và vị trí Kafka</text>
+  </g>
+  <g data-node>
+    <rect x="415" y="373" width="290" height="78" class="blue"/>
+    <text x="432" y="404" class="title">Kafka · enriched</text>
+    <text x="432" y="430" class="small">Tương tác có metadata bài đích</text>
+  </g>
+  <g data-node>
+    <rect x="415" y="493" width="290" height="78" class="blue"/>
+    <text x="432" y="524" class="title compact">Spark Structured Streaming</text>
+    <text x="432" y="550" class="small">Luồng đích · ghi tương tác</text>
+  </g>
+  <g data-node>
+    <rect x="820" y="493" width="260" height="98" class="green"/>
+    <text x="837" y="524" class="title">ClickHouse</text>
+    <text x="837" y="550" class="small">Silver · dữ liệu chuẩn hóa</text>
+    <text x="837" y="574" class="small">Tổng hợp phút và giờ</text>
+  </g>
+
+  <g data-node>
+    <rect x="415" y="640" width="290" height="78" class="blue"/>
+    <text x="432" y="671" class="title">Backend · Spring Boot</text>
+    <text x="432" y="697" class="small">API phân tích và quản trị</text>
+  </g>
+  <g data-node>
+    <rect x="820" y="640" width="260" height="78" class="blue"/>
+    <text x="837" y="671" class="title">Dashboard · React</text>
+    <text x="837" y="697" class="small">Bộ lọc, biểu đồ, căn cứ</text>
+  </g>
+
+  <text x="365" y="115" text-anchor="middle" class="edge-label">WebSocket</text>
+  <text x="755" y="115" text-anchor="middle" class="edge-label">Sự kiện thô</text>
+  <text x="318" y="185" text-anchor="middle" class="edge-label">Job và cursor</text>
+  <text x="357" y="258" text-anchor="middle" class="edge-label">Danh mục</text>
+  <text x="760" y="241" text-anchor="middle" class="edge-label">Tra cứu</text>
+  <text x="312" y="342" text-anchor="middle" class="edge-label">Lưu bản thô</text>
+  <text x="790" y="466" class="edge-label">Bài đăng và kết quả watchlist</text>
+  <text x="752" y="608" text-anchor="middle" class="edge-label">Số liệu BR1–BR6 và bài làm căn cứ</text>
+  <text x="224" y="665" text-anchor="middle" class="edge-label">Tài khoản, cấu hình, trạng thái</text>
+  <text x="762" y="668" text-anchor="middle" class="edge-label">/api/v1</text>
+
+  <path d="M40 738H80" class="arrow"/>
+  <text x="92" y="744" class="note">Luồng dữ liệu và API</text>
+  <path d="M320 738H360" class="arrow control"/>
+  <text x="372" y="744" class="note">Cấu hình, trạng thái và tra cứu metadata</text>
+</svg>
+</main>
+</body>
+</html>

@@ -1,0 +1,60 @@
+\subsection{Kiến trúc tổng thể}
+\label{subsec:system-architecture}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/architecture/01_system_architecture.pdf}
+    \caption{Kiến trúc tổng thể của hệ thống BlueskyPulse}
+    \label{fig:system-architecture}
+\end{figure}
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Bluesky Jetstream.} Cung cấp luồng sự kiện công khai
+    qua WebSocket. Hệ thống lấy các sự kiện tạo mới trong các nhóm
+    bài đăng, lượt thích và lượt đăng lại.
+
+    \item \textbf{Collector (Python).} Kết nối Jetstream, lọc theo cấu
+    hình của công việc thu thập, đóng gói sự kiện và gửi vào topic Kafka
+    nguồn. Collector lưu cursor trong PostgreSQL để tiếp tục thu thập
+    khi kết nối lại. Dữ liệu backfill được gửi vào topic riêng.
+
+    \item \textbf{Apache Kafka.} Chuyển giao dữ liệu giữa các tiến trình.
+    Topic nguồn lưu sự kiện thô từ Collector. Topic tương tác nhận các
+    bản ghi đã được bổ sung metadata từ luồng Spark nguồn để luồng
+    Spark đích đọc và ghi xuống ClickHouse.
+
+    \item \textbf{Spark Structured Streaming.} Luồng nguồn xử lý theo
+    từng lô nhỏ, lưu bản thô vào Parquet, chuẩn hóa bài đăng và đối chiếu
+    danh mục chủ đề, hashtag, watchlist. Luồng này ghi bài đăng và kết
+    quả đối chiếu watchlist trực tiếp vào ClickHouse, đồng thời tách và
+    bổ sung metadata cho các tương tác trước khi gửi chúng vào Kafka.
+    Luồng đích đọc topic tương tác và ghi các bản ghi vào ClickHouse.
+
+    \item \textbf{Hazelcast và Bluesky AppView.} Hazelcast lưu đệm metadata
+    theo URI của bài đăng đích. Khi cache thiếu thông tin để gắn vào tương
+    tác, luồng Spark nguồn gọi \texttt{getPosts} của AppView.
+
+    \item \textbf{Bronze (Parquet).} Lưu nội dung sự kiện thô cùng thông
+    tin topic, partition và offset Kafka, giúp truy vết và chuẩn bị dữ
+    liệu cho các lượt xử lý lại.
+
+    \item \textbf{ClickHouse.} Lưu bài đăng, tương tác và kết quả đối chiếu
+    watchlist trong các bảng chuẩn hóa (Silver). Các khung nhìn vật hóa
+    tạo dữ liệu tổng hợp theo phút và giờ để phục vụ BR1--BR6. Các bảng
+    chi tiết cung cấp bài đăng làm căn cứ khi người dùng xem kết quả.
+
+    \item \textbf{PostgreSQL.} Lưu công việc thu thập, cursor và trạng thái
+    pipeline, cùng danh mục chủ đề, hashtag và watchlist dùng chung giữa
+    phần xử lý dữ liệu và ứng dụng. PostgreSQL cũng lưu tài khoản, phiên
+    đăng nhập, workspace và quyền truy cập.
+
+    \item \textbf{Backend (Spring Boot).} Xác thực, kiểm tra quyền và cung
+    cấp API cho dashboard. Backend truy vấn ClickHouse để lấy kết quả phân
+    tích và truy cập PostgreSQL để quản lý dữ liệu ứng dụng, danh mục và
+    đọc trạng thái pipeline.
+
+    \item \textbf{Dashboard (React).} Cung cấp bộ lọc, biểu đồ, bảng xếp hạng
+    và danh sách bài đăng làm căn cứ. Dashboard trao đổi dữ liệu qua API
+    của backend. Trong môi trường Docker, Nginx phục vụ tệp giao diện và
+    chuyển tiếp yêu cầu \path{/api/v1}.
+\end{itemize}
