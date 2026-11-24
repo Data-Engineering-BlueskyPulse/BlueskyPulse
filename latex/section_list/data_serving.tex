@@ -1,0 +1,270 @@
+\subsection{Lưu trữ, tổng hợp và truy vấn dữ liệu}
+\label{subsec:data-serving}
+
+Mục~\ref{subsec:data-processing} đã trình bày Bronze, các bảng Silver
+và chuỗi tổng hợp theo phút/giờ. Phần này bổ sung lược đồ PostgreSQL
+phục vụ ứng dụng và trình bày cách backend khai thác ClickHouse qua
+các API nghiệp vụ. Các truy vấn sử dụng cửa sổ nửa mở $[from,to)$
+theo UTC. Với những truy vấn hỗ trợ cả hai độ phân giải, backend có
+thể dùng bảng giờ khi hai biên tròn giờ và dùng bảng phút cho các
+cửa sổ có biên lẻ phút. Các ngoại lệ được nêu ở từng nghiệp vụ.
+
+\begingroup
+\setlength{\LTcapwidth}{\textwidth}
+\lstdefinestyle{bspServingSQL}{
+    language=SQL,basicstyle=\ttfamily\scriptsize,numbers=none,
+    frame=single,breaklines=true,showstringspaces=false,
+    keywordstyle=\color{blue},commentstyle=\color{black},
+    stringstyle=\color{codepurple}
+}
+\newcommand{\bspBRFlow}[4]{%
+    \begin{figure}[H]
+        \centering
+        \resizebox{\linewidth}{!}{%
+            \begin{tikzpicture}[>=stealth,
+                stage/.style={draw=blue!55!black,fill=blue!5,rounded corners,
+                              align=center,text width=42mm,minimum height=15mm}]
+                \node[stage] (input) at (0,0) {#2};
+                \node[stage] (query) at (5.25,0) {#3};
+                \node[stage] (output) at (10.5,0) {#4};
+                \draw[->,thick] (input) -- (query);
+                \draw[->,thick] (query) -- (output);
+            \end{tikzpicture}}
+        \caption{Đường truy vấn phục vụ #1}
+    \end{figure}%
+}
+
+\subsubsection{Lược đồ PostgreSQL phục vụ ứng dụng}
+
+Schema \texttt{public} chứa bảng điều phối collector và danh mục chung
+đã mô tả tại Mục~\ref{subsec:data-collection} và
+Mục~\ref{subsec:data-processing}. Bảng \path{pipeline_heartbeat}
+bổ sung tín hiệu vận hành. Các bảng do Flyway quản lý trong schema
+\texttt{app} lưu tài khoản, phiên, workspace, quyền và lịch sử thao tác.
+Lược đồ dưới đây phản ánh trạng thái sau khi áp dụng các migration,
+bao gồm việc chuyển membership và lời mời sang \path{role_id}.
+
+\input{section_list/serving_postgres_schema}
+
+\subsubsection{BR1 -- Chủ đề và hashtag nổi bật}
+
+\bspBRFlow{BR1}{Chọn nhãn và cửa sổ}
+{Rollup đếm bài\\Silver lấy trang bài theo nhãn}
+{Biểu đồ, Top N\\và bài làm căn cứ}
+
+Ví dụ dưới đây dùng chủ đề. Với hashtag, thay họ \path{topic_*} bằng
+\path{tag_*}, khóa \path{topic_id} bằng \path{tag} và mảng
+\path{topic_ids} bằng \path{hashtags}. Chuỗi thời gian dùng bảng giờ
+khi yêu cầu bucket giờ và hai biên tròn giờ. Top N luôn đọc bảng
+phút. Drawer đếm bài và lấy trang từ \path{post_changes} theo cùng bộ
+lọc. Backend còn trang khi offset cộng số dòng đã trả nhỏ hơn tổng.
+
+\begin{lstlisting}[style=bspServingSQL,caption={Chuỗi thời gian, Top N và bài làm căn cứ theo chủ đề}]
+SELECT bucket_time, sumMerge(post_count_state) AS posts
+FROM topic_minute
+WHERE topic_id = {topic:String}
+  AND bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY bucket_time ORDER BY bucket_time;
+
+SELECT topic_id, sumMerge(post_count_state) AS posts
+FROM topic_minute
+WHERE bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY topic_id ORDER BY posts DESC, topic_id ASC LIMIT {top_n:UInt32};
+
+SELECT count() AS posts FROM post_changes
+WHERE operation = 'create' AND has(topic_ids, {topic:String})
+  AND event_time >= {from:DateTime('UTC')} AND event_time < {to:DateTime('UTC')};
+
+SELECT record_uri, author_did, event_time, text_raw, lang, topic_ids
+FROM post_changes
+WHERE operation = 'create' AND has(topic_ids, {topic:String})
+  AND event_time >= {from:DateTime('UTC')} AND event_time < {to:DateTime('UTC')}
+ORDER BY event_time DESC, record_uri ASC
+LIMIT {limit:UInt32} OFFSET {offset:UInt32};
+\end{lstlisting}
+
+\subsubsection{BR2 -- Theo dõi lượt nhắc đến}
+
+\bspBRFlow{BR2}{Chọn watchlist và cửa sổ}
+{Rollup đếm mention\\Silver lấy URI và từ khóa}
+{Biểu đồ mention\\và Matching posts}
+
+Mỗi bài khớp đóng góp một mention cho mỗi watchlist. Chuỗi thời gian
+dùng cùng quy tắc chọn bảng phút/giờ như BR1. Drawer đếm lượt khớp từ
+\path{post_watchlist_checks}, phân trang URI và từ khóa, sau đó dùng
+\texttt{LEFT ANY JOIN} với bài đăng trong cùng cửa sổ để bổ sung
+tác giả, nội dung và ngôn ngữ.
+
+\begin{lstlisting}[style=bspServingSQL,caption={Chuỗi thời gian, tổng và trang bài khớp watchlist}]
+SELECT bucket_time, sumMerge(mention_count_state) AS mentions
+FROM watchlist_minute
+WHERE watchlist_id = {id:String}
+  AND bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY bucket_time ORDER BY bucket_time;
+
+SELECT count() AS mentions
+FROM post_watchlist_checks ARRAY JOIN matches AS matched
+WHERE operation = 'create' AND matched.watchlist_id = {id:String}
+  AND event_time >= {from:DateTime('UTC')} AND event_time < {to:DateTime('UTC')};
+
+SELECT mention.record_uri, mention.event_time, mention.keywords,
+       post.author_did, post.text_raw, post.lang
+FROM (
+    SELECT record_uri, event_time, matched.matched_keywords AS keywords
+    FROM post_watchlist_checks ARRAY JOIN matches AS matched
+    WHERE operation = 'create' AND matched.watchlist_id = {id:String}
+      AND event_time >= {from:DateTime('UTC')} AND event_time < {to:DateTime('UTC')}
+    ORDER BY event_time DESC, record_uri ASC
+    LIMIT {limit:UInt32} OFFSET {offset:UInt32}
+) AS mention
+LEFT ANY JOIN (
+    SELECT record_uri, author_did, text_raw, lang FROM post_changes
+    WHERE operation = 'create'
+      AND event_time >= {from:DateTime('UTC')} AND event_time < {to:DateTime('UTC')}
+) AS post USING (record_uri)
+ORDER BY mention.event_time DESC, mention.record_uri ASC;
+\end{lstlisting}
+
+\subsubsection{BR3 -- Xếp hạng bài đăng theo tương tác}
+
+\bspBRFlow{BR3}{Chọn phạm vi và trọng số}
+{Rollup tính điểm\\Silver tra preview theo URI}
+{Xếp hạng, chi tiết điểm\\và liên kết bài gốc}
+
+Bốn số đếm được gộp theo URI bài đích, bao gồm self-engagement. Với
+topic hoặc hashtag, backend đổi sang họ bảng có hậu tố chiều tương
+ứng và lọc theo nhãn. Truy vấn chi tiết thêm điều kiện
+\path{subject_uri}. Preview dùng metadata bài đích đã lưu trong
+\path{interaction_changes}. API trả \texttt{partial} khi có metadata
+và \texttt{missing} khi thiếu preview. URI và điểm lấy từ rollup.
+
+\begin{lstlisting}[style=bspServingSQL,caption={Xếp hạng bài đăng và truy vấn preview}]
+SELECT subject_uri,
+       sumMergeIf(interaction_count_state, interaction_type = 'like') AS likes,
+       sumMergeIf(interaction_count_state, interaction_type = 'repost') AS reposts,
+       sumMergeIf(interaction_count_state, interaction_type = 'reply') AS replies,
+       sumMergeIf(interaction_count_state, interaction_type = 'quote') AS quotes,
+       likes * {wl:UInt32} + reposts * {wr:UInt32}
+         + replies * {wp:UInt32} + quotes * {wq:UInt32} AS score
+FROM post_interaction_minute
+WHERE bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY subject_uri ORDER BY score DESC, subject_uri ASC LIMIT {top_n:UInt32};
+
+SELECT subject_uri, any(subject_author_did) AS author_did,
+       any(subject_text) AS text, any(subject_created_at) AS created_at
+FROM interaction_changes
+WHERE subject_uri IN {subject_uris:Array(String)}
+GROUP BY subject_uri;
+\end{lstlisting}
+
+\subsubsection{BR4 -- So sánh hoạt động theo ngôn ngữ}
+
+\bspBRFlow{BR4}{Chọn ngôn ngữ và phạm vi}
+{Gộp trạng thái distinct\\trên toàn cửa sổ}
+{Bảng so sánh, xu hướng\\và Top hashtag}
+
+So sánh theo chủ đề dùng \path{language_topic_*} và điều kiện
+\path{topic_id}. Biểu đồ diễn biến gộp số bài mới và tương tác
+theo giờ, với \texttt{toStartOfHour(bucket\_time)} khi đọc bảng phút.
+Tỷ lệ nhận phản hồi dùng số bài có reply/quote chia số bài có hoạt
+động sau khi gộp distinct. Mẫu số bằng 0 cho tỷ lệ \texttt{null}.
+Tỷ trọng \texttt{unknown} lấy trên mọi ngôn ngữ trong cùng phạm vi.
+Top hashtag chỉ hỗ trợ phạm vi toàn tập.
+
+\begin{lstlisting}[style=bspServingSQL,caption={So sánh ngôn ngữ và Top hashtag theo ngôn ngữ}]
+SELECT lang, sumMerge(new_post_count_state) AS new_posts,
+       uniqExactMerge(active_post_count_state) AS active_posts,
+       uniqExactMerge(author_count_state) AS authors,
+       sumMerge(interaction_count_state) AS interactions,
+       uniqExactMerge(responded_post_count_state) AS responded
+FROM language_minute
+WHERE bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY lang;
+
+SELECT lang, toStartOfHour(bucket_time) AS hour_bucket,
+       sumMerge(new_post_count_state) AS new_posts,
+       sumMerge(interaction_count_state) AS interactions
+FROM language_minute
+WHERE lang IN {langs:Array(String)}
+  AND bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY lang, hour_bucket ORDER BY lang, hour_bucket;
+
+SELECT hashtag, uniqExactMerge(active_post_count_state) AS active_posts
+FROM language_hashtag_minute
+WHERE lang = {lang:String}
+  AND bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY hashtag ORDER BY active_posts DESC, hashtag ASC LIMIT {top_n:UInt32};
+\end{lstlisting}
+
+\subsubsection{BR5 -- Phân tích khung giờ hoạt động}
+
+\bspBRFlow{BR5}{Chọn phạm vi, chỉ số\\và múi giờ}
+{Rollup giờ UTC\\ghép bài mới và tương tác}
+{Lưới thứ/giờ\\và trạng thái coverage}
+
+Toàn tập và theo ngôn ngữ dùng \path{language_hour}, thêm điều kiện
+\path{lang} khi chọn một ngôn ngữ. Theo topic hoặc hashtag, backend
+hợp hai nhánh bài mới và tương tác theo giờ UTC. Mỗi giờ được đổi
+sang múi giờ hiển thị sau khi đọc. Nguồn live hiện trả
+\texttt{COVERAGE\_UNKNOWN}, nên trung bình và xếp hạng chưa khả dụng.
+
+\begin{lstlisting}[style=bspServingSQL,caption={Hoạt động theo giờ UTC của một chủ đề hoặc ngôn ngữ}]
+SELECT bucket_time, sum(posts) AS new_post_count,
+       sum(interactions) AS interaction_count
+FROM (
+    SELECT bucket_time, sumMerge(post_count_state) AS posts,
+           toUInt64(0) AS interactions
+    FROM topic_hour
+    WHERE topic_id = {topic:String}
+      AND bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+    GROUP BY bucket_time
+    UNION ALL
+    SELECT bucket_time, toUInt64(0) AS posts,
+           sumMerge(interaction_count_state) AS interactions
+    FROM post_interaction_by_topic_hour
+    WHERE topic_id = {topic:String}
+      AND bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+    GROUP BY bucket_time
+)
+GROUP BY bucket_time ORDER BY bucket_time;
+
+SELECT bucket_time, sumMerge(new_post_count_state) AS new_post_count,
+       sumMerge(interaction_count_state) AS interaction_count
+FROM language_hour
+WHERE lang = {lang:String}
+  AND bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY bucket_time ORDER BY bucket_time;
+\end{lstlisting}
+
+\subsubsection{BR6 -- Xếp hạng tác giả theo chủ đề}
+
+\bspBRFlow{BR6}{Chọn chủ đề, cửa sổ\\và tiêu chí}
+{Gộp bài mới, tương tác\\và người tương tác độc nhất}
+{Xếp hạng theo DID\\và diễn biến tác giả}
+
+MV của BR6 loại self-engagement. Backend hoàn tất
+\path{engager_count_state} trên toàn cửa sổ. Ví dụ xếp theo số người
+tương tác độc nhất dưới đây có thể thay tiêu chí bằng số bài mới
+hoặc tương tác nhận được. Khi mở chi tiết tác giả, backend lọc DID
+và gộp bài mới, tương tác theo giờ.
+
+\begin{lstlisting}[style=bspServingSQL,caption={Xếp hạng và diễn biến tác giả theo chủ đề}]
+SELECT author_did,
+       sumMerge(new_post_count_state) AS new_posts,
+       sumMerge(interaction_count_state) AS interactions,
+       uniqExactMerge(engager_count_state) AS distinct_engagers
+FROM author_topic_minute
+WHERE topic_id = {topic:String}
+  AND bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY author_did ORDER BY distinct_engagers DESC, author_did ASC LIMIT {top_n:UInt32};
+
+SELECT toStartOfHour(bucket_time) AS hour_bucket,
+       sumMerge(new_post_count_state) AS new_posts,
+       sumMerge(interaction_count_state) AS interactions
+FROM author_topic_minute
+WHERE topic_id = {topic:String} AND author_did = {did:String}
+  AND bucket_time >= {from:DateTime('UTC')} AND bucket_time < {to:DateTime('UTC')}
+GROUP BY hour_bucket ORDER BY hour_bucket;
+\end{lstlisting}
+
+\endgroup

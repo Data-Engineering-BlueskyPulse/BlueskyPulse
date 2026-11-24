@@ -1,0 +1,91 @@
+\subsection{Thiết kế giao diện và chức năng theo nhóm người dùng}
+\label{subsec:interface-design}
+
+Các hình dưới đây chụp giao diện BlueskyPulse trong môi trường kiểm thử
+với dữ liệu mẫu. Nhóm người dùng được xác định theo nhu cầu tại
+Mục~\ref{subsec:business-stakeholders}. Thao tác hiển thị tùy theo quyền
+của thành viên trong workspace.
+
+\begingroup
+\newcommand{\bspUIScreen}[2]{%
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=\linewidth,height=0.43\textheight,keepaspectratio]{figures/ui/#1.png}
+        \caption{#2}
+    \end{figure}%
+}
+
+\subsubsection{Tổng quan và các màn hình phân tích}
+
+\textbf{Overview.} Dành cho cả năm nhóm người dùng. Chọn chủ đề và
+khoảng thời gian để xem nhanh bài đăng, ngôn ngữ, tác giả và hoạt động
+theo chủ đề. Mở trang phân tích tương ứng để xem chi tiết.
+
+\bspUIScreen{overview}{Màn hình tổng quan Overview}
+
+\textbf{Topics \& hashtags (BR1).} Đội chiến lược nội dung chọn chủ đề
+hoặc hashtag, đổi cửa sổ thời gian, xem biểu đồ và Top N theo số bài.
+Chọn nhãn hoặc bucket để mở danh sách bài làm căn cứ khi có quyền.
+
+\bspUIScreen{topics}{Màn hình phân tích chủ đề và hashtag}
+
+\textbf{Watchlist (BR2).} Quản lý thương hiệu và quan hệ công chúng
+chọn watchlist, xem số lượt nhắc đến theo thời gian, chuyển giữa biểu
+đồ và bảng, rồi mở \textit{Matching posts} để xem bài và từ khóa khớp.
+
+\bspUIScreen{watchlist}{Màn hình theo dõi lượt nhắc đến}
+
+\textbf{Top posts (BR3).} Biên tập viên và nhà báo chọn phạm vi,
+điều chỉnh trọng số like, repost, reply, quote và mở chi tiết điểm.
+Thẻ preview cung cấp nội dung khi có dữ liệu và liên kết tới bài gốc.
+
+\bspUIScreen{posts}{Màn hình xếp hạng bài đăng theo tương tác}
+
+\textbf{Languages (BR4).} Nhà phân tích thị trường chọn ngôn ngữ hoặc
+chủ đề, xem bảng so sánh, tỷ trọng \texttt{unknown} và diễn biến theo
+thời gian. Chọn ngôn ngữ ở phạm vi toàn tập để xem Top hashtag.
+
+\bspUIScreen{languages}{Màn hình so sánh hoạt động theo ngôn ngữ}
+
+\textbf{Activity hours (BR5).} Đội chiến lược nội dung chọn múi giờ,
+phạm vi và chỉ số bài mới hoặc tương tác. Mở một ô heatmap để xem
+các lần xuất hiện và độ bao phủ. Hình dùng dữ liệu mẫu có coverage.
+Bản live hiện hiển thị thiếu giá trị trung bình khi coverage chưa xác định.
+
+\bspUIScreen{hours}{Màn hình phân tích khung giờ hoạt động}
+
+\textbf{Authors by topic (BR6).} Quản lý hợp tác chọn chủ đề và tiêu
+chí xếp hạng theo bài mới, tương tác nhận được hoặc người tương tác
+độc nhất. Chọn một DID để xem diễn biến của tác giả.
+
+\bspUIScreen{authors}{Màn hình xếp hạng tác giả theo chủ đề}
+
+\subsubsection{Xác thực, quản trị và giám sát}
+
+\textbf{Đăng nhập và đăng ký.} Dành cho mọi nhóm người dùng. Người dùng
+đăng nhập bằng email và mật khẩu hoặc chọn đăng ký tài khoản. Sau
+đăng nhập, người dùng có thể tạo hoặc gia nhập workspace theo luồng
+thiết lập của ứng dụng.
+
+\bspUIScreen{login}{Màn hình đăng nhập}
+\bspUIScreen{register}{Màn hình đăng ký tài khoản}
+
+\textbf{Management.} Quản trị viên và thành viên được cấp quyền chọn
+tab chủ đề, hashtag hoặc watchlist để xem danh mục. Quyền quản lý cho
+phép thêm mục, sửa quy tắc được hỗ trợ và bật hoặc tắt mục theo dõi.
+
+\bspUIScreen{management}{Màn hình quản lý danh mục dùng chung}
+
+\textbf{Workspace settings và Roles \& permissions.} Admin xem thành
+viên, gửi lời mời, gán vai trò và chỉnh quyền cho vai trò có thể chỉnh sửa.
+
+\bspUIScreen{members}{Màn hình quản lý thành viên workspace}
+\bspUIScreen{roles}{Màn hình quản lý vai trò và quyền}
+
+\textbf{Pipeline status.} Người vận hành xem tình trạng collector,
+hai luồng Spark và dữ liệu đã lưu. Bảng trạng thái cho biết thời điểm
+cập nhật cuối cùng, chi tiết batch và lỗi gần nhất khi có.
+
+\bspUIScreen{status}{Màn hình giám sát đường ống}
+
+\endgroup

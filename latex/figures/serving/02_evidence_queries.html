@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BlueskyPulse — Các đường lấy bài làm căn cứ</title>
+  <link rel="stylesheet" href="../report-diagrams.css">
+</head>
+<body><main>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 760" role="img" aria-labelledby="title description">
+  <title id="title">Ba đường lấy bài làm căn cứ và preview</title>
+  <desc id="description">BR1 lấy tổng từ rollup và trang bài từ post_changes. BR2 lấy tổng từ watchlist_minute, phân trang URI ở post_watchlist_checks rồi bổ sung nội dung từ post_changes. BR3 lấy xếp hạng từ rollup và preview qua cache backend hoặc AppView, không quét interaction_changes.</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#254f87"/></marker></defs>
+  <text x="35" y="48" class="heading">Tách số liệu tổng hợp khỏi nội dung bài đăng</text>
+  <text x="35" y="80" class="subtitle">BR1/BR2 đọc Silver theo trang; BR3 giữ điểm từ rollup và bổ sung preview qua API ngoài.</text>
+
+  <path d="M185 205H210V145H245" class="arrow"/>
+  <path d="M210 205V245H245" class="arrow"/>
+  <path d="M635 145H800V205H850" class="arrow"/>
+  <path d="M635 245H800V220H850" class="arrow"/>
+  <rect x="35" y="168" width="150" height="80" class="blue"/>
+  <text x="55" y="201" class="title">BR1</text><text x="55" y="231" class="small">Drawer bài</text>
+  <rect x="245" y="112" width="390" height="65" class="green"/>
+  <text x="265" y="140" class="code">tag_minute / topic_minute</text>
+  <text x="265" y="165" class="small">Tổng số bài trong cửa sổ</text>
+  <rect x="245" y="207" width="390" height="65" class="plain"/>
+  <text x="265" y="235" class="code">post_changes</text>
+  <text x="265" y="260" class="small">Thời gian + nhãn; LIMIT + 1 / OFFSET</text>
+  <rect x="850" y="168" width="235" height="80" class="blue"/>
+  <text x="870" y="201" class="title">Bài làm căn cứ</text>
+  <text x="870" y="231" class="small">Tổng + trang + has_more</text>
+  <text x="655" y="263" class="edge-label">skip index 010</text>
+
+  <line x1="35" y1="295" x2="1085" y2="295" class="guide"/>
+  <path d="M185 412H210V340H245" class="arrow"/>
+  <path d="M210 412V452H245" class="arrow"/>
+  <path d="M505 452H555" class="arrow"/>
+  <path d="M815 340H830V396H850" class="arrow"/>
+  <path d="M815 452H830V428H850" class="arrow"/>
+  <rect x="35" y="374" width="150" height="80" class="blue"/>
+  <text x="55" y="407" class="title">BR2</text><text x="55" y="437" class="small">Matching posts</text>
+  <rect x="245" y="312" width="570" height="55" class="green"/>
+  <text x="265" y="347" class="code">watchlist_minute → tổng mention</text>
+  <rect x="245" y="415" width="260" height="65" class="plain"/>
+  <text x="260" y="443" class="code">post_watchlist_checks</text>
+  <text x="260" y="468" class="small">Trang URI + từ khóa khớp</text>
+  <rect x="555" y="415" width="260" height="65" class="plain"/>
+  <text x="575" y="443" class="code">post_changes</text>
+  <text x="575" y="468" class="small">record_uri IN (trang URI)</text>
+  <rect x="850" y="374" width="235" height="80" class="blue"/>
+  <text x="870" y="407" class="title">Mention + nội dung</text>
+  <text x="870" y="437" class="small">Không JOIN toàn cửa sổ</text>
+  <text x="523" y="405" class="edge-label">tra cứu</text>
+
+  <line x1="35" y1="505" x2="1085" y2="505" class="guide"/>
+  <path d="M185 622H245" class="arrow"/>
+  <path d="M505 622H555" class="arrow"/>
+  <path d="M815 622H850" class="arrow"/>
+  <rect x="35" y="582" width="150" height="85" class="blue"/>
+  <text x="55" y="616" class="title">BR3</text><text x="55" y="646" class="small">Top posts</text>
+  <rect x="245" y="582" width="260" height="85" class="green"/>
+  <text x="265" y="615" class="code">post_interaction_*</text>
+  <text x="265" y="645" class="small">subject_uri + điểm / số đếm</text>
+  <rect x="555" y="582" width="260" height="85" class="purple"/>
+  <text x="575" y="615" class="title">Cache / AppView</text>
+  <text x="575" y="645" class="small">getPosts: tối đa 25 URI/lần</text>
+  <rect x="850" y="568" width="235" height="110" class="blue"/>
+  <text x="870" y="600" class="title">Điểm + preview</text>
+  <text x="870" y="631" class="small">available / partial</text>
+  <text x="870" y="660" class="small">missing: giữ URI/điểm</text>
+  <text x="245" y="550" class="note">Không đọc lịch sử interaction_changes để lấy text/author.</text>
+  <text x="35" y="714" class="footnote">Cache preview: TTL 10 phút, tối đa 2.000 URI; lỗi gọi API → tạm ngưng 30 giây.</text>
+  <text x="35" y="741" class="footnote">URI không đứng đầu khóa Silver hiện tại: giới hạn trang không bảo đảm truy vấn IN luôn rẻ.</text>
+</svg>
+</main></body>
+</html>
