@@ -1,0 +1,130 @@
+% Phiên bản 1.0.0, 2026-11-23. Bổ sung nội dung và vị trí chèn hình.
+\section{Cơ sở công nghệ}
+\label{sec:technology-foundation}
+
+\begingroup
+% Đặt hình PDF hoặc PNG trong latex/figures/technology/ với tên ghi trong khung.
+\newcommand{\bspTechnologyFigure}[2]{%
+    \begin{figure}[H]
+        \centering
+        \setkeys{Gin}{width=0.8\textwidth}%
+        \IfFileExists{figures/technology/#1.pdf}{%
+            \includegraphics{figures/technology/#1.pdf}%
+        }{%
+            \IfFileExists{figures/technology/#1.png}{%
+                \includegraphics{figures/technology/#1.png}%
+            }{%
+                \fbox{%
+                    \begin{minipage}[c][1.8cm][c]{\dimexpr0.8\textwidth-2\fboxsep-2\fboxrule\relax}
+                        \centering
+                        Vị trí chèn hình\\[0.3em]
+                        {\footnotesize\path{figures/technology/#1}}
+                    \end{minipage}%
+                }%
+            }%
+        }%
+        \caption{#2}
+        \label{fig:technology-#1}
+    \end{figure}%
+}
+
+\subsection{Công nghệ quản lý dữ liệu}
+
+\subsubsection{Apache Kafka}
+
+Apache Kafka là nền tảng truyền sự kiện phân tán. Sự kiện được ghi vào các
+luồng có tên gọi là \textit{topic}. Ứng dụng đọc có thể theo dõi vị trí đã
+đọc và đọc lại sự kiện còn được lưu trong topic.
+
+\bspTechnologyFigure{kafka}{Apache Kafka}
+
+\subsubsection{Apache Parquet}
+
+Apache Parquet là định dạng tệp lưu dữ liệu theo cột. Cách tổ chức này hỗ
+trợ nén dữ liệu và cho phép chương trình chỉ đọc những cột cần dùng.
+
+\bspTechnologyFigure{parquet}{Apache Parquet}
+
+\subsubsection{PostgreSQL}
+
+PostgreSQL là hệ quản trị cơ sở dữ liệu quan hệ. Dữ liệu được tổ chức
+thành bảng, truy vấn bằng SQL và có thể cập nhật trong các giao dịch.
+
+\bspTechnologyFigure{postgresql}{PostgreSQL}
+
+\subsubsection{ClickHouse}
+
+ClickHouse là hệ quản trị cơ sở dữ liệu lưu theo cột, phục vụ các truy vấn
+phân tích như đếm, tổng hợp theo nhóm và xếp hạng trên nhiều bản ghi.
+
+\bspTechnologyFigure{clickhouse}{ClickHouse}
+
+\subsubsection{Hazelcast}
+
+Hazelcast là nền tảng dữ liệu phân tán trong bộ nhớ. Hệ thống có thể dùng
+Hazelcast làm bộ nhớ đệm dạng khóa--giá trị để tra cứu dữ liệu đã lưu.
+
+\bspTechnologyFigure{hazelcast}{Hazelcast}
+
+\subsection{Công nghệ xử lý dữ liệu}
+
+\subsubsection{Bluesky Jetstream và AppView}
+
+Jetstream cung cấp luồng sự kiện công khai của Bluesky ở dạng JSON qua
+WebSocket. AppView cung cấp các API truy vấn thông tin Bluesky, trong đó
+có API lấy bài đăng theo mã định danh URI.
+
+\bspTechnologyFigure{bluesky}{Bluesky Jetstream và AppView}
+
+\subsubsection{Apache Spark Structured Streaming}
+
+Apache Spark là công cụ xử lý dữ liệu phân tán. Structured Streaming là
+thành phần xử lý luồng của Spark, có thể gom các sự kiện mới thành từng
+lô nhỏ (\textit{micro-batch}) để xử lý liên tục.
+
+\bspTechnologyFigure{spark}{Apache Spark Structured Streaming}
+
+\subsubsection{Apache Flink}
+
+Apache Flink là công cụ xử lý dữ liệu phân tán. API DataStream cho phép
+xử lý từng sự kiện khi sự kiện đi qua luồng.
+
+\bspTechnologyFigure{flink}{Apache Flink}
+
+\subsection{Lý do lựa chọn và cách áp dụng công nghệ}
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Jetstream và AppView} cung cấp dữ liệu cho hai bước.
+    Bộ thu thập dùng WebSocket của Jetstream để nhận bài đăng, lượt thích
+    và lượt đăng lại. Phần xử lý gọi AppView để bổ sung thông tin bài
+    đích của tương tác khi bộ nhớ đệm chưa có.
+
+    \item \textbf{Kafka} tách khâu thu thập khỏi khâu xử lý. Bộ thu thập
+    gửi sự kiện vào topic và phần xử lý đọc theo tiến độ riêng. Một topic
+    khác chuyển tương tác đã bổ sung thông tin đến luồng ghi vào ClickHouse.
+
+    \item \textbf{Parquet} giúp giảm dung lượng khi lưu sự kiện thô ở
+    tầng Bronze nhờ khả năng nén theo cột. Các tệp này phục vụ đối soát
+    hoặc xử lý lại khi cần.
+
+    \item \textbf{PostgreSQL} dùng bảng quan hệ và giao dịch để lưu
+    trạng thái công việc thu thập và vị trí đọc tiếp. Phần xử lý cũng đọc
+    danh mục hashtag, chủ đề và từ khóa theo dõi từ PostgreSQL.
+
+    \item \textbf{Hazelcast} dùng bộ nhớ đệm theo URI của bài đích, giúp
+    dùng lại thông tin đã có và giảm số lần gọi AppView.
+
+    \item \textbf{Spark Structured Streaming} đọc Kafka theo lô nhỏ để
+    lưu bản thô, chuẩn hóa bài đăng, gán chủ đề và tách các tương tác.
+    Luồng xử lý dùng PySpark để triển khai các bước này bằng Python.
+
+    \item \textbf{ClickHouse} lưu bài đăng và tương tác đã chuẩn hóa.
+    Các khung nhìn vật hóa cập nhật số liệu theo phút và giờ khi có dữ
+    liệu mới, phục vụ truy vấn xu hướng, thống kê và xếp hạng cho BR1--BR6.
+
+    \item \textbf{Flink} được dùng để so sánh cách xử lý từng sự kiện
+    với cách xử lý theo lô nhỏ của Spark trong thực nghiệm ở
+    Mục~\ref{subsec:alternative-solution}.
+\end{itemize}
+
+\endgroup
