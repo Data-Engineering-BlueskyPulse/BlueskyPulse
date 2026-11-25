@@ -5,9 +5,9 @@
 \label{subsec:system-deployment}
 
 BlueskyPulse được triển khai trên môi trường container dùng Docker và
-Docker Compose. Nhóm hạ tầng dữ liệu và nhóm ứng dụng có cấu hình
-Compose riêng, kết nối qua mạng Docker chung. Cách tổ chức này cho
-phép khởi động dashboard/API độc lập với vòng đời của các worker,
+Docker Compose~\cite{doc:docker-compose}. Nhóm hạ tầng dữ liệu và nhóm
+ứng dụng có cấu hình Compose riêng, kết nối qua mạng Docker chung. Cách
+tổ chức này cho phép khởi động dashboard/API độc lập với vòng đời của các worker,
 đồng thời giữ dữ liệu và checkpoint khi thay container.
 
 \begingroup
@@ -31,13 +31,14 @@ Kafka UI. Collector và processing ở profile này chạy
 Profile \texttt{init} tạo các topic Kafka.
 
 \textbf{Nhóm ứng dụng.}
-Compose ứng dụng đóng gói backend Spring Boot và frontend Nginx.
+Compose ứng dụng đóng gói backend Spring Boot~\cite{doc:spring-boot}
+và frontend Nginx~\cite{doc:nginx}.
 Backend nối cả mạng ứng dụng và mạng hạ tầng để đọc/ghi PostgreSQL và
 chỉ đọc ClickHouse;
 trình duyệt chỉ gửi request tới frontend hoặc endpoint API đã công bố.
-Nginx phục vụ file tĩnh của React và chuyển tiếp đường dẫn
+Nginx phục vụ file tĩnh của React~\cite{doc:react} và chuyển tiếp đường dẫn
 \path{/api} sang backend; các route phía trình duyệt được trả về
-\path{index.html} để React Router xử lý.
+\path{index.html} để React Router xử lý~\cite{doc:react-router}.
 
 \begin{longtable}{@{}p{0.23\textwidth}p{0.26\textwidth}p{\dimexpr0.51\textwidth-4\tabcolsep\relax}@{}}
     \caption{Phiên bản và cấu hình thành phần theo source triển khai}
@@ -78,8 +79,8 @@ Nginx phục vụ file tĩnh của React và chuyển tiếp đường dẫn
     Backend & Spring Boot 3.5.16; Java 21 &
     REST \path{/api/v1}, JDBC PostgreSQL, Spring Session JDBC,
     Flyway; cổng container 8080, host mặc định 8081. \\
-    Frontend build & React 19.2; React Router 7; Vite 7;
-    Tailwind CSS 4; Node.js 22 &
+    Frontend build & React 19.2; React Router 7; Vite 7~\cite{doc:vite};
+    Tailwind CSS 4~\cite{doc:tailwind}; Node.js 22 &
     Build TypeScript/React thành file tĩnh; dependency được cài bằng
     \texttt{npm ci} theo lockfile. \\
     Frontend runtime & Nginx 1.28 &

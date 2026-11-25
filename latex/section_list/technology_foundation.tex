@@ -34,35 +34,39 @@
 
 Apache Kafka là nền tảng truyền sự kiện phân tán. Sự kiện được ghi vào các
 luồng có tên gọi là \textit{topic}. Ứng dụng đọc có thể theo dõi vị trí đã
-đọc và đọc lại sự kiện còn được lưu trong topic.
+đọc và đọc lại sự kiện còn được lưu trong topic~\cite{doc:kafka}.
 
 \bspTechnologyFigure{kafka}{Apache Kafka}
 
 \subsubsection{Apache Parquet}
 
 Apache Parquet là định dạng tệp lưu dữ liệu theo cột. Cách tổ chức này hỗ
-trợ nén dữ liệu và cho phép chương trình chỉ đọc những cột cần dùng.
+trợ nén dữ liệu và cho phép chương trình chỉ đọc những cột cần
+dùng~\cite{doc:parquet}.
 
 \bspTechnologyFigure{parquet}{Apache Parquet}
 
 \subsubsection{PostgreSQL}
 
 PostgreSQL là hệ quản trị cơ sở dữ liệu quan hệ. Dữ liệu được tổ chức
-thành bảng, truy vấn bằng SQL và có thể cập nhật trong các giao dịch.
+thành bảng, truy vấn bằng SQL và có thể cập nhật trong các giao
+dịch~\cite{doc:postgresql}.
 
 \bspTechnologyFigure{postgresql}{PostgreSQL}
 
 \subsubsection{ClickHouse}
 
 ClickHouse là hệ quản trị cơ sở dữ liệu lưu theo cột, phục vụ các truy vấn
-phân tích như đếm, tổng hợp theo nhóm và xếp hạng trên nhiều bản ghi.
+phân tích như đếm, tổng hợp theo nhóm và xếp hạng trên nhiều bản
+ghi~\cite{doc:clickhouse,doc:clickhouse-mv}.
 
 \bspTechnologyFigure{clickhouse}{ClickHouse}
 
 \subsubsection{Hazelcast}
 
 Hazelcast là nền tảng dữ liệu phân tán trong bộ nhớ. Hệ thống có thể dùng
-Hazelcast làm bộ nhớ đệm dạng khóa--giá trị để tra cứu dữ liệu đã lưu.
+Hazelcast làm bộ nhớ đệm dạng khóa--giá trị để tra cứu dữ liệu đã
+lưu~\cite{doc:hazelcast}.
 
 \bspTechnologyFigure{hazelcast}{Hazelcast}
 
@@ -71,8 +75,9 @@ Hazelcast làm bộ nhớ đệm dạng khóa--giá trị để tra cứu dữ l
 \subsubsection{Bluesky Jetstream và AppView}
 
 Jetstream cung cấp luồng sự kiện công khai của Bluesky ở dạng JSON qua
-WebSocket. AppView cung cấp các API truy vấn thông tin Bluesky, trong đó
-có API lấy bài đăng theo mã định danh URI.
+WebSocket~\cite{doc:jetstream}. AppView cung cấp các API truy vấn thông
+tin Bluesky, trong đó có API lấy bài đăng theo mã định danh
+URI~\cite{doc:appview}.
 
 \bspTechnologyFigure{bluesky}{Bluesky Jetstream và AppView}
 
@@ -80,14 +85,14 @@ có API lấy bài đăng theo mã định danh URI.
 
 Apache Spark là công cụ xử lý dữ liệu phân tán. Structured Streaming là
 thành phần xử lý luồng của Spark, có thể gom các sự kiện mới thành từng
-lô nhỏ (\textit{micro-batch}) để xử lý liên tục.
+lô nhỏ (\textit{micro-batch}) để xử lý liên tục~\cite{doc:spark}.
 
 \bspTechnologyFigure{spark}{Apache Spark Structured Streaming}
 
 \subsubsection{Apache Flink}
 
 Apache Flink là công cụ xử lý dữ liệu phân tán. API DataStream cho phép
-xử lý từng sự kiện khi sự kiện đi qua luồng.
+xử lý từng sự kiện khi sự kiện đi qua luồng~\cite{doc:flink}.
 
 \bspTechnologyFigure{flink}{Apache Flink}
 

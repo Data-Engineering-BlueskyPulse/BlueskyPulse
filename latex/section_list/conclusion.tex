@@ -1,0 +1,16 @@
+\section{Kết luận}
+
+\subsection{Kết quả đạt được}
+
+Nhóm đã xây dựng BlueskyPulse để thu thập và xử lý sự kiện công khai từ
+Bluesky gần thời gian thực. Dashboard khai thác dữ liệu tổng hợp trong
+ClickHouse qua các màn hình phân tích tương ứng với BR1--BR6. Trong
+benchmark luồng tạo bài cho BR1--BR2, kết quả của Spark và Flink đều
+khớp với số liệu tính từ dữ liệu đầu vào. Flink có độ trễ p95 thấp hơn
+ở cả hai mức tải đã thử.
+
+\subsection{Hạn chế và hướng phát triển}
+
+Số liệu hiện chỉ phản ánh các sự kiện tạo mới đã thu thập. Hướng phát
+triển là xử lý sự kiện sửa, xóa, đo độ bao phủ của dữ liệu và kiểm thử
+luồng tương tác ở tải cao hơn.
