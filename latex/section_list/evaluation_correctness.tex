@@ -1,0 +1,185 @@
+% Phiên bản 1.0.0, 2026-11-26. Thiết lập đối soát counter và vị trí chèn hình kết quả.
+% Nguồn: docs/counter_design_vi.md.
+\begingroup
+\setlength{\LTcapwidth}{\textwidth}
+% Đặt hình PDF hoặc PNG trong latex/figures/evaluation/ với tên ghi trong khung.
+\newcommand{\bspEvaluationFigure}[3]{%
+    \begin{figure}[H]
+        \centering
+        \setkeys{Gin}{width=\linewidth,height=0.45\textheight,keepaspectratio}%
+        \IfFileExists{figures/evaluation/#1.pdf}{%
+            \includegraphics{figures/evaluation/#1.pdf}%
+        }{%
+            \IfFileExists{figures/evaluation/#1.png}{%
+                \includegraphics{figures/evaluation/#1.png}%
+            }{%
+                \fbox{%
+                    \begin{minipage}[c][4cm][c]{0.93\linewidth}
+                        \centering
+                        \textbf{Vị trí chèn hình}\\[0.6em]
+                        #3\\[0.8em]
+                        {\footnotesize\path{figures/evaluation/#1}}
+                    \end{minipage}%
+                }%
+            }%
+        }%
+        \caption{#2}
+        \label{fig:evaluation-#1}
+    \end{figure}%
+}
+
+\subsection{Dữ liệu, thiết lập và tiêu chí đánh giá}
+\label{subsec:evaluation-setup}
+
+Mục tiêu của thực nghiệm là kiểm tra dữ liệu sau xử lý có phản ánh đầy đủ
+dữ liệu thô mà hệ thống tiếp nhận hay không. Nhóm sử dụng phương pháp
+\textbf{đối soát số lượng}: cùng một luồng sự kiện được đếm ở hai đầu một
+cách độc lập, một lần trên dữ liệu thô trước khi xử lý và một lần trên dữ liệu
+chuẩn hóa mà processing đã ghi vào ClickHouse. Nếu processing làm mất, nhân đôi
+hoặc phân loại sai sự kiện, hai số đếm sẽ lệch nhau trong cùng cửa sổ thời gian.
+
+\subsubsection{Mô hình dữ liệu đối soát}
+
+\bspEvaluationFigure{00_reconcile_model}
+{Mô hình đối soát dữ liệu thô đầu vào và dữ liệu chuẩn hóa đầu ra}
+{Collector $\rightarrow$ Kafka topic sự kiện thô\\[0.4em]
+Vế đầu ra: Processing $\rightarrow$ bảng chuẩn hóa $\rightarrow$ bảng kiểm tra\\[0.4em]
+Vế đầu vào: Counter $\rightarrow$ \texttt{counter\_counts}\\[0.4em]
+Hai vế $\rightarrow$ đối soát theo phút trên Grafana}
+
+Hình~\ref{fig:evaluation-00_reconcile_model} thể hiện hai vế của phép đối soát.
+Hai consumer đọc cùng topic sự kiện thô nhưng thuộc hai consumer group khác
+nhau, nên việc đếm không làm thay đổi vị trí đọc của processing.
+
+\begin{itemize}[leftmargin=*]
+    \item \textbf{Vế đầu vào (dữ liệu thô).} Counter đọc trực tiếp envelope
+    trên Kafka, trước Spark, trước bước bổ sung metadata và trước khi ghi
+    ClickHouse. Mỗi sự kiện thuộc nhóm bài đăng, lượt thích, lượt đăng lại
+    được đếm là một \textit{record}. Từ record tạo mới, counter rút ra các
+    quan hệ \textit{interaction} (like, repost, reply, quote) theo cùng luật
+    nhận dạng URI bài đích với processing. Envelope không đọc được được đếm
+    riêng là \textit{malformed}. Kết quả được gom theo phút và ghi vào
+    bảng \texttt{counter\_counts}.
+
+    \item \textbf{Vế đầu ra (dữ liệu chuẩn hóa).} Processing ghi bài đăng vào
+    \texttt{post\_changes} và tương tác vào \texttt{interaction\_changes}.
+    Mỗi bảng chuẩn hóa có một bảng kiểm tra đi kèm
+    (\texttt{*\_check\_counter}), được materialized view ghi lại cho từng
+    dòng processing đã insert. Số đếm của vế này là số dòng thực sự đã được
+    ghi xuống ClickHouse.
+
+    \item \textbf{Trục thời gian chung.} Cả hai vế được gom theo phút UTC của
+    \path{ingest_time}, tức thời điểm collector tiếp nhận sự kiện. Thực nghiệm
+    không dùng \path{event_time} (thời điểm sự kiện trên Bluesky) để so sánh,
+    vì trộn hai trục thời gian sẽ tạo độ lệch giả khi processing xử lý dữ liệu
+    tồn đọng hoặc khi thời điểm tạo khác thời điểm nhận.
+\end{itemize}
+
+\subsubsection{Dữ liệu và thiết lập thực nghiệm}
+
+\textbf{Dữ liệu.} Dữ liệu thực nghiệm là luồng sự kiện công khai thời gian
+thực từ Bluesky Jetstream, thuộc ba nhóm bài đăng
+(\path{app.bsky.feed.post}), lượt thích (\path{app.bsky.feed.like}) và lượt
+đăng lại (\path{app.bsky.feed.repost}). Đây là dữ liệu thực, không phải dữ liệu
+sinh giả lập, nên số lượng và tỉ lệ các loại sự kiện thay đổi tự nhiên theo
+thời gian.
+
+\textbf{Môi trường.} Thực nghiệm chạy trên môi trường Docker Compose một nút
+như mô tả ở mục~\ref{subsec:system-deployment}, ở chế độ đầy đủ: collector,
+hai luồng processing (luồng nguồn và luồng ghi tương tác), counter và Grafana
+cùng hoạt động.
+
+\textbf{Các bước thiết lập.}
+\begin{enumerate}[leftmargin=*]
+    \item Đặt lại trạng thái đối soát trước mỗi lần đo: xóa dữ liệu của
+    \texttt{counter\_counts} và các bảng kiểm tra, xóa checkpoint Spark,
+    rồi gắn lại materialized view trước khi có dữ liệu mới. Bước này bảo đảm
+    hai vế bắt đầu đếm từ cùng một trạng thái rỗng.
+    \item Khởi động lại collector, processing và counter để cả hai consumer
+    đọc cùng một đoạn dữ liệu mới trên topic.
+    \item Duy trì thu thập liên tục trong cửa sổ đo. Trong cửa sổ đo, các worker
+    không bị khởi động lại và materialized view luôn ở trạng thái gắn.
+    \item Chọn cửa sổ đo trên dashboard đối soát theo giờ UTC. Các phút cuối
+    cửa sổ, nơi counter chưa đến chu kỳ ghi hoặc processing chưa xử lý xong,
+    bị loại khỏi phép so sánh.
+\end{enumerate}
+
+\subsubsection{Tiêu chí đánh giá}
+
+Với mỗi chỉ số trong cửa sổ đo, độ lệch được tính là
+\[
+    \Delta = N_{\text{counter}} - N_{\text{processing}},
+\]
+trong đó $N_{\text{counter}}$ là tổng số đếm ở vế dữ liệu thô và
+$N_{\text{processing}}$ là số dòng ở bảng kiểm tra tương ứng. Bảng~\ref{tab:evaluation-criteria}
+nêu các tiêu chí theo thứ tự cần đọc.
+
+\begin{longtable}{@{}p{0.04\textwidth}p{0.22\textwidth}p{0.30\textwidth}p{\dimexpr0.44\textwidth-6\tabcolsep\relax}@{}}
+    \caption{Tiêu chí đánh giá tính đúng của dữ liệu sau xử lý}
+    \label{tab:evaluation-criteria}\\
+    \toprule
+    \textbf{\#} & \textbf{Kiểm tra} & \textbf{Hai vế so sánh} & \textbf{Điều kiện đạt} \\
+    \midrule
+    \endfirsthead
+    \toprule
+    \textbf{\#} & \textbf{Kiểm tra} & \textbf{Hai vế so sánh} & \textbf{Điều kiện đạt} \\
+    \midrule
+    \endhead
+    \bottomrule
+    \endfoot
+    C1 & Kiểm tra nội bộ processing &
+    Số dòng bảng chuẩn hóa so với số dòng bảng kiểm tra, cùng \path{ingest_time} &
+    $\Delta = 0$. Đây là điều kiện tiên quyết: nếu C1 không đạt thì bảng kiểm
+    tra không đủ tin cậy để thực hiện C2 và C3. \\
+    \midrule
+    C2 & Bài đăng tạo mới &
+    Record bài đăng \texttt{create} của counter so với dòng bài đăng
+    \texttt{create} của processing &
+    $\Delta = 0$ (\textit{khớp}). Mọi độ lệch khác 0 được xem là
+    \textit{không khớp}, tức processing đã làm mất hoặc nhân đôi bài đăng. \\
+    \midrule
+    C3 & Tương tác theo loại (like, repost, reply, quote) &
+    Interaction của counter so với dòng \texttt{interaction\_changes} của
+    processing &
+    $\Delta \geq 0$. Phần dương là tương tác bị loại ở bước bổ sung metadata
+    khi AppView không trả về bài đích (\textit{enrichment drop}).
+    $\Delta < 0$ là bất thường, vì processing không thể ghi nhiều tương tác hơn
+    số quan hệ có trong dữ liệu thô. \\
+    \midrule
+    C4 & Sự kiện lỗi định dạng &
+    Số \textit{malformed} của counter; không có vế processing &
+    Chỉ dùng để theo dõi chất lượng dữ liệu thô, không tham gia kết luận đúng/sai. \\
+\end{longtable}
+
+Đối với C3, tỉ lệ giữ lại tương tác
+$R = N_{\text{processing}} / N_{\text{counter}}$ được dùng để đánh giá mức
+hao hụt do bước bổ sung metadata. Dữ liệu sau xử lý được kết luận là đúng khi
+C1 và C2 đạt $\Delta = 0$ và C3 không có loại tương tác nào có $\Delta < 0$
+trong toàn bộ cửa sổ đo.
+
+Phương pháp có một giới hạn cần lưu ý: counter ghi số đếm theo cơ chế
+at-least-once, nên nếu tiến trình counter bị dừng giữa lúc ghi kết quả và lúc
+xác nhận vị trí đọc, số đếm của đoạn đó có thể bị cộng hai lần. Bước 3 của
+thiết lập loại bỏ trường hợp này bằng cách không khởi động lại worker trong
+cửa sổ đo.
+
+\subsection{Đánh giá tính đúng của dữ liệu sau xử lý}
+\label{subsec:evaluation-correctness}
+
+Kết quả đối soát được đọc trên dashboard Grafana theo thứ tự của
+Bảng~\ref{tab:evaluation-criteria}: kiểm tra nội bộ processing trước, sau đó
+đến đối chiếu bài đăng và tương tác giữa hai vế.
+
+\bspEvaluationFigure{01_audit_internal}
+{Kết quả kiểm tra nội bộ processing (C1)}
+{Bảng chuẩn hóa so với bảng kiểm tra trong cửa sổ đo}
+
+% TODO: Ghi cửa sổ đo (thời điểm bắt đầu, kết thúc, thời lượng) và nhận xét C1.
+
+\bspEvaluationFigure{02_reconcile_result}
+{Kết quả đối soát dữ liệu thô và dữ liệu chuẩn hóa (C2, C3)}
+{Bảng đối chiếu từng chỉ số: counter, processing, $\Delta$ và trạng thái}
+
+% TODO: Nhận xét C2 (bài đăng tạo mới) và C3 (tương tác theo loại, tỉ lệ giữ lại R).
+
+\endgroup
